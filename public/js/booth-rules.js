@@ -162,6 +162,7 @@ export const peopleWords = (copy, n) => (n === 0 ? copy.nobody : n === 1 ? copy.
 // The line the booth page shows for a failed upload: the page's own words for the cases it
 // knows, else the server's message, else a plain line.
 export function uploadFailure(copy, { code, status, message } = {}) {
+  if (code === "team_sign_in") return copy.uploadTeamOnly;
   if (code === "daily_limit") return copy.dailyLimit;
   if (code === "rate_limited" || status === 429) return copy.rateLimited;
   if (code === "not_audio") return copy.notAudio;

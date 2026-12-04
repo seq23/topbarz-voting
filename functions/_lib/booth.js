@@ -123,6 +123,10 @@ export function mediaKey(ext, random = (n) => crypto.getRandomValues(new Uint8Ar
   return `booth/${hex}.${ext}`;
 }
 
+// A key made by mediaKey above: random characters only, never the code. A key from before 27 Nov
+// 2026 (booth/<code>-<hex>) is not, and is never handed to a page anyone else reads.
+export const isCodeFreeKey = (key) => typeof key === "string" && /^booth\/[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(key);
+
 // The share id: 16 hex characters from the platform's random source, drawn on its own, so it is
 // never the code, never made from the code, and cannot be guessed (2^64 of them).
 export function shareId(random = (n) => crypto.getRandomValues(new Uint8Array(n))) {

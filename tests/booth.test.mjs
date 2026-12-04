@@ -378,6 +378,22 @@ test("POST /api/booth/tracks/<code>/enter: the right code WITH an email gives th
   assert.match(src("functions/api/booth/[[path]].js"), /return \{ you: \{ email, vote_opt_in: me\?\.vote_opt_in === 1 \}, \.\.\.countPeople\(rows\) \};/, "the answer's email is the one the request carried");
 });
 
+test("over IPv6 the lookup limit is per /64: two addresses in one /64 share it (a guesser cannot rotate through the 2^64 a line is given); another /64 and each IPv4 address keep their own", async () => {
+  const fresh = await makeEnv();
+  try {
+    const n = await acceptedBeforeLimit(() => lookup(fresh.env, "1234", "2001:db8:aa:bb::1"), LIMITS.boothLookupPerMinute.max);
+    assert.equal(n, 5);
+    for (const sibling of ["2001:db8:aa:bb::2", "2001:db8:aa:bb:ffff:ffff:ffff:fffe", "2001:0DB8:00AA:00BB:1:2:3:4"]) {
+      assert.equal((await lookup(fresh.env, "1234", sibling)).status, 429, `${sibling} is in the same /64: already limited`);
+    }
+    assert.equal((await lookup(fresh.env, "1234", "2001:db8:aa:bc::1")).status, 404, "the next /64 is another line");
+    // IPv4 is unchanged: one address is one connection, its neighbour is another.
+    assert.equal(await acceptedBeforeLimit(() => lookup(fresh.env, "1234", "192.0.2.10"), 5), 5);
+    assert.equal((await lookup(fresh.env, "1234", "192.0.2.10")).status, 429);
+    assert.equal((await lookup(fresh.env, "1234", "192.0.2.11")).status, 404, "the next IPv4 address keeps its own count");
+  } finally { await fresh.dispose(); }
+});
+
 test("lookups are limited to 5 a minute and 30 an hour per connection, so a code cannot be found by trying them all", async () => {
   assert.deepEqual([LIMITS.boothLookupPerMinute, LIMITS.boothLookupPerHour], [{ window: 60, max: 5 }, { window: 3600, max: 30 }]);
   const fresh = await makeEnv();
@@ -1157,9 +1173,10 @@ test("GET /api/booth/listen/<share id>: a public track's name, audio and artwork
   await setPublic(env, code, { public: true });
   const open = await listen(env, id);
   assert.equal(open.status, 200, open.text);
-  assert.deepEqual(open.body, { file_name: "Test - Listen.mp3", audio_url: mine.body.audio_url, art_url: null });
+  assert.deepEqual(open.body, { file_name: "Test - Listen.mp3", audio_url: `/media/listen/${id}`, art_url: null }, "the audio is addressed by the share id, never by the bucket key");
+  assert.notEqual(open.body.audio_url, mine.body.audio_url);
   assert.equal(open.headers.get("cache-control"), "no-store");
-  assert.ok(!/code|download|dl=1|share_id|media_key|opened|email|people|@/.test(open.text), "no code, no download, no key, no count, nothing of the people: the listen page has no email");
+  assert.ok(!/code|download|dl=1|share_id|media_key|opened|email|people|@|booth\//.test(open.text) && !open.text.includes(code), "no code, no download, no key, no count, nothing of the people: the listen page has no email");
   const art = await putArt(env, code, { bytes: jpeg() });
   assert.equal((await listen(env, id)).body.art_url, art.body.art_url);
   const opened = async () => (await env.DB.prepare("SELECT opened FROM booth_tracks WHERE code = ?1").bind(code).first()).opened;
@@ -1175,11 +1192,55 @@ test("GET /api/booth/listen/<share id>: a public track's name, audio and artwork
   assert.equal(LISTEN_SQL, "SELECT file_name, media_key, art_key, public FROM booth_tracks WHERE share_id = ?1");
   assert.ok(!/opened/.test(LISTEN_SQL));
   // The page's side of it.
-  const good = { file_name: " Take 3.wav ", audio_url: "/media/booth/2468-0123456789abcdef.wav", art_url: "/media/booth/art/0123456789abcdef-0123456789.jpg" };
+  const good = { file_name: " Take 3.wav ", audio_url: "/media/listen/0123456789abcdef", art_url: "/media/booth/art/0123456789abcdef-0123456789.jpg" };
   assert.deepEqual(cleanListen(good), { file_name: "Take 3.wav", audio_url: good.audio_url, art_url: good.art_url });
   assert.equal(cleanListen({ ...good, art_url: null }).art_url, null);
   assert.equal(cleanListen({ ...good, art_url: "https://evil.example/x.jpg" }).art_url, null);
-  for (const bad of [null, "x", {}, { ...good, file_name: "" }, { ...good, audio_url: "/media/tracks/brian.mp3" }, { ...good, audio_url: `${good.audio_url}?dl=1` }]) assert.equal(cleanListen(bad), null, JSON.stringify(bad));
+  for (const bad of [null, "x", {}, { ...good, file_name: "" }, { ...good, audio_url: "/media/tracks/brian.mp3" }, { ...good, audio_url: "/media/booth/2468-0123456789abcdef.wav" }, { ...good, audio_url: `${good.audio_url}?dl=1` }, { ...good, audio_url: "/media/listen/0123" }, { ...good, audio_url: "/media/listen/../booth/x.wav" }]) assert.equal(cleanListen(bad), null, JSON.stringify(bad));
+});
+
+test("a song from before 27 Nov 2026 (key booth/<code>-<hex>): its public listen link still plays, by share id, and no answer, address or header carries the code; private or unknown is a 404; the old audio address still plays", async () => {
+  const legacy = "6150";
+  const oldKey = `booth/${legacy}-fedcba9876543210.wav`;
+  const bytes = wav(3000);
+  await env.MEDIA.put(oldKey, bytes, { httpMetadata: { contentType: "audio/wav" }, customMetadata: { fileName: "Old Take.wav" } });
+  const id = "a1b2c3d4e5f60718";
+  await env.DB.prepare("INSERT INTO booth_tracks (code, file_name, content_type, size, media_key, uploaded_at, public, share_id) VALUES (?1, 'Old Take.wav', 'audio/wav', ?2, ?3, ?4, 1, ?5)").bind(legacy, bytes.length, oldKey, Date.now() - 60 * 86400e3, id).run();
+  // The shared link: /listen/<share id> is the same page, and its read never carries the code or the key.
+  const page = await call(listenPage.onRequest, { ASSETS: { fetch: async () => new Response(src("public/listen.html"), { status: 200, headers: { "content-type": "text/html" } }) } }, { path: `/listen/${id}` });
+  assert.equal(page.status, 200);
+  assert.ok(!page.text.includes(legacy));
+  const heard = await listen(env, id);
+  assert.equal(heard.status, 200, heard.text);
+  assert.deepEqual(heard.body, { file_name: "Old Take.wav", audio_url: `/media/listen/${id}`, art_url: null });
+  assert.ok(!heard.text.includes(legacy) && !heard.text.includes("booth/"), "no code and no key in the answer");
+  assert.ok(![...heard.headers.values()].some((v) => v.includes(legacy)), "nor in a header");
+  assert.ok(cleanListen(heard.body), "the page accepts it");
+  // The audio, by share id: whole, Range (iOS), HEAD; no redirect (so no Location), a short cache, never a download.
+  const whole = await getMedia(env, heard.body.audio_url);
+  assert.equal(whole.status, 200);
+  assert.deepEqual([...whole.bytes], [...bytes], "the song plays");
+  assert.equal(whole.headers.get("content-type"), "audio/wav");
+  assert.equal(whole.headers.get("cache-control"), "public, max-age=300", "short: a song taken private stops playing within minutes");
+  assert.equal(whole.headers.get("location"), null);
+  assert.equal(whole.headers.get("content-disposition"), null);
+  assert.ok(![...whole.headers.values()].some((v) => v.includes(legacy)), "no header carries the code");
+  const part = await getMedia(env, heard.body.audio_url, { range: "bytes=100-199" });
+  assert.deepEqual([part.status, part.headers.get("content-range"), part.bytes.length], [206, "bytes 100-199/3000", 100]);
+  assert.equal((await getMedia(env, `${heard.body.audio_url}?dl=1`)).headers.get("content-disposition"), null, "the share address is never a download");
+  // Old links keep working: an audio address someone already copied still plays.
+  assert.equal((await getMedia(env, `/media/${oldKey}`)).status, 200);
+  // Private, unknown and malformed ids: 404, no-store.
+  await env.DB.prepare("UPDATE booth_tracks SET public = 0 WHERE code = ?1").bind(legacy).run();
+  const priv = await getMedia(env, `/media/listen/${id}`);
+  assert.deepEqual([priv.status, priv.headers.get("cache-control")], [404, "no-store"], "taken private: no audio");
+  assert.equal((await listen(env, id)).status, 404);
+  for (const bad of ["0000000000000000", legacy, oldKey, "A1B2C3D4E5F60718", `${id}x`]) assert.equal((await getMedia(env, `/media/listen/${bad}`)).status, 404, bad);
+  assert.equal((await getMedia(env, `/media/listen/${id}/x`)).status, 404);
+  // The database is down: refused (503), never played.
+  await env.DB.prepare("UPDATE booth_tracks SET public = 1 WHERE code = ?1").bind(legacy).run();
+  const down = await call(media.onRequest, { ...env, DB: { prepare: () => { throw new Error("D1 down"); } } }, { path: `/media/listen/${id}`, params: { path: ["listen", id] } });
+  assert.deepEqual([down.status, down.headers.get("cache-control")], [503, "no-store"]);
 });
 
 test("POST /api/booth/tracks/<code>/art: a JPEG or PNG by type AND first bytes, at most 2 MB, under booth/art/<random>-<hash>, from an attached email (x-email) only; a new picture replaces the key; served by /media like everything else", async () => {

@@ -93,11 +93,12 @@ export function shareIdFromPath(pathname) {
 export function safeArtUrl(url) {
   return typeof url === "string" && /^\/media\/booth\/art\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/.test(url) && !url.includes("..") ? url : null;
 }
-// The listen page's answer → what it shows, or null for anything malformed.
+// The listen page's answer → what it shows, or null for anything malformed. The audio is only ever
+// /media/listen/<share id>: never a key, so never a code.
 export function cleanListen(data) {
   if (!data || typeof data !== "object") return null;
   const { file_name: name, audio_url: audio } = data;
-  if (typeof name !== "string" || !name.trim() || !safeBoothUrl(audio, false)) return null;
+  if (typeof name !== "string" || !name.trim() || !/^\/media\/listen\/[0-9a-f]{16}$/.test(audio)) return null;
   return { file_name: name.trim(), audio_url: audio, art_url: safeArtUrl(data.art_url) };
 }
 // How the Share button shares: the share sheet when the browser has one, else the phone's text

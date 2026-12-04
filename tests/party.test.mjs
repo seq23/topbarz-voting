@@ -769,13 +769,14 @@ test("the demo song (Scooter, 19 Nov 2026: \"make sure I can ... take a song thr
   assert.match(demo.checkArgs({ env: "preview", name: "Test Ava" }).error, /Test/);
   assert.match(demo.checkArgs({ env: "preview", email: "nope" }).error, /email/);
   assert.deepEqual(demo.checkArgs({ env: "preview" }), { name: "Demo Singer", email: "jingle.demo@example.com", host: null });
+  assert.match(demo.demoKey(), /^booth\/[0-9a-f]{32}\.wav$/, "the demo's file key is random characters, never the code");
   const wav = demo.jingleWav();
   assert.deepEqual([wav.toString("ascii", 0, 4), wav.toString("ascii", 8, 12), wav.readUInt32LE(40) === wav.length - 44], ["RIFF", "WAVE", true]);
   assert.ok(wav.length / (22050 * 2) > 6, "a few seconds of music, not a click");
   await clearStation();
   const run = async (stmts) => { for (const sql of stmts) await env.DB.prepare(sql).run(); };
   const now = Date.now();
-  await run(demo.createStatements({ code: "8642", key: "booth/8642-0011223344556677.wav", size: wav.length, now, name: "Demo Singer", email: "jingle.demo@example.com", guest: "ab".repeat(12), session: "DMQX" }));
+  await run(demo.createStatements({ code: "8642", key: `booth/${"a1".repeat(16)}.wav`, size: wav.length, now, name: "Demo Singer", email: "jingle.demo@example.com", guest: "ab".repeat(12), session: "DMQX" }));
   const found = await env.DB.prepare(demo.FIND_SQL).first();
   assert.deepEqual(found, { code: "8642", email: "jingle.demo@example.com" }, "the script finds its own song again (a second run resets, never a second song)");
   const view = (await B("8642", "enter", { email: "jingle.demo@example.com" })).body.contest;
@@ -810,7 +811,7 @@ test("the demo's host (Scooter, 19 Nov 2026: \"use my own access to take a song 
   await env.DB.prepare("INSERT INTO party_sessions (code, created_at, status, status_at, done_at) VALUES ('HSTQ', 1, 'out', 1, 1)").run();
   await env.DB.prepare("INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at) SELECT id, 'Scooter Taylor', '555 010 0001', ?1, 'Memphis', '', ?2, 1 FROM party_sessions WHERE code = 'HSTQ'").bind(host, "cd".repeat(12)).run();
   try {
-    await run(demo.createStatements({ code: "8643", key: "booth/8643-0011223344556677.wav", size: wav.length, now: Date.now(), name: "Demo Singer", email: "jingle.demo@example.com", guest: "ef".repeat(12), session: "DMQY", host }));
+    await run(demo.createStatements({ code: "8643", key: `booth/${"b2".repeat(16)}.wav`, size: wav.length, now: Date.now(), name: "Demo Singer", email: "jingle.demo@example.com", guest: "ef".repeat(12), session: "DMQY", host }));
     const view = (await B("8643", "enter", { email: host })).body.contest;
     assert.deepEqual([view.access, view.you.performer, view.you.can_manage, view.you.host, view.blocked, view.step], [["Demo"], true, true, true, null, "not_entered"], "the host's own email opens it with the controls; the song is still the singer's alone");
     const stranger = await B("8643", "contest", { email: "listener@gmail.com", enter: true, agree: true });
@@ -944,4 +945,43 @@ test("the held file (Scooter, 20 Nov 2026: \"the file waits until the right reco
   assert.equal(res.body.error, "take_changed");
   assert.equal((await station()).next.key, shown.key, "nothing was attached: the first recording is still waiting");
   await clearStation();
+});
+
+test("a song from before 27 Nov 2026 (its key booth/<code>-<hex>) goes into the vote under a NEW key with no code in it; the booth's own file stays; a bucket that fails refuses (503) and never enters it with the old key", async () => {
+  const token = await teamToken();
+  const fresh = await takeSong([["Ola Reed", "ola.r@gmail.com"]], "Old Key Song.mp3", token);
+  const legacy = "7391";
+  const oldKey = `booth/${legacy}-0123456789abcdef.mp3`;
+  const bytes = new Uint8Array(2048).map((_, i) => i % 251);
+  await env.MEDIA.put(oldKey, bytes, { httpMetadata: { contentType: "audio/mpeg" }, customMetadata: { fileName: "Old Key Song.mp3" } });
+  await env.DB.prepare("UPDATE booth_tracks SET code = ?2, media_key = ?3 WHERE code = ?1").bind(fresh, legacy, oldKey).run();
+  // The bucket is down: refused, nothing in the vote, and the old key is never written to a vote track.
+  const broken = { ...env, MEDIA: { get: async () => { throw new Error("R2 down"); }, put: async () => { throw new Error("R2 down"); }, head: async () => null } };
+  const refused = await B(legacy, "contest", { email: "ola.r@gmail.com", enter: true, agree: true }, freshIp(), broken);
+  assert.deepEqual([refused.status, refused.body.error], [503, "media_unavailable"], refused.text);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM tracks WHERE audio_key = ?1").bind(oldKey).first()).n, 0, "no vote track points at the old key");
+  const bid = (await env.DB.prepare("SELECT id FROM booth_tracks WHERE code = ?1").bind(legacy).first()).id;
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM tracks WHERE source_name = ?1 AND active = 1").bind(`booth:${bid}`).first()).n, 0, "not in the vote");
+  // The bucket is back: the same tick enters it, under a code-free copy.
+  const ok = await B(legacy, "contest", { email: "ola.r@gmail.com", enter: true, agree: true });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.body.contest.entered, true);
+  const vt = await env.DB.prepare("SELECT t.audio_key, t.label FROM tracks t JOIN booth_tracks b ON b.vote_track_id = t.id WHERE b.code = ?1").bind(legacy).first();
+  assert.match(vt.audio_key, /^booth\/[0-9a-f]{32}\.mp3$/, "a fresh random key");
+  assert.ok(!vt.audio_key.includes(legacy));
+  const copy = await env.MEDIA.get(vt.audio_key);
+  assert.deepEqual(new Uint8Array(await copy.arrayBuffer()), bytes, "the same bytes");
+  assert.equal(copy.httpMetadata.contentType, "audio/mpeg");
+  assert.ok(await env.MEDIA.head(oldKey), "the booth's own file is left where it is (the rapper still plays it)");
+  const pub = JSON.stringify(await stateNow());
+  assert.ok(pub.includes(vt.audio_key), "the vote's player gets the new key");
+  assert.ok(!pub.includes(oldKey) && !pub.includes(`${legacy}-`), "and the public state never carries the old key or the code");
+  // A vote track made before this fix that still points at the old key is moved on its next entry.
+  await env.DB.prepare("UPDATE tracks SET audio_key = ?2 WHERE audio_key = ?1").bind(vt.audio_key, oldKey).run();
+  await B(legacy, "contest", { email: "ola.r@gmail.com", enter: false });
+  const again = await B(legacy, "contest", { email: "ola.r@gmail.com", enter: true, agree: true });
+  assert.equal(again.status, 200, again.text);
+  const moved = await env.DB.prepare("SELECT t.audio_key FROM tracks t JOIN booth_tracks b ON b.vote_track_id = t.id WHERE b.code = ?1").bind(legacy).first();
+  assert.match(moved.audio_key, /^booth\/[0-9a-f]{32}\.mp3$/);
+  assert.ok(!JSON.stringify(await stateNow()).includes(oldKey));
 });

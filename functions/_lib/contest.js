@@ -19,7 +19,9 @@
 // (active = 0; likes kept; entered again, it is the same track with the same votes). Every change is a
 // row in booth_contest_changes, and the newest is shown as who last changed it. The team can pull any
 // song from /team. After the end nothing moves.
+import { fileBody, isCodeFreeKey, mediaKey } from "./booth.js";
 import { END_SETTING_SQL, START_SETTING_SQL, votingPhase } from "./config.js";
+import { HttpError } from "./http.js";
 import { isScooterTaylor, isTestName } from "./exclusions.js";
 import { RULES_PATH, firstOf, groupLabel, holidayOn } from "./party.js";
 
@@ -137,13 +139,34 @@ async function isClosed(env, now) {
 }
 export const contestClosed = isClosed;
 
+// The vote's player reads tracks.audio_key on public pages (/api/state), so a vote track never
+// points at a key that carries the code. A key from before 27 Nov 2026 (booth/<code>-<hex>) is
+// copied to a new random key; the booth's own file is left where it is (the rapper still plays it).
+// A bucket that cannot be read or written refuses (503): the song is never entered with the old key.
+async function voteAudioKey(env, mediaKeyNow) {
+  if (isCodeFreeKey(mediaKeyNow)) return mediaKeyNow;
+  const refuse = () => new HttpError(503, "media_unavailable", "The song could not be put in the vote just now. Try again in a minute.");
+  const obj = await env.MEDIA.get(mediaKeyNow).catch(() => null);
+  if (!obj) throw refuse();
+  const ext = /\.([a-z0-9]{1,5})$/i.exec(mediaKeyNow)?.[1]?.toLowerCase() ?? "bin";
+  const key = mediaKey(ext);
+  try {
+    const { body, done } = fileBody(obj, obj.size);
+    await Promise.all([env.MEDIA.put(key, await body, { httpMetadata: obj.httpMetadata, customMetadata: obj.customMetadata }), done]);
+  } catch (err) {
+    console.error("vote audio copy failed", err?.message ?? String(err));
+    throw refuse();
+  }
+  return key;
+}
+
 // Puts the song in the vote, or takes it out, to match the verdict. Before the end only: after it
 // nothing moves (the result is the result). → { entered, verdict }.
 export async function syncEntry(env, song, now = Date.now()) {
   const db = env.DB;
   const { track, people } = song;
   const verdict = contestVerdict({ track, people, production: env.APP_ENV === "production" });
-  const current = track.vote_track_id ? await db.prepare("SELECT id, active FROM tracks WHERE id = ?1").bind(track.vote_track_id).first() : null;
+  const current = track.vote_track_id ? await db.prepare("SELECT id, active, audio_key FROM tracks WHERE id = ?1").bind(track.vote_track_id).first() : null;
   if (await isClosed(env, now)) return { entered: current?.active === 1, verdict };
   const iso = new Date(now).toISOString();
   if (!verdict.ok) {
@@ -152,9 +175,11 @@ export async function syncEntry(env, song, now = Date.now()) {
   }
   const label = voteLabel(track, people);
   if (current) {
-    await db.prepare("UPDATE tracks SET active = 1, label = ?2, updated_at = ?3 WHERE id = ?1").bind(current.id, label, iso).run();
+    const audioKey = await voteAudioKey(env, current.audio_key); // a vote track made before 4 Dec 2026 may still carry the code
+    await db.prepare("UPDATE tracks SET active = 1, label = ?2, updated_at = ?3, audio_key = ?4 WHERE id = ?1").bind(current.id, label, iso, audioKey).run();
     return { entered: true, verdict };
   }
+  const audioKey = await voteAudioKey(env, track.media_key);
   const existing = (await db.prepare("SELECT slug, sort FROM tracks").all()).results ?? [];
   const slug = freshSlug(label, new Set(existing.map((t) => t.slug)));
   const sort = existing.reduce((m, t) => Math.max(m, t.sort), 0) + 10;
@@ -162,8 +187,8 @@ export async function syncEntry(env, song, now = Date.now()) {
   const row = await db.prepare(
     `INSERT INTO tracks (slug, label, source_name, audio_key, duration_ms, sort, active, created_at, updated_at)
      VALUES (?1, ?2, ?3, ?4, NULL, ?5, 1, ?6, ?6)
-     ON CONFLICT (source_name) DO UPDATE SET active = 1, label = excluded.label, updated_at = excluded.updated_at RETURNING id`,
-  ).bind(slug, label, `booth:${track.id}`, track.media_key, sort, iso).first();
+     ON CONFLICT (source_name) DO UPDATE SET active = 1, label = excluded.label, audio_key = excluded.audio_key, updated_at = excluded.updated_at RETURNING id`,
+  ).bind(slug, label, `booth:${track.id}`, audioKey, sort, iso).first();
   await db.prepare("UPDATE booth_tracks SET vote_track_id = ?2 WHERE id = ?1").bind(track.id, row.id).run();
   return { entered: true, verdict };
 }

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { selectTestRows, cleanTestData } from "../scripts/clean-test-data.mjs";
+import { DEMO_CODE, DEMO_FILE } from "../scripts/demo-song.mjs";
 
 const rows = {
   guests: [
@@ -80,4 +81,25 @@ test("a wrangler --json failure is reported by its own words, not its first line
   assert.equal(wranglerJsonError(out), "Authentication error [code: 10000] | Check the API token.");
   assert.equal(wranglerJsonError("not json"), "");
   assert.equal(wranglerJsonError('[{"results":[]}]'), "");
+});
+
+// The permanent demo (Scooter, 1 Dec 2026: "Marked as a permanent demo so it isn't removed in the
+// test-data cleanup"): its fixed code with its own file is kept with no --keep, even when its code is
+// named in --codes and its singer in --names. Another file on that code is no demo and goes as ever.
+test("clean-test-data never removes the permanent demo song or its singer, whatever it is told", () => {
+  const demo = {
+    guests: [{ id: 40, session_id: 50, name: "Demo Singer", email: "jingle.demo@example.com" }, { id: 41, session_id: 51, name: "Test Zed", email: "zed@example.com" }],
+    visits: [],
+    tracks: [
+      { id: 300, code: DEMO_CODE, file_name: DEMO_FILE, party_session_id: 50 },
+      { id: 301, code: "2734", file_name: "Test - Other.wav", party_session_id: null },
+    ],
+    people: [{ track_id: 300, email: "jingle.demo@example.com", guest_id: 40 }],
+  };
+  const p = selectTestRows(demo, { keep: [], names: ["Demo Singer"], codes: [DEMO_CODE] });
+  assert.deepEqual(p.tracks.map((t) => t.code), ["2734"], "the demo song stays though its code was named");
+  assert.deepEqual(p.guests.map((g) => g.id), [41], "its singer stays though named in --names");
+  assert.deepEqual(p.kept.map((t) => t.code), [DEMO_CODE], "and the run reports it as kept");
+  const impostor = { ...demo, tracks: [{ ...demo.tracks[0], file_name: "Test - Holiday Demo.wav" }, demo.tracks[1]] };
+  assert.deepEqual(selectTestRows(impostor, { keep: [], codes: [DEMO_CODE] }).tracks.map((t) => t.code).sort(), [DEMO_CODE, "2734"], "a test file on the fixed code is not the demo: it goes");
 });

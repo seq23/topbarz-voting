@@ -12,6 +12,12 @@
 //   2026: "use my own access"). The host holds the song's controls (artwork, title, Enter, Share)
 //   without being one of its people (migrations/0014_demo_host.sql), so the song is still the demo
 //   singer's and the vote never sees the host's name. Kept on every reset; never written to a file.
+// The permanent demo (Scooter, 1 Dec 2026: "A fixed 4-digit code and a test email that always work
+// ... Marked as a permanent demo so it isn't removed in the test-data cleanup"): the song is always
+// code DEMO_CODE (2733, the code it was given on 19 Nov 2026) with the file DEMO_FILE, and
+// clean-test-data never removes the song that is both (isPermanentDemo). No column marks it, so no
+// migration has to reach the preview first. If the song is ever gone, the next run makes it again under
+// the same code; a different song holding that code stops the run.
 // Safe to run again: the second run finds the same song (same code, same link) and puts it back to
 // "not entered": out of the vote (likes kept, as ever), no entry history, no title, no artwork. The audio
 // is a short synthesised "Jingle Bells" (James Lord Pierpont, 1857: public domain). Refuses
@@ -21,7 +27,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanEmail, mediaKey, randomCode } from "../functions/_lib/booth.js";
+import { cleanEmail, mediaKey } from "../functions/_lib/booth.js";
 import { isScooterTaylor, isTestName } from "../functions/_lib/exclusions.js";
 import { guestKey, randomSessionCode } from "../functions/_lib/party.js";
 import { d1, parseArgs, r2Put, sqlText, stopOnError, targets } from "./lib/cf.mjs";
@@ -29,6 +35,9 @@ import { d1, parseArgs, r2Put, sqlText, stopOnError, targets } from "./lib/cf.mj
 // The demo file's key: random characters only, never the code (functions/_lib/booth.js mediaKey).
 export const demoKey = () => mediaKey("wav");
 export const DEMO_FILE = "Holiday Demo - Jingle Bells.wav";
+export const DEMO_CODE = "2733";
+// The permanent demo: the fixed code AND the demo's own file. Another song given 2733 is not it.
+export const isPermanentDemo = (t) => String(t?.code) === DEMO_CODE && t?.file_name === DEMO_FILE;
 export const DEMO_DEFAULTS = { name: "Demo Singer", email: "jingle.demo@example.com" };
 
 // ── The audio: the "Jingle Bells" chorus as soft sine notes, 16-bit mono WAV, about 9 seconds.
@@ -115,9 +124,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`DEMO_SONG code ${found.code} · email ${found.email} · reset: not entered, out of the vote${h?.host_email ? " · the host's own email opens it with the controls" : ""}`);
     process.exit(0);
   }
-  const taken = new Set((await d1(target, "SELECT code FROM booth_tracks")).map((r) => String(r.code)));
-  let code = randomCode();
-  while (taken.has(code)) code = randomCode();
+  const [holder] = await d1(target, `SELECT file_name FROM booth_tracks WHERE code = ${sqlText(DEMO_CODE)}`);
+  if (holder) { console.error(`STOPPED: code ${DEMO_CODE} (the demo's fixed code) belongs to another song (${holder.file_name}); nothing written`); process.exit(1); }
+  const code = DEMO_CODE;
   const key = demoKey();
   const wav = jingleWav();
   if (args["dry-run"]) { console.log(`dry run: would upload ${DEMO_FILE} (${wav.length} bytes) as ${code} with ${checked.name} on it; nothing written`); process.exit(0); }

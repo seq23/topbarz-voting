@@ -798,6 +798,12 @@ test("the demo song (Scooter, 19 Nov 2026: \"make sure I can ... take a song thr
   assert.equal((await B("8642", "contest", { email: "jingle.demo@example.com", enter: true, agree: true })).body.contest.entered, true, "and it goes in again");
   assert.ok(await inVote("Demo") || await inVote("Jingle Demo"), "the same song, back on the voting page");
   await B("8642", "contest", { email: "jingle.demo@example.com", enter: false });
+  // The permanent demo (Scooter, 1 Dec 2026: "A fixed 4-digit code ... Marked as a permanent demo").
+  assert.equal(demo.DEMO_CODE, "2733", "the demo's code is fixed: the one Scooter was given on 19 Nov");
+  const made = await env.DB.prepare("SELECT code, file_name FROM booth_tracks WHERE code = '8642'").first();
+  assert.equal(demo.isPermanentDemo({ ...made, code: demo.DEMO_CODE }), true, "the script's own file under the fixed code is the permanent demo");
+  assert.equal(demo.isPermanentDemo(made), false, "its file under any other code is not");
+  assert.equal(demo.isPermanentDemo({ code: demo.DEMO_CODE, file_name: "Test - Other.wav" }), false, "another file given the fixed code is not");
 });
 
 test("the demo's host (Scooter, 19 Nov 2026: \"use my own access to take a song through contest entry and see it appear on the voting page\"): their own email has the demo song's controls and enters it, without being on it; nobody else can; production ignores it", async () => {
@@ -849,7 +855,9 @@ test("names on the voting page (Scooter, 20 Nov 2026: \"Each song on the public 
   const t = s.tracks.find((x) => x.label === "Snow Day Anthem");
   assert.deepEqual(t.people, ["Nia", "Omar"], "the first names of everyone on it");
   const raw = JSON.stringify(s);
-  for (const never of ["Lyric", "Flow", "nia.lyric@gmail.com", "omar.flow@gmail.com", "555"]) assert.ok(!raw.includes(never), `/api/state never carries ${never}`);
+  // The phone is matched as itself, in every shape it is kept or shown, never as "555": a 12-digit code,
+  // a share id or a clock in the answer can carry "555" by chance (the red Validate of 4 Dec 2026).
+  for (const never of ["Lyric", "Flow", "nia.lyric@gmail.com", "omar.flow@gmail.com", "(555) 010-2030", "010-2030", "5550102030", "0102030"]) assert.ok(!raw.includes(never), `/api/state never carries ${never}`);
   for (const x of s.tracks) assert.ok(Array.isArray(x.people) && x.people.every((n) => typeof n === "string" && !/\s|@/.test(n)), `${x.label}: a list of single first names`);
   // The line on the card: "by Nia & Omar"; nothing when the song's own label already is its names.
   const { byLine } = await import("../public/js/logic.js");

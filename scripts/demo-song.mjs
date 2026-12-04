@@ -26,6 +26,8 @@ import { isScooterTaylor, isTestName } from "../functions/_lib/exclusions.js";
 import { guestKey, randomSessionCode } from "../functions/_lib/party.js";
 import { d1, parseArgs, r2Put, sqlText, stopOnError, targets } from "./lib/cf.mjs";
 
+// The demo file's key: random characters only, never the code (functions/_lib/booth.js mediaKey).
+export const demoKey = () => mediaKey("wav");
 export const DEMO_FILE = "Holiday Demo - Jingle Bells.wav";
 export const DEMO_DEFAULTS = { name: "Demo Singer", email: "jingle.demo@example.com" };
 
@@ -116,7 +118,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const taken = new Set((await d1(target, "SELECT code FROM booth_tracks")).map((r) => String(r.code)));
   let code = randomCode();
   while (taken.has(code)) code = randomCode();
-  const key = mediaKey(code, "wav");
+  const key = demoKey();
   const wav = jingleWav();
   if (args["dry-run"]) { console.log(`dry run: would upload ${DEMO_FILE} (${wav.length} bytes) as ${code} with ${checked.name} on it; nothing written`); process.exit(0); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tbz-demo-"));

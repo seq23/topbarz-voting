@@ -262,7 +262,9 @@ try {
   const shareId = on.body.share_id;
   ok((await look(up.body.code)).body.share_id === shareId, "the next lookup says public, with the same id");
   const heard = await hear(shareId);
-  ok(heard.status === 200 && heard.body.file_name === "Smoke Take 1.wav" && heard.body.audio_url === found.body.audio_url && heard.body.art_url === null && Object.keys(heard.body).join() === "file_name,audio_url,art_url", "GET /api/booth/listen/<share_id> answers a public track's name and audio, nothing else");
+  ok(heard.status === 200 && heard.body.file_name === "Smoke Take 1.wav" && heard.body.audio_url === `/media/listen/${shareId}` && !JSON.stringify(heard.body).includes(up.body.code) && heard.body.art_url === null && Object.keys(heard.body).join() === "file_name,audio_url,art_url", "GET /api/booth/listen/<share_id> answers a public track's name and audio (by share id, never the key or the code), nothing else");
+  const played = await fetch(base + heard.body.audio_url, { headers: { range: "bytes=0-3" } });
+  ok(played.status === 206 && played.headers.get("content-range") === `bytes 0-3/${wavBytes.length}` && Buffer.from(await played.arrayBuffer()).equals(wavBytes.subarray(0, 4)), "GET /media/listen/<share_id> plays the song (Range → 206)");
   const openedBefore = (await j("/api/booth/tracks", crewLog())).body.tracks.find((t) => t.code === up.body.code).opened;
   await hear(shareId); await hear(shareId);
   ok((await j("/api/booth/tracks", crewLog())).body.tracks.find((t) => t.code === up.body.code).opened === openedBefore, "listening never counts as an open");

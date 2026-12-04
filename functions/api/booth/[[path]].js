@@ -363,7 +363,9 @@ async function listen(context, id) {
   if (!row) throw new HttpError(404, "not_found", "Sorry, this song is private.");
   if (row.public !== 1) throw new HttpError(404, "private", "Sorry, this song is private.");
   maybePrune(context);
-  return json({ file_name: row.file_name, audio_url: `/media/${row.media_key}`, art_url: artUrl(row) });
+  // The audio is addressed by the share id, never by its bucket key: a key from before 27 Nov 2026
+  // is booth/<code>-<hex>, and the code opens the song's controls (functions/media/[[path]].js).
+  return json({ file_name: row.file_name, audio_url: `/media/listen/${id}`, art_url: artUrl(row) });
 }
 
 export const onRequest = route({

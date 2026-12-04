@@ -778,7 +778,6 @@ test("the demo song (Scooter, 19 Nov 2026: \"make sure I can ... take a song thr
   await run(demo.createStatements({ code: "8642", key: "booth/8642-0011223344556677.wav", size: wav.length, now, name: "Demo Singer", email: "jingle.demo@example.com", guest: "ab".repeat(12), session: "DMQX" }));
   const found = await env.DB.prepare(demo.FIND_SQL).first();
   assert.deepEqual(found, { code: "8642", email: "jingle.demo@example.com" }, "the script finds its own song again (a second run resets, never a second song)");
-  assert.equal((await env.DB.prepare("SELECT permanent_demo FROM booth_tracks WHERE code = '8642'").first()).permanent_demo, 1, "the song the script makes is marked the permanent demo");
   const view = (await B("8642", "enter", { email: "jingle.demo@example.com" })).body.contest;
   assert.deepEqual([view.access, view.you.performer, view.you.can_manage, view.step], [["Demo"], true, true, "not_entered"], "the singer's email has the controls; it is not entered yet");
   assert.deepEqual((await B("8642", "enter", { email: "listener@gmail.com" })).body.contest.you.can_manage, false, "anyone else hears it only");
@@ -798,17 +797,10 @@ test("the demo song (Scooter, 19 Nov 2026: \"make sure I can ... take a song thr
   await B("8642", "contest", { email: "jingle.demo@example.com", enter: false });
   // The permanent demo (Scooter, 1 Dec 2026: "A fixed 4-digit code ... Marked as a permanent demo").
   assert.equal(demo.DEMO_CODE, "2733", "the demo's code is fixed: the one Scooter was given on 19 Nov");
-  await env.DB.prepare("UPDATE booth_tracks SET permanent_demo = 0 WHERE code = '8642'").run();
-  await run(demo.resetStatements({ code: "8642", now: Date.now() }));
-  assert.equal((await env.DB.prepare("SELECT permanent_demo FROM booth_tracks WHERE code = '8642'").first()).permanent_demo, 1, "a reset marks it too");
-  await env.DB.prepare("UPDATE booth_tracks SET permanent_demo = 0 WHERE code = '8642'").run();
-  assert.equal((await B("8642", "title", { email: "jingle.demo@example.com", title: "Kept Title" })).status, 200);
-  await B("8642", "contest", { email: "jingle.demo@example.com", enter: true, agree: true });
-  await run(demo.markStatements({ code: "8642" }));
-  const marked = await env.DB.prepare("SELECT permanent_demo, title, contest_entered_at FROM booth_tracks WHERE code = '8642'").first();
-  assert.deepEqual([marked.permanent_demo, marked.title, marked.contest_entered_at != null], [1, "Kept Title", true], "--mark-only marks it and leaves its title and entry as they were");
-  assert.ok(await inVote("Kept Title"), "still on the voting page after the mark");
-  await B("8642", "contest", { email: "jingle.demo@example.com", enter: false });
+  const made = await env.DB.prepare("SELECT code, file_name FROM booth_tracks WHERE code = '8642'").first();
+  assert.equal(demo.isPermanentDemo({ ...made, code: demo.DEMO_CODE }), true, "the script's own file under the fixed code is the permanent demo");
+  assert.equal(demo.isPermanentDemo(made), false, "its file under any other code is not");
+  assert.equal(demo.isPermanentDemo({ code: demo.DEMO_CODE, file_name: "Test - Other.wav" }), false, "another file given the fixed code is not");
 });
 
 test("the demo's host (Scooter, 19 Nov 2026: \"use my own access to take a song through contest entry and see it appear on the voting page\"): their own email has the demo song's controls and enters it, without being on it; nobody else can; production ignores it", async () => {

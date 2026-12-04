@@ -182,6 +182,8 @@ function upload(file, { confirmed = null } = {}) {
   xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
   xhr.setRequestHeader("accept", "application/json");
   if (party) xhr.setRequestHeader("x-party-take", confirmed);
+  const token = teamToken();
+  if (token) xhr.setRequestHeader("authorization", `Bearer ${token}`);
   xhr.responseType = "json";
   xhr.timeout = 10 * 60 * 1000;
   xhr.upload.addEventListener("progress", (ev) => { if (ev.lengthComputable) setProgress(ev.loaded / ev.total); });

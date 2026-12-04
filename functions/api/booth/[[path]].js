@@ -45,6 +45,10 @@ const segments = (params) => (Array.isArray(params?.path) ? params.path : [param
 
 async function upload(context) {
   const { request, env } = context;
+  // While the party is on, only the signed-in team uploads (4 Dec 2026, the review's note C): an upload
+  // lands on the next take's people, so a stranger's POST could otherwise claim a take. Off-party, the
+  // booth stays open as before (audio only, rate-limited).
+  if (holidayOn(env)) await requireMember(request, env);
   const fileName = cleanFileName(request.headers.get("x-file-name"));
   if (!fileName) throw new HttpError(400, "file_name_required", "Send the file's name in the x-file-name header.");
   const ext = audioExtension(fileName);

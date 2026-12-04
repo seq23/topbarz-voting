@@ -12,6 +12,13 @@
 //   2026: "use my own access"). The host holds the song's controls (artwork, title, Enter, Share)
 //   without being one of its people (migrations/0014_demo_host.sql), so the song is still the demo
 //   singer's and the vote never sees the host's name. Kept on every reset; never written to a file.
+//   --mark-only: marks the song found as the permanent demo and changes nothing else (not its entry,
+//   title or artwork). Run it once on a song made before the mark existed (migrations/0016).
+// The permanent demo (Scooter, 1 Dec 2026: "A fixed 4-digit code and a test email that always work
+// ... Marked as a permanent demo so it isn't removed in the test-data cleanup"): the song is always
+// code DEMO_CODE (2733, the code it was given on 19 Nov 2026), and every run marks it
+// booth_tracks.permanent_demo = 1, which clean-test-data never removes. If the song is ever gone, the
+// next run makes it again under the same code; a different song holding that code stops the run.
 // Safe to run again: the second run finds the same song (same code, same link) and puts it back to
 // "not entered": out of the vote (likes kept, as ever), no entry history, no title, no artwork. The audio
 // is a short synthesised "Jingle Bells" (James Lord Pierpont, 1857: public domain). Refuses
@@ -21,12 +28,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanEmail, mediaKey, randomCode } from "../functions/_lib/booth.js";
+import { cleanEmail, mediaKey } from "../functions/_lib/booth.js";
 import { isScooterTaylor, isTestName } from "../functions/_lib/exclusions.js";
 import { guestKey, randomSessionCode } from "../functions/_lib/party.js";
 import { d1, parseArgs, r2Put, sqlText, stopOnError, targets } from "./lib/cf.mjs";
 
 export const DEMO_FILE = "Holiday Demo - Jingle Bells.wav";
+export const DEMO_CODE = "2733";
 export const DEMO_DEFAULTS = { name: "Demo Singer", email: "jingle.demo@example.com" };
 
 // ── The audio: the "Jingle Bells" chorus as soft sine notes, 16-bit mono WAV, about 9 seconds.
@@ -66,7 +74,7 @@ export function createStatements({ code, key, size, now, name, email, guest, ses
   return [
     `INSERT INTO party_sessions (code, created_at, status, status_at, done_at) SELECT ${sqlText(session)}, ${now}, 'out', ${now}, ${now} WHERE NOT EXISTS (SELECT 1 FROM party_guests WHERE email = ${e})`,
     `INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at) SELECT id, ${sqlText(name)}, '555 010 0000', ${e}, 'Demo', '', ${sqlText(guest)}, ${now} FROM party_sessions WHERE code = ${sqlText(session)} AND NOT EXISTS (SELECT 1 FROM party_guests WHERE email = ${e})`,
-    `INSERT INTO booth_tracks (code, file_name, content_type, size, media_key, uploaded_at, host_email) VALUES (${sqlText(code)}, ${sqlText(DEMO_FILE)}, 'audio/wav', ${size}, ${sqlText(key)}, ${now}, ${host ? sqlText(host) : "NULL"})`,
+    `INSERT INTO booth_tracks (code, file_name, content_type, size, media_key, uploaded_at, host_email, permanent_demo) VALUES (${sqlText(code)}, ${sqlText(DEMO_FILE)}, 'audio/wav', ${size}, ${sqlText(key)}, ${now}, ${host ? sqlText(host) : "NULL"}, 1)`,
     `INSERT INTO booth_people (track_id, email, attached_at, guest_id) SELECT b.id, ${e}, ${now}, g.id FROM booth_tracks b, party_guests g WHERE b.code = ${sqlText(code)} AND g.email = ${e}`,
   ];
 }
@@ -77,9 +85,11 @@ export function resetStatements({ code, now, host = null }) {
   return [
     `UPDATE tracks SET active = 0, updated_at = ${sqlText(new Date(now).toISOString())} WHERE id = (SELECT vote_track_id FROM booth_tracks WHERE code = ${c})`,
     `DELETE FROM booth_contest_changes WHERE track_id = (SELECT id FROM booth_tracks WHERE code = ${c})`,
-    `UPDATE booth_tracks SET contest_entered_by = NULL, contest_entered_at = NULL, contest_rules_version = NULL, contest_confirmed_by = NULL, contest_confirmed_at = NULL, manager_email = NULL, manager_at = NULL, title = NULL, art_key = NULL, public = 0, pulled_at = NULL, pulled_by = NULL${host ? `, host_email = ${sqlText(host)}` : ""} WHERE code = ${c}`,
+    `UPDATE booth_tracks SET contest_entered_by = NULL, contest_entered_at = NULL, contest_rules_version = NULL, contest_confirmed_by = NULL, contest_confirmed_at = NULL, manager_email = NULL, manager_at = NULL, title = NULL, art_key = NULL, public = 0, pulled_at = NULL, pulled_by = NULL, permanent_demo = 1${host ? `, host_email = ${sqlText(host)}` : ""} WHERE code = ${c}`,
   ];
 }
+// Mark only: the permanent-demo mark, nothing else touched.
+export const markStatements = ({ code }) => [`UPDATE booth_tracks SET permanent_demo = 1 WHERE code = ${sqlText(code)}`];
 export const FIND_SQL = `SELECT b.code, p.email FROM booth_tracks b JOIN booth_people p ON p.track_id = b.id WHERE b.file_name = ${sqlText(DEMO_FILE)} ORDER BY b.id LIMIT 1`;
 
 // The flags → { name, email } or a refusal, before anything is read or written.
@@ -99,13 +109,21 @@ export function checkArgs(args) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   stopOnError();
-  const args = parseArgs(process.argv.slice(2), { env: "value", name: "value", email: "value", host: "value", "dry-run": "flag" });
+  const args = parseArgs(process.argv.slice(2), { env: "value", name: "value", email: "value", host: "value", "dry-run": "flag", "mark-only": "flag" });
   const checked = checkArgs(args);
   if (checked.error) { console.error(`STOPPED: ${checked.error}`); process.exit(2); }
   const target = targets(args.env);
   const now = Date.now();
   const [found] = await d1(target, FIND_SQL);
   if (found) {
+    if (args["mark-only"]) {
+      if (args["dry-run"]) { console.log(`dry run: would mark the demo song ${found.code} as the permanent demo; nothing written`); process.exit(0); }
+      await d1(target, markStatements({ code: found.code }).join(";\n"));
+      const [m] = await d1(target, `SELECT permanent_demo FROM booth_tracks WHERE code = ${sqlText(found.code)}`);
+      if (m?.permanent_demo !== 1) { console.error("STOPPED: the permanent-demo mark was not written"); process.exit(1); }
+      console.log(`DEMO_SONG code ${found.code} · email ${found.email} · marked the permanent demo (kept by clean-test-data); entry, title and artwork as they were`);
+      process.exit(0);
+    }
     if (args["dry-run"]) { console.log(`dry run: would reset the demo song ${found.code} to not entered; nothing written`); process.exit(0); }
     await d1(target, resetStatements({ code: found.code, now, host: checked.host }).join(";\n"));
     const [h] = await d1(target, `SELECT host_email FROM booth_tracks WHERE code = ${sqlText(found.code)}`);
@@ -113,9 +131,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`DEMO_SONG code ${found.code} · email ${found.email} · reset: not entered, out of the vote${h?.host_email ? " · the host's own email opens it with the controls" : ""}`);
     process.exit(0);
   }
-  const taken = new Set((await d1(target, "SELECT code FROM booth_tracks")).map((r) => String(r.code)));
-  let code = randomCode();
-  while (taken.has(code)) code = randomCode();
+  const [holder] = await d1(target, `SELECT file_name FROM booth_tracks WHERE code = ${sqlText(DEMO_CODE)}`);
+  if (holder) { console.error(`STOPPED: code ${DEMO_CODE} (the demo's fixed code) belongs to another song (${holder.file_name}); nothing written`); process.exit(1); }
+  const code = DEMO_CODE;
   const key = mediaKey(code, "wav");
   const wav = jingleWav();
   if (args["dry-run"]) { console.log(`dry run: would upload ${DEMO_FILE} (${wav.length} bytes) as ${code} with ${checked.name} on it; nothing written`); process.exit(0); }

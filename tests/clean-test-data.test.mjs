@@ -81,3 +81,22 @@ test("a wrangler --json failure is reported by its own words, not its first line
   assert.equal(wranglerJsonError("not json"), "");
   assert.equal(wranglerJsonError('[{"results":[]}]'), "");
 });
+
+// The permanent demo (Scooter, 1 Dec 2026: "Marked as a permanent demo so it isn't removed in the
+// test-data cleanup"): kept with no --keep, even when its code is named in --codes, and its singer too.
+test("clean-test-data never removes the permanent demo song or its singer, whatever it is told", () => {
+  const demo = {
+    guests: [{ id: 40, session_id: 50, name: "Demo Singer", email: "jingle.demo@example.com" }, { id: 41, session_id: 51, name: "Test Zed", email: "zed@example.com" }],
+    visits: [],
+    tracks: [
+      { id: 300, code: "2733", file_name: "Test - Holiday Demo.wav", party_session_id: 50, permanent_demo: 1 },
+      { id: 301, code: "2734", file_name: "Test - Other.wav", party_session_id: null, permanent_demo: 0 },
+    ],
+    people: [{ track_id: 300, email: "jingle.demo@example.com", guest_id: 40 }],
+  };
+  const p = selectTestRows(demo, { keep: [], names: ["Demo Singer"], codes: ["2733"] });
+  assert.deepEqual(p.tracks.map((t) => t.code), ["2734"], "the demo song stays though its file says Test and its code was named");
+  assert.deepEqual(p.guests.map((g) => g.id), [41], "its singer stays though named in --names");
+  assert.deepEqual(p.kept.map((t) => t.code), ["2733"], "and the run reports it as kept");
+  assert.deepEqual(selectTestRows({ ...demo, tracks: demo.tracks.map((t) => ({ ...t, permanent_demo: 0 })) }, { keep: [], codes: ["2733"] }).tracks.map((t) => t.code).sort(), ["2733", "2734"], "without the mark it would go: the mark is what keeps it");
+});

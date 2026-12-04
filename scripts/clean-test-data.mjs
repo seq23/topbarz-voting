@@ -11,7 +11,8 @@
 // A test record is: a sign-up named "Test …", or first-run's own (first-run-…@example.com), or a
 // name given in --names; a group whose every sign-up is a test record; an upload whose file is
 // "Test …", whose group is a test group, whose people are all test sign-ups, or whose code is in
-// --codes. Never touched: the songs in --keep and everyone and every group on them, the team list,
+// --codes. Never touched: the permanent demo song (booth_tracks.permanent_demo = 1, made by
+// demo-song; Scooter, 1 Dec 2026), even if named in --codes, the songs in --keep and everyone and every group on them, the team list,
 // the GIFs, the beats, the CultureCon tracks, and every like and comment (a song taken off goes out
 // of the vote, active = 0, its likes kept as ever). Since the 18 Nov rebuild a song's people name
 // their sign-up (booth_people.guest_id), so a kept song keeps exactly those people; a deleted song
@@ -29,7 +30,8 @@ const isFirstRunEmail = (e) => /^first-run-[a-z0-9-]+@example\.com$/i.test(Strin
 // Pure: the rows → what is a test record. `tag` (first-run's own run) narrows it to rows carrying
 // that tag in a name or file name.
 export function selectTestRows({ guests = [], visits = [], tracks = [], people = [] }, { keep = [], names = [], codes = [], tag = null } = {}) {
-  const keepCodes = new Set(keep.map(String));
+  // The permanent demo (booth_tracks.permanent_demo, Scooter 1 Dec 2026) is always kept, flags or none.
+  const keepCodes = new Set([...keep.map(String), ...tracks.filter((t) => Number(t.permanent_demo) === 1).map((t) => String(t.code))]);
   const kept = tracks.filter((t) => keepCodes.has(String(t.code)));
   const missing = [...keepCodes].filter((c) => !kept.some((t) => String(t.code) === c));
   const keptIds = new Set(kept.map((t) => t.id));
@@ -68,7 +70,7 @@ export async function cleanTestData(target, opts = {}) {
   // One at a time: a local D1 refuses several wrangler processes at once.
   const guests = await d1(target, "SELECT id, session_id, name, email FROM party_guests");
   const visits = await d1(target, "SELECT guest_id, session_id FROM party_visits");
-  const tracks = await d1(target, "SELECT id, code, file_name, party_session_id, vote_track_id FROM booth_tracks");
+  const tracks = await d1(target, "SELECT id, code, file_name, party_session_id, vote_track_id, permanent_demo FROM booth_tracks");
   const people = await d1(target, "SELECT track_id, email, guest_id FROM booth_people");
   const picked = selectTestRows({ guests, visits, tracks, people }, opts);
   const lines = [];

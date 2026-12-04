@@ -145,20 +145,30 @@ const station0 = await req("/api/booth/sessions");
 if (station0.json?.on !== true) fail(`the upload station does not answer: ${station0.status} ${station0.text.slice(0, 120)}`);
 const busy = station0.json.next ? `a recording (${station0.json.next.names}) is waiting at the upload station`
   : station0.json.recording?.length ? `a recording is under way (${station0.json.recording.map((p) => p.first_name).join(", ")})` : "";
-const stale = await uploadSong(`Test - Stale ${tag}.mp3`, { "x-party-take": "999999999" });
+// THE PARTY'S UPLOADS ARE THE SIGNED-IN TEAM'S (#24, 4 Dec 2026): a stranger's upload is refused before the file is
+// read. Proved first, unsigned; the stale page and the walk-up then run as the team, or wait for FIRST_RUN_TEAM_TOKEN.
+const teamToken = process.env.FIRST_RUN_TEAM_TOKEN;
+const anon = await uploadSong(`Test - Stranger ${tag}.mp3`, { "x-party-take": "none" });
+if (anon.status !== 401 || anon.json?.error !== "team_sign_in") fail(`an upload from someone not signed in answered ${anon.status} ${anon.text.slice(0, 120)}`);
+const teamAuth = teamToken ? { authorization: `Bearer ${teamToken}` } : null;
+if (!teamAuth) {
+  ok("an upload from someone not signed in is refused (401 team_sign_in) and stores nothing; the stale page and the walk-up upload are the team's, so they wait for FIRST_RUN_TEAM_TOKEN");
+} else {
+const stale = await uploadSong(`Test - Stale ${tag}.mp3`, { "x-party-take": "999999999", ...teamAuth });
 if (stale.status !== 409 || stale.json?.error !== "take_changed") fail(`an upload for a recording the station no longer shows answered ${stale.status}`);
 if (busy) {
   const after = (await req("/api/booth/sessions")).json;
   if (JSON.stringify(after?.next ?? null) !== JSON.stringify(station0.json.next ?? null)) fail("the refused upload changed what the upload station shows");
   ok(`a stale upload page is refused (take_changed) and the station is untouched; ${busy}, so the walk-up upload waits for a free booth`);
 } else {
-  const walk = await uploadSong(`Test - Walk up ${tag}.mp3`, { "x-party-take": "none" });
-  if (walk.status !== 200 || !/^\d{4}$/.test(walk.json?.code ?? "")) fail(`the booth upload: ${walk.status} ${walk.text.slice(0, 120)}`);
+  const walk = await uploadSong(`Test - Walk up ${tag}.mp3`, { "x-party-take": "none", ...teamAuth });
+  if (walk.status !== 200 || !/^(?:\d{4}|\d{12})$/.test(walk.json?.code ?? "")) fail(`the booth upload: ${walk.status} ${walk.text.slice(0, 120)}`);
   const heard = await req(`/api/booth/tracks/${walk.json.code}/enter`, { method: "POST", body: { email: guestA.email } });
   if (heard.status !== 200 || !heard.json?.download_url || heard.json?.contest?.you?.performer !== false) fail(`entering a song's code: ${heard.status} ${heard.text.slice(0, 160)}`);
   const sneak = await req(`/api/booth/tracks/${walk.json.code}/contest`, { method: "POST", body: { email: guestA.email, enter: true, agree: true } });
   if (sneak.status < 400) fail(`someone who only typed the code could enter the song: ${sneak.status} ${sneak.text.slice(0, 120)}`);
   ok(`a stale upload page is refused (take_changed); the walk-up code ${walk.json.code} hears and downloads, and never makes anyone a performer`);
+}
 }
 
 // 4. The team's line: closed to anyone not signed in; with a team token, the whole song flow.

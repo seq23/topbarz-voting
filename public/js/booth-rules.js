@@ -1,13 +1,14 @@
 // The rules of the booth pages (/booth, /track) with no screen in them: what a code is, which
 // files the drop zone takes, what the server's answers may be shown as, and the words for a size
 // or a time. Unit-tested in tests/booth.test.mjs; booth.js and track.js import it as it is.
-export const CODE_LENGTH = 4;
+export const CODE_LENGTH = 12;
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const UPLOAD_EXTENSIONS = ["wav", "mp3", "m4a", "aif", "aiff", "flac"];
 
-export const isCode = (s) => typeof s === "string" && /^\d{4}$/.test(s);
+export const isCode = (s) => typeof s === "string" && /^(\d{4}|\d{12})$/.test(s);
+export const codeGroups = (c) => (isCode(c) ? c.match(/\d{4}/g) : []);
 
-// Whatever was typed or pasted → its digits, at most four. "" when there are none.
+// Typed or pasted → its digits, at most twelve; "" if none.
 export function codeDigits(value) {
   return String(value ?? "").replace(/\D/g, "").slice(0, CODE_LENGTH);
 }
@@ -92,11 +93,12 @@ export function shareIdFromPath(pathname) {
 export function safeArtUrl(url) {
   return typeof url === "string" && /^\/media\/booth\/art\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/.test(url) && !url.includes("..") ? url : null;
 }
-// The listen page's answer → what it shows, or null for anything malformed.
+// The listen page's answer → what it shows, or null for anything malformed. The audio is only ever
+// /media/listen/<share id>: never a key, so never a code.
 export function cleanListen(data) {
   if (!data || typeof data !== "object") return null;
   const { file_name: name, audio_url: audio } = data;
-  if (typeof name !== "string" || !name.trim() || !safeBoothUrl(audio, false)) return null;
+  if (typeof name !== "string" || !name.trim() || !/^\/media\/listen\/[0-9a-f]{16}$/.test(audio)) return null;
   return { file_name: name.trim(), audio_url: audio, art_url: safeArtUrl(data.art_url) };
 }
 // How the Share button shares: the share sheet when the browser has one, else the phone's text
@@ -160,6 +162,7 @@ export const peopleWords = (copy, n) => (n === 0 ? copy.nobody : n === 1 ? copy.
 // The line the booth page shows for a failed upload: the page's own words for the cases it
 // knows, else the server's message, else a plain line.
 export function uploadFailure(copy, { code, status, message } = {}) {
+  if (code === "team_sign_in") return copy.uploadTeamOnly;
   if (code === "daily_limit") return copy.dailyLimit;
   if (code === "rate_limited" || status === 429) return copy.rateLimited;
   if (code === "not_audio") return copy.notAudio;

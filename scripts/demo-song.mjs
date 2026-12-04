@@ -32,6 +32,8 @@ import { isScooterTaylor, isTestName } from "../functions/_lib/exclusions.js";
 import { guestKey, randomSessionCode } from "../functions/_lib/party.js";
 import { d1, parseArgs, r2Put, sqlText, stopOnError, targets } from "./lib/cf.mjs";
 
+// The demo file's key: random characters only, never the code (functions/_lib/booth.js mediaKey).
+export const demoKey = () => mediaKey("wav");
 export const DEMO_FILE = "Holiday Demo - Jingle Bells.wav";
 export const DEMO_CODE = "2733";
 // The permanent demo: the fixed code AND the demo's own file. Another song given 2733 is not it.
@@ -125,7 +127,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [holder] = await d1(target, `SELECT file_name FROM booth_tracks WHERE code = ${sqlText(DEMO_CODE)}`);
   if (holder) { console.error(`STOPPED: code ${DEMO_CODE} (the demo's fixed code) belongs to another song (${holder.file_name}); nothing written`); process.exit(1); }
   const code = DEMO_CODE;
-  const key = mediaKey(code, "wav");
+  const key = demoKey();
   const wav = jingleWav();
   if (args["dry-run"]) { console.log(`dry run: would upload ${DEMO_FILE} (${wav.length} bytes) as ${code} with ${checked.name} on it; nothing written`); process.exit(0); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tbz-demo-"));

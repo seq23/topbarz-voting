@@ -855,7 +855,9 @@ test("names on the voting page (Scooter, 20 Nov 2026: \"Each song on the public 
   const t = s.tracks.find((x) => x.label === "Snow Day Anthem");
   assert.deepEqual(t.people, ["Nia", "Omar"], "the first names of everyone on it");
   const raw = JSON.stringify(s);
-  for (const never of ["Lyric", "Flow", "nia.lyric@gmail.com", "omar.flow@gmail.com", "555"]) assert.ok(!raw.includes(never), `/api/state never carries ${never}`);
+  // The phone is matched as itself, in every shape it is kept or shown, never as "555": a 12-digit code,
+  // a share id or a clock in the answer can carry "555" by chance (the red Validate of 4 Dec 2026).
+  for (const never of ["Lyric", "Flow", "nia.lyric@gmail.com", "omar.flow@gmail.com", "(555) 010-2030", "010-2030", "5550102030", "0102030"]) assert.ok(!raw.includes(never), `/api/state never carries ${never}`);
   for (const x of s.tracks) assert.ok(Array.isArray(x.people) && x.people.every((n) => typeof n === "string" && !/\s|@/.test(n)), `${x.label}: a list of single first names`);
   // The line on the card: "by Nia & Omar"; nothing when the song's own label already is its names.
   const { byLine } = await import("../public/js/logic.js");

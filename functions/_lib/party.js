@@ -165,7 +165,7 @@ export function parsePartyGif(body) {
 export const SESSION_BY_CODE_SQL = "SELECT id, code, status FROM party_sessions WHERE code = ?1";
 export const NEW_SESSION_SQL = "INSERT OR IGNORE INTO party_sessions (code, created_at, status) VALUES (?1, ?2, 'waiting') RETURNING id, code, status";
 // An email's one row, with the lane of the session it is in now (one active place per person).
-export const GUEST_BY_EMAIL_SQL = "SELECT g.id, g.session_id, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.email = ?1";
+export const GUEST_BY_EMAIL_SQL = "SELECT g.id, g.session_id, g.name, g.phone, g.city, g.instagram, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.email = ?1";
 export const GUEST_BY_KEY_SQL = "SELECT g.id, g.name, g.session_id, s.code, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.guest_key = ?1";
 export const INSERT_GUEST_SQL = "INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id";
 // Back in line: the same row, in the new session, with what they typed this time and a new key.

@@ -74,8 +74,8 @@ async function guestView(db, guest) {
 
 // The sign-up: one person, on their own phone. An email already holding an active place is refused
 // with what is happening (never a silent block); an email whose last place is done comes back in
-// line: its one record moves to the new place (the same person, the same id), and the visit is
-// kept in party_visits.
+// line: its one record moves to the new place (the same person, the same id, the details it already
+// holds), and the visit is kept in party_visits.
 async function join(context) {
   const { request, env } = context;
   const parsed = parseSignUp(await readJson(request));
@@ -95,13 +95,16 @@ async function join(context) {
   }
   const session = await newSession(db, now);
   const keys = guests.map(() => guestKey());
+  // A known email comes back in line with the details it already holds (engineering check on #21): the sign-up proves
+  // no email, so a stranger who knows it must never change the name on that person's songs or the phone the team
+  // texts. Changing details is the team's job at the booth.
   await db.batch(guests.map((g, i) => existing[i]
-    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, g.name, g.phone, g.city, g.instagram, keys[i], now + i, ip)
+    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip)
     : db.prepare(INSERT_GUEST_SQL).bind(session.id, g.name, g.phone, g.email, g.city, g.instagram, keys[i], now + i, ip)));
   const ids = await db.batch(guests.map((g) => db.prepare("SELECT id FROM party_guests WHERE email = ?1").bind(g.email)));
   await db.batch(ids.map((r, i) => db.prepare(VISIT_SQL).bind(r.results[0].id, session.id, now + i)));
   maybePrune(context);
-  return json({ guest_key: keys[0], ...(await guestView(db, { name: guests[0].name, session_id: session.id, status: "waiting", done_at: null })) }, 201);
+  return json({ guest_key: keys[0], ...(await guestView(db, { name: existing[0]?.name ?? guests[0].name, session_id: session.id, status: "waiting", done_at: null })) }, 201);
 }
 async function guestFrom(context, rawKey) {
   const { request, env } = context;

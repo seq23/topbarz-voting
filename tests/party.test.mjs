@@ -162,7 +162,11 @@ test("sign-up, one person each: one active place per email, refused with where t
   await move("jay@example.com", "waiting", "booth", token);
   await move("jay@example.com", "booth", "upload", token);
   await move("jay@example.com", "upload", "done", token);
-  assert.equal((await guest("Jay Smith", "jay@example.com")).status, 201);
+  // Someone else who knows the email cannot rename the person or change the phone the team texts (engineering check #21).
+  const stranger = await post("join", { guests: [{ ...slot("Mallory Fake", "jay@example.com"), phone: "5559999999" }], website: "" });
+  assert.equal(stranger.status, 201, stranger.text);
+  assert.equal(stranger.body.you.first_name, "Jay", "answered with the stored name, not the typed one");
+  assert.deepEqual(Object.values(await env.DB.prepare("SELECT name, phone FROM party_guests WHERE email = 'jay@example.com'").first()), ["Jay Smith", "5550102030"]);
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM party_guests WHERE email = 'jay@example.com'").first()).n, 1);
 });
 

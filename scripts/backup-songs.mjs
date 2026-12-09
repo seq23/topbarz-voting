@@ -130,7 +130,9 @@ const API = "https://www.googleapis.com/drive/v3";
 export async function connectDrive(creds) {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  const unsigned = b64({ alg: "RS256", typ: "JWT" }) + "." + b64({ iss: creds.client_email, sub: OWNER, scope: "https://www.googleapis.com/auth/drive", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 });
+  // drive.file (9 Dec 2026): the firm key is delegated drive.file, not drive ("unauthorized_client" on the
+  // first live run). It reaches only what this key made, which is all the backup touches: its folder and files.
+  const unsigned = b64({ alg: "RS256", typ: "JWT" }) + "." + b64({ iss: creds.client_email, sub: OWNER, scope: "https://www.googleapis.com/auth/drive.file", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 });
   const sig = crypto.createSign("RSA-SHA256").update(unsigned).sign(creds.private_key).toString("base64url");
   const tr = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: unsigned + "." + sig }) });
   const tok = await tr.json().catch(() => ({}));

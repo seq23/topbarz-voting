@@ -1201,6 +1201,21 @@ test("song owner's code: mail down or codes off is a refusal, never a session; t
   assert.deepEqual([prod.status, prod.body.error], [401, "verify_email"], "never in production");
   const otherDemoEmail = await B(code, "title", { email: "jingle.demo@example.com", title: "x" }, freshIp(), env, { session: null });
   assert.equal(otherDemoEmail.status, 401, "and never on another song");
+  // One mailbox, one proof (the vote's email_key): a code proven for cal.d+votes@gmail.com is Cal's mailbox, so it acts on
+  // the song as cal.d@gmail.com, and the log names the song's own address.
+  const plus = await B(code, "title", { email: "someone@else.com", title: "Plus" }, freshIp(), env, { session: "cal.d+votes@gmail.com" });
+  assert.deepEqual([plus.status, plus.body.title], [200, "Plus"], plus.text);
+  assert.equal((await B(code, "contest", { email: "x@y.com", enter: true, agree: true }, freshIp(), env, { session: "cal.d+votes@gmail.com" })).status, 200);
+  assert.equal((await env.DB.prepare("SELECT c.email FROM booth_contest_changes c JOIN booth_tracks b ON b.id = c.track_id WHERE b.code = ?1 ORDER BY c.id DESC").bind(code).first()).email, "cal.d@gmail.com", "logged as the song's address for the proven mailbox");
+  assert.equal((await B(code, "title", { email: "cal.d@gmail.com", title: "x" }, freshIp(), env, { session: "cal.d@outlook.com" })).status, 403, "another mailbox is not Cal");
+  // The mailbox's voter row spelled another way (as a vote with cal.d+votes@ would leave it), and the mail-down try above
+  // still counted (it may have gone out): moved past its 60 s wait.
+  const calVoter = await env.DB.prepare("UPDATE voters SET email = 'cal.d+votes@gmail.com' WHERE email_key = (SELECT email_key FROM voters WHERE email LIKE 'cal.d%' LIMIT 1) RETURNING id").first();
+  await env.DB.prepare("UPDATE email_sends SET counted = 0 WHERE voter_id = ?1").bind(calVoter.id).run();
+  const sentTo = mailbox.length;
+  const toSong = await B(code, "send-code", { email: "cal.d@gmail.com" }, freshIp(), env, { session: null });
+  assert.deepEqual([toSong.status, mailbox.length, mailbox.at(-1)?.to], [200, sentTo + 1, ["cal.d@gmail.com"]], "the code goes to the song's own address, though the mailbox's voter row is cal.d+votes@");
+  assert.equal((await B(code, "contest", { email: "x@y.com", enter: false }, freshIp(), env, { session: "cal.d+votes@gmail.com" })).body.contest.entered, false, "and out again");
   // Party off: a TBZ song is still guessable, so it keeps the rule.
   const offEnv = { ...env, HOLIDAY_EVENT: "off" };
   const heard = await B(code, "enter", { email: "cal.d@gmail.com" }, freshIp(), offEnv, { session: null });

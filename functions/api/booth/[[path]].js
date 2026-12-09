@@ -24,7 +24,7 @@
 //   POST /api/booth/tracks/<code>/send-code      { email } → { sent, email, resend_in_seconds, expires_in_seconds }: the song
 //                                         owner's emailed code (9 Dec 2026). A TBZ code is guessable, so while the party is on, and
 //                                         for a TBZ song always, every change and hearing a song not in the contest need the session
-//                                         POST /api/voters/verify gives for that code (Bearer; 401 verify_email without it). provenEmail.
+//                                         POST /api/voters/verify gives for that code (Bearer; 401 verify_email without it). provenKey.
 //   GET  /api/booth/listen/<share_id>     the listen page's read → { file_name, audio_url, art_url }; 404 private | not_found (the same status for both)
 // Open routes (no passphrase, no token), kept safe by what they accept: audio only (the extension
 // AND the declared type), a required content-length of 1 byte to 100 MB, 60 uploads an hour per
@@ -39,7 +39,7 @@
 import {
   ACCESS_SQL, ART_SQL, ATTACH_SQL, BOOTH_DAY_KEY, DROP_SQL, LISTEN_SQL, LOG_NAMES_SQL, LOG_SQL, OPEN_SQL, PARTY_CODE_PREFIX, PEOPLE_SQL, PUBLIC_SQL, VOTE_SQL, allIn, artKey, artMagic, artSize, artType, artUrl, audioExtension, audioType, cleanEmail, cleanFileName, codeFrom, countPeople, fileBody, isCode, isShareId, reserveCode, shareId, toTrack, uploadSize,
 } from "../../_lib/booth.js";
-import { ATTACH_PERSON_SQL, CHANGE_SQL, ENTER_SQL, MARK_PERSON_SQL, SESSION_DONE_SQL, TAG_TAKE_SQL, TITLE_SQL, UNMARK_ALL_SQL, UPLOAD_EVENT_SQL, WITHDRAW_SQL, cleanTitle, contestClosed, contestView, entryOf, holidayOn, isDemoSinger, isHost, readSong, syncEntry } from "../../_lib/contest.js";
+import { ATTACH_PERSON_SQL, CHANGE_SQL, DEMO_SONG, ENTER_SQL, MARK_PERSON_SQL, SESSION_DONE_SQL, TAG_TAKE_SQL, TITLE_SQL, UNMARK_ALL_SQL, UPLOAD_EVENT_SQL, WITHDRAW_SQL, cleanTitle, contestClosed, contestView, entryOf, holidayOn, isDemoSinger, isHost, readSong, syncEntry } from "../../_lib/contest.js";
 import { LIMITS, VERIFICATION, verificationStatus } from "../../_lib/config.js";
 import { bearer, verifyVoterToken } from "../../_lib/token.js";
 import { parseEmail } from "../../_lib/validate.js";
@@ -180,21 +180,23 @@ async function enter(context, code) {
   // the group picked at the upload, and typing the code never adds anyone to it.
   // A party song (and, while the party is on, every song): typing its code never puts anyone on it, and
   // a TBZ code can be guessed (TBZ1, TBZ2 …), so the code and a typed email only find it. Who is asking
-  // comes from a verified session (provenEmail); without one the song plays and downloads here only
+  // comes from a verified session (provenKey, whoOnSong); without one the song plays and downloads here only
   // once it is in the contest (it is public on the voting page then), and every change is refused.
   if (needsSession(env, row.code)) {
     const song = await readSong(db, code);
     const production = env.APP_ENV === "production";
-    const me = await provenEmail(context, song.track, email);
-    const onIt = Boolean(me) && (song.people.some((p) => p.email === me) || isHost(song.track, me, production) || isDemoSinger(song.track, me, production));
+    const key = await provenKey(context, song.track, email);
+    const me = whoOnSong(song.track, song.people, key, production);
+    const onIt = Boolean(me);
     const entry = await entryOf(db, song.track);
     const track = toTrack(row);
     const hears = entry.entered || onIt;
     if (!hears) { track.audio_url = null; track.download_url = null; }
     const contest = holidayOn(env) ? contestView(song, me, { ...entry, closed: await contestClosed(env, now), production }) : undefined;
+    if (contest) contest.you.verified = Boolean(key); // a proven mailbox that is not on this song is still proven
     maybePrune(context);
     const you = youAnd(song.people, me);
-    return json({ ...track, locked: !hears, ...you, you: { ...you.you, email: me ?? email, verified: Boolean(me) }, contest });
+    return json({ ...track, locked: !hears, ...you, you: { ...you.you, email: me ?? email, verified: Boolean(key) }, contest });
   }
   const [, people] = await db.batch([
     db.prepare(ATTACH_SQL).bind(row.id, email, now),
@@ -301,23 +303,34 @@ function youAnd(rows, email) {
 // order number, guessable) always. An older 12- or 4-digit song off-party keeps its own rule: the
 // email that entered its code is on it.
 const needsSession = (env, code) => holidayOn(env) || String(code ?? "").startsWith(PARTY_CODE_PREFIX);
-// The asker, PROVEN (security review of #28, 9 Dec 2026): the email of a voter session (the Bearer token
+// The asker's mailbox, PROVEN (security review of #28, 9 Dec 2026): the email key of a voter session (the Bearer token
 // POST /api/voters/verify gives for the 6-digit code POST …/send-code emailed) whose voter entered that
 // code (verified = 1: a voter let in without a code when mail was down is not proven), or, on a preview
 // only, the permanent demo's singer (isDemoSinger). Anything else, a typed email included, is null.
+// whoOnSong turns it into the song's own address for that mailbox (what every log row records).
 // A token that does not verify is null too; a missing signing secret is a 503, never a pass.
-async function provenEmail(context, track, claimed) {
+async function provenKey(context, track, claimed) {
   const { request, env } = context;
   const token = bearer(request);
   if (token) {
     const id = await verifyVoterToken(env, token);
-    const voter = id ? await env.DB.prepare("SELECT email, verified FROM voters WHERE id = ?1").bind(id).first() : null;
-    if (voter?.verified === 1) return cleanEmail(voter.email) || null;
+    const voter = id ? await env.DB.prepare("SELECT email_key, verified FROM voters WHERE id = ?1").bind(id).first() : null;
+    if (voter?.verified === 1) return voter.email_key || null;
   }
   const typed = cleanEmail(claimed);
-  return typed && isDemoSinger(track, typed, env.APP_ENV === "production") ? typed : null;
+  return typed && isDemoSinger(track, typed, env.APP_ENV === "production") ? keyOf(typed) : null;
 }
-// Who may change a song: on a song that needs it, the proven asker (provenEmail; 401 verify_email
+// The mailbox a code proves is the voters' one-account-per-mailbox key (jane+bars@ and jane@ are one inbox, as the
+// vote already counts them), so the proven asker is the song's own address for that mailbox, or null.
+const keyOf = (email) => { const p = parseEmail(email); return p.error ? null : p.emailKey; };
+function whoOnSong(track, people, key, production) {
+  if (!key) return null;
+  const person = people.find((p) => keyOf(p.email) === key);
+  if (person) return person.email;
+  if (!production && track?.host_email && keyOf(track.host_email) === key) return track.host_email;
+  return isDemoSinger(track, DEMO_SONG.email, production) && keyOf(DEMO_SONG.email) === key ? DEMO_SONG.email : null;
+}
+// Who may change a song: on a song that needs it, the proven asker (provenKey and whoOnSong; 401 verify_email
 // without one, whatever email the body claims); on an older song off-party, an email that entered its
 // code. One read finds the code and the person together: no row is a wrong code (a lookup try, 404 or
 // 429); no person is 403 not_attached. → { track_id, email }: the email every log row records.
@@ -327,10 +340,12 @@ async function access(context, ip, now, code, rawEmail) {
   const production = env.APP_ENV === "production";
   let email = cleanEmail(rawEmail);
   if (isCode(code) && needsSession(env, code)) {
-    const track = await db.prepare("SELECT code, file_name FROM booth_tracks WHERE code = ?1").bind(code).first();
+    const track = await db.prepare("SELECT id, code, file_name, host_email FROM booth_tracks WHERE code = ?1").bind(code).first();
     if (!track) return miss(context, ip, now);
-    email = await provenEmail(context, track, rawEmail);
-    if (!email) throw new HttpError(401, "verify_email", "Confirm your email first: we email you a 6-digit code.");
+    const key = await provenKey(context, track, rawEmail);
+    if (!key) throw new HttpError(401, "verify_email", "Confirm your email first: we email you a 6-digit code.");
+    email = whoOnSong(track, (await db.prepare(PEOPLE_SQL).bind(track.id).all()).results ?? [], key, production);
+    if (!email) throw new HttpError(403, "not_attached", "Enter the code with your email first.");
   }
   const row = isCode(code) ? (await db.prepare(ACCESS_SQL).bind(code, email || "-").all()).results?.[0] : null;
   if (!row) return miss(context, ip, now);
@@ -348,7 +363,7 @@ async function access(context, ip, now, code, rawEmail) {
 const SONG_VOTER_SQL = `INSERT INTO voters (name, email, email_key, city, marketing_opt_in, created_at, ip_hash, unverified_reason)
 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, 'pending')
 ON CONFLICT (email_key) DO UPDATE SET name = voters.name
-RETURNING id, email`;
+RETURNING id`;
 const noCode = () => new HttpError(503, "code_unavailable", "We could not send your code right now. Try again in a little while.");
 async function sendSongCode(context, code) {
   const { request, env } = context;
@@ -369,19 +384,21 @@ async function sendSongCode(context, code) {
   const voter = await db.prepare(SONG_VOTER_SQL).bind(guest?.name || parsed.email.split("@")[0], parsed.email, parsed.emailKey, guest?.city ?? "", new Date(now).toISOString(), ip).first();
   const take = await takeSendSlot(env, voter.id, nowS);
   if (take.refused === "cooldown") {
-    if (take.liveFor > 0) return json({ sent: false, email: voter.email, resend_in_seconds: take.wait, expires_in_seconds: take.liveFor });
+    if (take.liveFor > 0) return json({ sent: false, email: parsed.email, resend_in_seconds: take.wait, expires_in_seconds: take.liveFor });
     throw new HttpError(429, "resend_cooldown", `You can ask for a new code in ${take.wait} seconds.`, { retry_after_seconds: take.wait });
   }
   if (take.refused === "hourly") throw new HttpError(429, "code_limit", "That is the most codes for this email in an hour. Use the newest one, or try again later.", { retry_after_seconds: take.wait });
   if (take.refused) throw noCode();
   const fresh = newCode();
-  const mail = await sendMail(env, voter.email, songCodeEmail(fresh));
+  // To the song's own address that was typed (it is on the song), the inbox the performer uses here; the voter row
+  // may hold another spelling of the same mailbox (jane+votes@), which the code proves just the same.
+  const mail = await sendMail(env, parsed.email, songCodeEmail(fresh));
   if (!mail.ok) {
     if (mail.sent === "no") await releaseSendSlot(db, take.slot);
     throw noCode();
   }
   await storeCode(env, db, voter.id, fresh, nowS);
-  return json({ sent: true, email: voter.email, resend_in_seconds: VERIFICATION.resendCooldown, expires_in_seconds: VERIFICATION.codeTtl });
+  return json({ sent: true, email: parsed.email, resend_in_seconds: VERIFICATION.resendCooldown, expires_in_seconds: VERIFICATION.codeTtl });
 }
 
 // This person's own consent to the public vote, on or off; the answer carries the counts so the

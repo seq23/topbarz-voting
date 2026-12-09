@@ -4,7 +4,7 @@
 // prints one line starting FIRST_RUN OK when every step passed.
 //   node scripts/first-run.mjs --url https://<branch>.topbarz-voting.pages.dev   (or FIRST_RUN_URL)
 // Steps: every changed page loads with no placeholder text or error (and the partner logos load);
-// the party is on, the end (27 Nov, 11:59 PM ET), the prize line and the updates box are as Scooter set them; two people sign up, each on their own (no codes, no group
+// the party is on, the end (17 Dec, 11:59 PM PT, unless the team moved it on /team), the prize line and the updates box are as Scooter set them; two people sign up, each on their own (no codes, no group
 // setup), and a reload still shows the first; the same email cannot sign up again while in line
 // ("already in line", said, not a silent block); with nobody at the upload station, a walk-up
 // upload's code lets someone hear and download but never puts them on the song; the team's line
@@ -21,6 +21,7 @@
 // Test data only: "Test …" names, @example.com addresses; production refuses it (and the party
 // is off there).
 import { PARTY_VOTING_ENDS_AT } from "../functions/_lib/config.js";
+import { HOLIDAY } from "../public/js/party-copy.js";
 const PARTY_END = new Date(Date.parse(PARTY_VOTING_ENDS_AT)).toISOString();
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const base = String(arg("url") ?? process.env.FIRST_RUN_URL ?? "").replace(/\/$/, "");
@@ -54,17 +55,23 @@ const party = await req("/api/party");
 if (party.json?.on !== true) fail(`the party is not switched on here (/api/party: ${party.text.slice(0, 80)})`);
 ok("the holiday party is on");
 
-// The end (Scooter, 19 Nov 2026): Friday, November 27 at 11:59 PM Eastern, on the page with the
-// countdown, beside "Prize details TBD" and an unticked, optional "Send me Top Barz updates".
+// The end (Sequoia, 9 Dec 2026: "end at 11:59pm PT on dec 17", the team may move it on /team): the
+// end /api/state gives is the one the page shows, with the countdown, beside the prize line and an
+// unticked, optional "Send me Top Barz updates".
 const state0 = await req("/api/state");
-if (state0.json?.voting_ends_at !== PARTY_END) fail(`/api/state ends at ${state0.json?.voting_ends_at}, not ${PARTY_END} (11:59 PM ET, 27 Nov): a preview settings row may override it (npm run party-window -- --env preview --clear)`);
-if (state0.json?.closed !== false && Date.now() < Date.parse(PARTY_END)) fail("/api/state says voting is closed before the end");
+const endMs = Date.parse(state0.json?.voting_ends_at ?? "");
+if (!Number.isFinite(endMs)) fail(`/api/state gives no end: ${state0.text.slice(0, 80)}`);
+if (endMs !== Date.parse(PARTY_END)) console.log(`  note: the end here is ${state0.json.voting_ends_at}, not the default ${PARTY_END} (a window saved on /team or a preview settings row)`);
+if (state0.json?.closed !== false && Date.now() < endMs) fail("/api/state says voting is closed before the end");
 const home = await req("/", { headers: { accept: "text/html" } });
-if (!home.text.includes('<strong id="tbz-ends">Friday, November 27 at 11:59 PM EST</strong>')) fail("the voting page does not show the cutoff (Friday, November 27 at 11:59 PM EST)");
+const shown = home.text.match(/<strong id="tbz-ends">([^<]+)<\/strong>/)?.[1] ?? "";
+const pt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "long", day: "numeric" }).format(new Date(endMs));
+if (!shown.includes(pt) || !/P[SD]T/.test(shown)) fail(`the voting page shows the cutoff as "${shown}", not ${pt} in Pacific time`);
 if (/id="tbz-countdown-row"[^>]*hidden/.test(home.text)) fail("the countdown row is hidden");
-if (!home.text.includes("Prize details TBD")) fail("the voting page does not say Prize details TBD");
+const esc = (t) => t.replace(/&/g, "&amp;");
+if (!home.text.includes(esc(HOLIDAY.prize))) fail("the voting page does not show the prize line");
 if (!/<input id="tbz-gate-optin" name="marketing_opt_in" type="checkbox">/.test(home.text) || /tbz-gate-optin[^>]*(checked|required)/.test(home.text)) fail("Send me Top Barz updates must ship unticked and optional");
-ok("voting ends Friday, November 27 at 11:59 PM EST, shown with the countdown; Prize details TBD; the updates box unticked and optional");
+ok(`voting ends ${shown}, shown with the countdown; the prize line; the updates box unticked and optional`);
 
 // The demo (Scooter, 19 Nov 2026: "make sure I can use my own access to take a song through contest
 // entry and see it appear on the voting page"). With --demo <code> (or FIRST_RUN_DEMO_CODE; the code

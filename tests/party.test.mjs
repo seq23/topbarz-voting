@@ -373,6 +373,7 @@ test("the takes: everyone tapped in for one song is one recording, together or o
   assert.equal(await takeOf("di@gmail.com"), null, "back to waiting: off the recording");
   assert.equal((await station()).next, null, "an empty recording never reaches the station");
   assert.equal((await move("di@gmail.com", "waiting", "booth", token)).status, 200, "nobody on the open recording: no question");
+  assert.equal(await takeOf("di@gmail.com"), diTake, "the open recording nobody is on is the one Di goes back into: no empty recordings pile up");
   await move("di@gmail.com", "booth", "upload", token);
   assert.equal((await station()).next?.names, "Di");
   await move("di@gmail.com", "upload", "booth", token);

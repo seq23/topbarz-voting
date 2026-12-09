@@ -8,7 +8,8 @@ import * as comments from "../functions/api/comments.js";
 import * as likes from "../functions/api/likes.js";
 import * as state from "../functions/api/state.js";
 import * as voters from "../functions/api/voters.js";
-import { VOTING_ENDS_AT, VOTING_STARTS_AT, votingEndsAtMs, votingPhase, votingStartsAtMs } from "../functions/_lib/config.js";
+import { PARTY_VOTING_ENDS_AT, VOTING_ENDS_AT, VOTING_STARTS_AT, votingEndsAtMs, votingPhase, votingStartsAtMs } from "../functions/_lib/config.js";
+import { partyCounts, partyEndFrom } from "../scripts/export.mjs";
 import { LONG_OPEN, ROOT, addTrack, call, makeEnv, signUp, withRealEnd } from "./helpers.mjs";
 
 let env, dispose, voter;
@@ -171,4 +172,15 @@ test("a short test start: the settings row holds voting back only where the envi
   await env.DB.prepare("DELETE FROM settings WHERE key = 'voting_starts_at'").run();
   const [reopened] = await act(previewEnv);
   assert.equal(reopened.status, 200, "removing the row opens it");
+});
+
+test("the party tally (scripts/export.mjs --party) ends at the team's saved end; a missing or broken saved value falls back to the default, never to no end", () => {
+  const def = Date.parse(PARTY_VOTING_ENDS_AT);
+  const moved = new Date(def + 24 * 3600_000).toISOString();
+  const late = { verified: 1, verified_at: new Date(def - 3600_000).toISOString(), created_at: new Date(def + 3600_000).toISOString() };
+  assert.equal(partyCounts(late, partyEndFrom(moved)), true, "a vote after the default end counts when the team moved the end later");
+  assert.equal(partyCounts(late, partyEndFrom(null)), false, "no saved end: the default end applies");
+  assert.equal(partyCounts(late, partyEndFrom("not a time")), false, "a broken saved end is the default, never no end");
+  const early = new Date(def - 48 * 3600_000).toISOString();
+  assert.equal(partyCounts({ ...late, created_at: new Date(def - 24 * 3600_000).toISOString(), verified_at: new Date(def - 72 * 3600_000).toISOString() }, partyEndFrom(early)), false, "a vote after an earlier saved end does not count");
 });

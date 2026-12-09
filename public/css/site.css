@@ -698,6 +698,8 @@ dialog::backdrop { background: var(--color-backdrop); }
 
 /* ── The team's dashboard (Sequoia, 9 Dec 2026) ─────────────────────────────────────────────── */
 /* The section bar stays on top on a phone, so every part of the page is one tap away. */
+/* The sticky tab bar (two rows on a phone) never covers what a jump or a link scrolls to. */
+html:has(.team-nav) { scroll-padding-top: 8rem; }
 .team-nav { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; gap: var(--space-1); margin: var(--space-4) calc(-1 * var(--space-2)) 0; padding: var(--space-2); background: var(--color-paper); border-bottom: 1px solid var(--color-rule); flex-wrap: wrap; }
 .team-nav a { flex: 1 0 auto; min-height: var(--tap); display: grid; place-items: center; padding: 0 var(--space-3); border: 2px solid var(--color-rule); color: var(--color-ink); text-decoration: none; font-size: var(--text-sm); text-transform: uppercase; }
 .team-nav a[aria-current="page"] { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }

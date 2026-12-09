@@ -44,6 +44,9 @@ export function dressVotingPage(response, { startsAt = NaN, endsAt = NaN } = {})
     .on("#tbz-notopen-note", text(notOpenWords(opens, { listen: true })))
     .on("#tbz-empty p:nth-of-type(2)", text(H.emptyNote))
     .on('section[aria-labelledby="tbz-prize-title"] p', text(HOLIDAY.prize))
+    // The contest's official rules, one tap from where people vote (the voting page linked only
+    // the privacy note; the rules were reachable from /track alone).
+    .on('section[aria-labelledby="tbz-rules-title"] ul', { element(el) { el.after(`<p class="foot-links"><a href="/holiday-rules">${H.rulesLink}</a></p>`, { html: true }); } })
     .on(".foot-mark", text(H.footMark))
     .transform(response);
 }

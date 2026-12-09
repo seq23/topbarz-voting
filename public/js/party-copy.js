@@ -40,6 +40,7 @@ export const HOLIDAY = {
     galleryLabel: "Holiday GIFs and photos from the party",
     photoAlt: "Top Barz Christmas party, photo",
     footMark: "Top Barz",
+    rulesLink: "Official contest rules",
     pageTitle: "Vote for your favorite Christmas jingle | Top Barz",
     // The page's own words before its script runs, and what a link preview shows (written into the
     // HTML on the server by functions/index.js while the party is on).

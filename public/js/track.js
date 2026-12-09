@@ -365,6 +365,8 @@ async function saveTitle() {
     if (app.track !== track) return;
     track.contest = cleanContest(data?.contest) ?? track.contest;
     els.title.value = track.contest.title;
+    const label = els.list.querySelector(".track-label");
+    if (label) label.textContent = track.contest.title || track.file_name;
     els.titleMsg.textContent = COPY.titleSaved;
   } catch (err) {
     els.titleMsg.textContent = err?.code === "voting_closed" ? COPY.contestClosed : refusal(err, err?.message || COPY.contestFailed);

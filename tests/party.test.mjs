@@ -1172,6 +1172,7 @@ test("song owner's code: a typed email changes nothing and hears nothing private
   const heard = await asAna("enter", { email: "ana.k@gmail.com" });
   assert.ok(heard.body.audio_url && heard.body.download_url && heard.body.locked === false && heard.body.contest.you.can_manage === true && heard.body.you.verified === true, "with her code she hears, downloads and holds the controls");
   assert.equal((await asAna("title", { email: "eve.m@gmail.com", title: "Ana's" })).body.title, "Ana's", "title");
+  assert.equal((await asAna("contest-status", { email: "eve.m@gmail.com" })).body.contest.you.performer, true, "the status read is the session's view too, never the typed email's");
   assert.equal((await artAs(code, session)).status, 200, "art");
   assert.equal((await asAna("public", { email: "eve.m@gmail.com", public: true })).body.public, true, "share");
   // 5. The log names the verified email, never the one the body claimed.

@@ -20,7 +20,11 @@
 //   POST /api/booth/tracks/<code>/contest-status { email } → the same view, for the page's 5 s refresh
 //   POST /api/booth/tracks/<code>/title          { email, title } → the song's title (its name in the vote), by anyone on it
 //   While the party is on, everyone on the song (by the upload or the team's re-point) holds its controls: artwork, title, the
-//   entry and Share (Scooter, 19 Nov 2026); an email not on it hears and downloads only (403 not_attached for a change).
+//   entry and Share (Scooter, 19 Nov 2026); an email not on it changes nothing (403 not_attached).
+//   POST /api/booth/tracks/<code>/send-code      { email } → { sent, email, resend_in_seconds, expires_in_seconds }: the song
+//                                         owner's emailed code (9 Dec 2026). A TBZ code is guessable, so while the party is on, and
+//                                         for a TBZ song always, every change and hearing a song not in the contest need the session
+//                                         POST /api/voters/verify gives for that code (Bearer; 401 verify_email without it). provenEmail.
 //   GET  /api/booth/listen/<share_id>     the listen page's read → { file_name, audio_url, art_url }; 404 private | not_found (the same status for both)
 // Open routes (no passphrase, no token), kept safe by what they accept: audio only (the extension
 // AND the declared type), a required content-length of 1 byte to 100 MB, 60 uploads an hour per

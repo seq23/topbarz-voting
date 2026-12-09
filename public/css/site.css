@@ -586,7 +586,10 @@ dialog::backdrop { background: var(--color-backdrop); }
 .slot-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .slot-list li { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-sm); color: var(--color-ink-2); }
 .board-section { display: grid; gap: var(--space-3); margin-top: var(--space-8); padding-top: var(--space-4); border-top: 1px solid var(--color-rule); }
-.member-row { grid-template-columns: minmax(0, 1fr) max-content; }
+/* One column (9 Dec 2026, shot 41): the email whole, then when the invite went, then the buttons, so on a
+   390 px phone "Send invite again" and the invited time are never squeezed beside a long email. */
+.member-row { grid-template-columns: minmax(0, 1fr); }
+.member-row .log-meta, .member-row .line-actions { grid-column: 1 / -1; }
 .details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: var(--space-4) 0; }
 .details dt { color: var(--color-ink-2); font-size: var(--text-sm); }
 .details dd { margin: 0; overflow-wrap: anywhere; }

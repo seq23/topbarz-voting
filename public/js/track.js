@@ -9,7 +9,9 @@
 // tbz.booth.email), never the code; the only email it shows is that one (`you.email`).
 //
 // While the holiday party is on (Scooter's preview notes, 17 Nov 2026, and his notes of 18 and 19 Nov)
-// the page is simpler: anyone with the code and their email hears, downloads and sees who has access
+// the page is simpler: anyone with the code and their email sees who has access, and hears and downloads a song in
+// the contest; the song's own people confirm their email with an emailed 6-digit code (9 Dec 2026) to hear it before
+// that and to change it
 // ("Jeff, John and Scooter have access to this song"); everyone on the song (the people the
 // ambassador tapped in for it) has the rest: album artwork, Enter the contest (then the song title),
 // and Share. The entry is the whole song's: anyone on it enters or withdraws it for everyone, and the

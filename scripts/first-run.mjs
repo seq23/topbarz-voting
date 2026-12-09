@@ -170,10 +170,10 @@ if (busy) {
   const walk = await uploadSong(`Test - Walk up ${tag}.mp3`, { "x-party-take": "none", ...teamAuth });
   if (walk.status !== 200 || !/^(?:\d{4}|\d{12})$/.test(walk.json?.code ?? "")) fail(`the booth upload: ${walk.status} ${walk.text.slice(0, 120)}`);
   const heard = await req(`/api/booth/tracks/${walk.json.code}/enter`, { method: "POST", body: { email: guestA.email } });
-  if (heard.status !== 200 || !heard.json?.download_url || heard.json?.contest?.you?.performer !== false) fail(`entering a song's code: ${heard.status} ${heard.text.slice(0, 160)}`);
+  if (heard.status !== 200 || heard.json?.download_url !== null || heard.json?.locked !== true || heard.json?.contest?.you?.performer !== false) fail(`entering a song's code: ${heard.status} ${heard.text.slice(0, 160)}`);
   const sneak = await req(`/api/booth/tracks/${walk.json.code}/contest`, { method: "POST", body: { email: guestA.email, enter: true, agree: true } });
   if (sneak.status < 400) fail(`someone who only typed the code could enter the song: ${sneak.status} ${sneak.text.slice(0, 120)}`);
-  ok(`a stale upload page is refused (take_changed); the walk-up code ${walk.json.code} hears and downloads, and never makes anyone a performer`);
+  ok(`a stale upload page is refused (take_changed); the walk-up code ${walk.json.code} finds the song but neither plays nor downloads it (not in the contest, no emailed code), and never makes anyone a performer`);
 }
 }
 
@@ -216,41 +216,21 @@ if (token && !busy) {
   if (!/^TBZ[1-9]\d*$/.test(code)) fail(`the song's code should be TBZ + its order number, got ${code}`);
   const l3 = await req("/api/party/team/line", { headers: auth });
   if (find(l3.json.sessions, guestA)?.status !== "done" || find(l3.json.sessions, guestB)?.status !== "done") fail("the upload did not mark both done");
+  // Since 9 Dec 2026 the song's controls need the 6-digit code emailed to an address on it. This run's people
+  // are @example.com (they can receive no mail), so it proves the refusal; the entry itself, with real
+  // emailed codes, is played by the headed e2e run (~/Work/topbarz-e2e/<date>/e2e.mjs).
   for (const g of [guestA, guestB]) {
     const seen = await req(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email: g.email } });
-    if (seen.json?.contest?.you?.performer !== true || seen.json.contest.you.can_manage !== true || seen.json.contest.access?.length !== 2) fail(`${g.email} on the song: ${seen.text.slice(0, 160)}`);
+    if (seen.json?.contest?.access?.length !== 2 || seen.json.contest.you?.can_manage !== false || seen.json.locked !== true || seen.json.download_url !== null) fail(`${g.email} with no emailed code: ${seen.text.slice(0, 160)}`);
   }
-  ok(`the song (${code}) belongs to both, not just the last one out: both are done, both are listed as having access, both have the controls`);
-  const tick = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestA.email, enter: true, agree: true } });
-  if (tick.json?.error === "voting_closed" || tick.json?.error === "voting_not_open") fail("the preview's voting window is closed: run npm run party-window -- --env preview --starts <ISO> --no-end");
-  if (tick.status !== 200 || tick.json.contest.entered !== true || tick.json.contest.changed?.action !== "entered") fail(`Ava's Enter: ${tick.status} ${tick.text.slice(0, 160)}`);
-  const label = "Test & Test";
-  const inVote = async (want) => {
-    for (let i = 0; i < 12; i++) {
-      const st = await req(`/api/state?first-run=${Date.now()}`);
-      if ((st.json?.tracks ?? []).some((t) => t.label === label) === want) return true;
-      await sleep(1000);
-    }
-    return false;
-  };
-  if (!(await inVote(true))) fail("entered, but the song did not show in /api/state within 12 s");
-  ok("Ava ticks Enter and the song is in the vote (/api/state) with no script run and no group confirmation");
-  const onPage = (await req(`/api/state?first-run=${Date.now()}`)).json?.tracks?.find((t) => t.label === label);
-  if (JSON.stringify(onPage?.people) !== JSON.stringify(["Test", "Test"])) fail(`the song on the voting page does not name its two people by first name: ${JSON.stringify(onPage?.people)}`);
-  ok("the voting page names the people on the song, first names only");
-  const out = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestB.email, enter: false } });
-  if (out.status !== 200 || out.json?.contest?.entered !== false || out.json.contest.changed?.action !== "withdrawn" || !(await inVote(false))) fail(`Bo's withdraw: ${out.status} ${out.text.slice(0, 160)}`);
-  const seenByA = await req(`/api/booth/tracks/${code}/contest-status`, { method: "POST", body: { email: guestA.email } });
-  if (seenByA.json?.contest?.changed?.action !== "withdrawn") fail("Ava's page does not say the song was withdrawn");
-  ok("Bo withdraws it for everyone: out of the vote, and Ava's page says who withdrew it");
-  const back2 = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestB.email, enter: true, agree: true } });
-  if (back2.json?.contest?.entered !== true || !(await inVote(true))) fail("Bo could not enter it again");
-  const again = await req(`/api/booth/tracks/${code}/contest-status`, { method: "POST", body: { email: guestA.email } });
-  if (again.json?.contest?.entered !== true || again.json.contest.changed?.action !== "entered" || !/^\/#/.test(again.json.contest.vote_url ?? "")) fail("after a reload the song no longer reads entered, with who entered it and its link on the voting page");
-  ok("entered again by Bo: the same song is back in the vote, and a reload shows who last changed it and View Contest's link to it");
-  const untick = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestA.email, enter: false } });
-  if (untick.json?.contest?.entered !== false || !(await inVote(false))) fail("unticking did not take the song out of the vote");
-  ok("unticked: the song left the vote for everyone (this run leaves nothing in the preview's vote)");
+  ok(`the song (${code}) lists both as having access; neither hears it or holds its controls on a typed email alone`);
+  for (const [what, body] of [["contest", { email: guestA.email, enter: true, agree: true }], ["title", { email: guestB.email, title: "Sneak" }], ["public", { email: guestA.email, public: true }]]) {
+    const r = await req(`/api/booth/tracks/${code}/${what}`, { method: "POST", body });
+    if (r.status !== 401 || r.json?.error !== "verify_email") fail(`${what} with only a typed email must be 401 verify_email: ${r.status} ${r.text.slice(0, 120)}`);
+  }
+  const stranger = await req(`/api/booth/tracks/${code}/send-code`, { method: "POST", body: { email: "not-on-it@example.com" } });
+  if (stranger.status !== 403 || stranger.json?.error !== "not_attached") fail(`send-code to an email not on the song must be 403 not_attached: ${stranger.status}`);
+  ok("Enter, title and Share with only a typed email are refused (401 verify_email), and no code is mailed to an email not on the song");
   for (const [file, want] of [["line.csv", guestA.email], ["songs.csv", `"${code}",`]]) {
     const r = await req(`/api/party/team/export/${file}`, { headers: auth });
     if (r.status !== 200 || !r.text.startsWith("\uFEFF\"") || !r.text.includes(want)) fail(`the team's ${file} download: ${r.status}`);

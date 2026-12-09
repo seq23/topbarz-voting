@@ -67,6 +67,33 @@ export function teamCodeEmail(code) {
   };
 }
 
+// The invitation a new team member gets when they are added (Sequoia, 9 Dec 2026: "they should get
+// an email invitation"). It carries a sign-in code too, so it is one email, not two: the code works
+// for 10 minutes; after that "Send me a code" on the page sends a new one. `origin` is the site's own
+// address (https only), so the link opens the environment the member was added on.
+export function teamInviteEmail(code, origin) {
+  const minutes = Math.round(VERIFICATION.codeTtl / 60);
+  const link = `${origin}/team`;
+  const lines = [
+    "You're on the Top Barz team for the Christmas party.",
+    `Open ${link} and sign in with this email.`,
+    `Your sign-in code is ${code}. It works for ${minutes} minutes; after that, tap "Send me a code" on the page for a new one.`,
+  ];
+  const ignore = "If you did not expect this, ignore this email.";
+  return {
+    subject: "You're on the Top Barz team",
+    text: `${lines.join("\n\n")}\n\n${ignore}\n`,
+    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#111111">
+<p style="margin:0 0 16px">${lines[0]}</p>
+<p style="margin:0 0 16px">Open <a href="${link}">${link.replace(/^https:\/\//, "")}</a> and sign in with this email.</p>
+<p style="margin:0 0 8px">Your sign-in code is</p>
+<p style="margin:0 0 16px;font-size:32px;font-weight:700;letter-spacing:6px">${code}</p>
+<p style="margin:0 0 16px">It works for ${minutes} minutes; after that, tap "Send me a code" on the page for a new one.</p>
+<p style="margin:0;font-size:14px;color:#555555">${ignore}</p>
+</div>`,
+  };
+}
+
 // One send from the SAME daily budget the voters' codes use (both tables counted), the same 3 an
 // hour per email and the same 60 s between sends, in one statement so two taps cannot both send.
 // → { slot } or { refused: "cooldown" | "hourly" | "budget", wait }.

@@ -87,6 +87,7 @@
   --column: 760px;
 
   --z-raised: 2;
+  --z-sticky: 5;
   --z-toast: 20;
   --z-skip: 30;
 
@@ -466,10 +467,13 @@ dialog::backdrop { background: var(--color-backdrop); }
 .log { display: grid; border-top: 1px solid var(--color-rule); }
 .log li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); align-items: baseline; padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--color-rule); }
 .log li.has-art { grid-template-columns: max-content 40px minmax(0, 1fr); }
-.log-code { grid-row: span 2; font: 400 1.4rem/1.2 var(--font-display); color: var(--color-warm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.log-code { grid-row: span 3; font: 400 1.4rem/1.2 var(--font-display); color: var(--color-warm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .log-code .code-group { display: block; }
-.log-art { grid-row: span 2; align-self: center; width: 40px; height: 40px; object-fit: cover; border: 1px solid var(--color-rule); }
+.log-art { grid-row: span 3; align-self: center; width: 40px; height: 40px; object-fit: cover; border: 1px solid var(--color-rule); }
 .log-file { overflow-wrap: anywhere; }
+.log-names { font-weight: 400; color: var(--color-ink); overflow-wrap: anywhere; }
+.back-link { margin-top: var(--space-3); }
+.back-link a { color: var(--color-ink); text-underline-offset: 3px; }
 .log-meta { font-size: var(--text-sm); color: var(--color-ink-2); }
 .code-form { max-width: var(--measure); margin: var(--space-6) auto 0; padding-inline: var(--space-5); display: grid; gap: var(--space-4); justify-items: center; }
 .code-form .field { width: min(100%, 300px); text-align: center; }
@@ -666,6 +670,9 @@ dialog::backdrop { background: var(--color-backdrop); }
 /* ── The holiday party, Scooter's revision list (18 Nov 2026) ─────────────────────────────────── */
 /* A square VOTE button. */
 .is-holiday .btn-vote { border-radius: 0; }
+/* Every button on the party pages is square (Sequoia, 9 Dec 2026: "get in line button needs to be a square not
+   an oval to be consistent"): /join, /team, /track, the vote and the upload station. Same colours, same type. */
+.is-holiday .btn, .is-square-ui .btn { border-radius: 0; }
 /* The GIFs drift by (public/js/gallery.js): no snapping and no centring while they move. */
 .strip.is-drifting { scroll-snap-type: none; }
 .strip.is-drifting li:first-child, .strip.is-drifting li:last-child { margin: 0; }
@@ -688,3 +695,25 @@ dialog::backdrop { background: var(--color-backdrop); }
 /* The action row: Download Song, Share Song, View Contest, one row of equal buttons, wrapping on a narrow phone. */
 .found-actions.is-square { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--space-2); max-width: 420px; margin-inline: auto; }
 .found-actions.is-square .btn { min-width: 0; min-height: var(--tap); padding: var(--space-2) var(--space-3); border-width: 3px; border-radius: 0; font-size: var(--text-sm); line-height: 1.15; white-space: normal; text-align: center; }
+
+/* ── The team's dashboard (Sequoia, 9 Dec 2026) ─────────────────────────────────────────────── */
+/* The section bar stays on top on a phone, so every part of the page is one tap away. */
+.team-nav { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; gap: var(--space-1); margin: var(--space-4) calc(-1 * var(--space-2)) 0; padding: var(--space-2); background: var(--color-paper); border-bottom: 1px solid var(--color-rule); overflow-x: auto; }
+.team-nav a { flex: 1 0 auto; min-height: var(--tap); display: grid; place-items: center; padding: 0 var(--space-3); border: 2px solid var(--color-rule); color: var(--color-ink); text-decoration: none; font-size: var(--text-sm); text-transform: uppercase; }
+.team-nav a[aria-current="page"] { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }
+.team-nav a:focus-visible, .dash-link:focus-visible, .dash-count:focus-visible { outline: 3px solid var(--color-warm); outline-offset: 2px; }
+.first-run { margin: var(--space-3) 0; padding: var(--space-3); border-left: 4px solid var(--color-warm); }
+.dash-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-2); margin: var(--space-3) 0; }
+.dash-count { display: grid; gap: var(--space-1); min-height: 88px; padding: var(--space-3); border: 2px solid var(--color-rule); color: var(--color-ink); text-decoration: none; }
+.dash-n { font: 400 2rem/1 var(--font-display); color: var(--color-warm); font-variant-numeric: tabular-nums; }
+.dash-label { font-size: var(--text-sm); }
+.dash-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-2); margin: var(--space-2) 0 var(--space-5); }
+.dash-link { display: grid; place-items: center; min-height: var(--tap); padding: var(--space-2) var(--space-3); border: 2px solid var(--color-accent); color: var(--color-ink); text-decoration: none; text-align: center; font-size: var(--text-sm); }
+.dir-row { grid-template-columns: minmax(0, 1fr) !important; }
+.dir-row a { color: var(--color-ink); }
+.photo-grid li { display: grid; gap: var(--space-1); }
+.photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; }
+.file-btn { position: relative; display: inline-grid; place-items: center; cursor: pointer; }
+.file-btn:focus-within { outline: 3px solid var(--color-warm); outline-offset: 2px; }
+.window-form { display: grid; gap: var(--space-3); max-width: 420px; margin: var(--space-3) 0; }
+.window-form input { color-scheme: dark; }

@@ -1,4 +1,5 @@
-// The booth: an engineer hands a finished recording back by a code (12 digits; 4 for a song from before 27 Nov 2026).
+// The booth: an engineer hands a finished recording back by a code (while the holiday party is on, TBZ + the
+// order number, TBZ1, TBZ2 …, Sequoia 9 Dec 2026; else 12 digits; 4 for a song from before 27 Nov 2026).
 //   POST /api/booth/tracks         the raw file (not multipart), streamed into R2 → { code, file_name, uploaded_at }
 //   GET  /api/booth/tracks         the log, newest first, at most 200 rows: the signed-in team only (a team token,
 //                                  functions/_lib/team.js requireMember; 401 team_sign_in for anyone else), because
@@ -32,7 +33,7 @@
 // An email is never in a URL, never in the log, and never answered to anyone but its owner.
 // Booth tracks are their own data (booth_tracks, booth_people, R2 booth/): never in the vote (tests/booth.test.mjs).
 import {
-  ACCESS_SQL, ART_SQL, ATTACH_SQL, BOOTH_DAY_KEY, DROP_SQL, LISTEN_SQL, LOG_SQL, OPEN_SQL, PEOPLE_SQL, PUBLIC_SQL, VOTE_SQL, allIn, artKey, artMagic, artSize, artType, artUrl, audioExtension, audioType, cleanEmail, cleanFileName, countPeople, fileBody, isCode, isShareId, reserveCode, shareId, toTrack, uploadSize,
+  ACCESS_SQL, ART_SQL, ATTACH_SQL, BOOTH_DAY_KEY, DROP_SQL, LISTEN_SQL, LOG_NAMES_SQL, LOG_SQL, OPEN_SQL, PARTY_CODE_PREFIX, PEOPLE_SQL, PUBLIC_SQL, VOTE_SQL, allIn, artKey, artMagic, artSize, artType, artUrl, audioExtension, audioType, cleanEmail, cleanFileName, codeFrom, countPeople, fileBody, isCode, isShareId, reserveCode, shareId, toTrack, uploadSize,
 } from "../../_lib/booth.js";
 import { LIMITS } from "../../_lib/config.js";
 import { ATTACH_PERSON_SQL, CHANGE_SQL, ENTER_SQL, MARK_PERSON_SQL, SESSION_DONE_SQL, TAG_TAKE_SQL, TITLE_SQL, UNMARK_ALL_SQL, UPLOAD_EVENT_SQL, WITHDRAW_SQL, cleanTitle, contestClosed, contestView, entryOf, holidayOn, isHost, readSong, syncEntry } from "../../_lib/contest.js";
@@ -84,7 +85,7 @@ async function upload(context) {
     if ((next ? takeKey(next.id, size) : "none") !== seen) throw new HttpError(409, "take_changed", "The upload station changed since this page last looked. Check whose song it is, then drop the file again.");
     take = next;
   }
-  const reserved = await reserveCode(db, { fileName, contentType, size, ext, uploadedAt: now });
+  const reserved = await reserveCode(db, { fileName, contentType, size, ext, uploadedAt: now, party: holidayOn(env) });
   if (!reserved) throw new HttpError(503, "no_code_free", "No code is free right now. Try again in a moment.");
   try {
     const { body, done } = fileBody(request, size);
@@ -118,13 +119,16 @@ async function log(context) {
   await requireMember(request, env);
   const db = env.DB;
   const ip = await ipHash(request, env);
-  const [limit, rows] = await db.batch([
+  const [limit, rows, named] = await db.batch([
     limitStatement(db, `booth:log:ip:${ip}`, LIMITS.boothLogPerIp),
     db.prepare(LOG_SQL),
+    db.prepare(LOG_NAMES_SQL),
   ]);
   assertUnderLimit(limit, LIMITS.boothLogPerIp, "requests");
+  const names = new Map();
+  for (const n of named.results ?? []) names.set(n.track_id, [...(names.get(n.track_id) ?? []), firstOf(n.name)]);
   return json({
-    tracks: (rows.results ?? []).map((r) => ({ code: r.code, file_name: r.file_name, uploaded_at: new Date(r.uploaded_at).toISOString(), opened: r.opened, size: r.size ?? null, public: r.public === 1, art_url: artUrl(r), people: r.people, everyone_in: allIn(r.people, r.opted) })),
+    tracks: (rows.results ?? []).map((r) => ({ code: r.code, file_name: r.file_name, title: r.title || null, names: names.get(r.id) ?? [], uploaded_at: new Date(r.uploaded_at).toISOString(), opened: r.opened, size: r.size ?? null, public: r.public === 1, art_url: artUrl(r), people: r.people, everyone_in: allIn(r.people, r.opted) })),
   });
 }
 
@@ -173,8 +177,10 @@ async function enter(context, code) {
     const contest = contestView(song, email, { ...(await entryOf(db, song.track)), closed: await contestClosed(env, now), production: env.APP_ENV === "production" });
     return json({ ...toTrack(row), ...youAnd(song.people, email), contest });
   }
+  // A party song's code (TBZ + its number) can be guessed, so with the party off it never attaches
+  // anyone: it hears and downloads only, and its controls stay with the people the upload put on it.
   const [, people] = await db.batch([
-    db.prepare(ATTACH_SQL).bind(row.id, email, now),
+    row.code.startsWith(PARTY_CODE_PREFIX) ? db.prepare("SELECT 1") : db.prepare(ATTACH_SQL).bind(row.id, email, now),
     db.prepare(PEOPLE_SQL).bind(row.id),
   ]);
   maybePrune(context);
@@ -384,6 +390,8 @@ export const onRequest = route({
   async POST(context) {
     const parts = segments(context.params);
     if (parts.length === 1 && parts[0] === "tracks") return upload(context);
+    // "tbz1", "TBZ1" and "1" are the same song (codeFrom); anything else stays as typed and misses.
+    if (parts.length === 3 && parts[0] === "tracks") parts[1] = codeFrom(parts[1]) || parts[1];
     if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "enter") return enter(context, parts[1]);
     if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "vote") return vote(context, parts[1]);
     if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "public") return setPublic(context, parts[1]);

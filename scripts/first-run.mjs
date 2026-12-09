@@ -10,9 +10,8 @@
 // upload's code lets someone hear and download but never puts them on the song; the team's line
 // refuses anyone not signed in. With FIRST_RUN_TEAM_TOKEN (a team token from signing in on that
 // preview) it also plays the team's side, as Scooter's group did on 19 Nov 2026: the first person
-// records and comes out; the second goes in while the song is not uploaded, the line asks "same song
-// or new?" and the answer "same" puts them on the same recording, which is not at the upload station
-// while anyone of it is in the booth; the engineer's upload (with the key of the names confirmed)
+// and the second go into the booth together (no song question since 9 Dec 2026) and are one recording,
+// with one TBZ code, which is not at the upload station while anyone of it is in the booth; the engineer's upload (with the key of the names confirmed)
 // lands on both and marks them done; both see "have access" and both have the controls; one ticks
 // Enter and it is in the vote within 12 s with no script run; the other withdraws it for everyone
 // and the line says who; the other enters it again; a reload reads entered with who last changed it;
@@ -41,7 +40,7 @@ async function req(path, { method = "GET", body, headers = {}, raw } = {}) {
 }
 
 // 1. The pages: each loads, and none ships a placeholder or an error page.
-for (const page of ["/join", "/team", "/track", "/", "/booth", "/holiday-rules", "/join-qr", "/listen/0000000000000000"]) {
+for (const page of ["/join", "/team", "/track", "/", "/upload", "/holiday-rules", "/join-qr", "/listen/0000000000000000"]) {
   const r = await req(page, { headers: { accept: "text/html" } });
   if (r.status !== 200) fail(`${page} answered ${r.status}`);
   if (/lorem ipsum|\bTODO\b|coming soon|<title>[^<]*(error|not found)/i.test(r.text)) fail(`${page} carries placeholder or error text`);
@@ -190,11 +189,11 @@ if (token && !busy) {
   if (!sA || !sB || sA.id === sB.id) fail("the team's line does not show the two sign-ups as a card each");
   const move = (s, status, from, song) => req(`/api/party/team/sessions/${s.id}/status`, { method: "POST", headers: auth, body: { status, from, ...(song ? { song } : {}) } });
   const lane = async (s, status, from, song) => (await move(s, status, from, song)).json?.session?.status;
-  // Ava records her part and comes out; Bo goes in for his part of the same song (one after the other).
-  if ((await lane(sA, "booth", "waiting")) !== "booth" || (await lane(sA, "upload", "booth")) !== "upload") fail("green or red did not take");
-  const asked = await move(sB, "booth", "waiting");
-  if (asked.status !== 409 || asked.json?.error !== "which_song") fail(`with Ava's song not uploaded and the booth empty, Bo's green tap was not asked "same song or new?": ${asked.status} ${asked.text.slice(0, 120)}`);
-  if ((await lane(sB, "booth", "waiting", "same")) !== "booth") fail("Same song did not take");
+  // Ava and Bo go into the booth together (one booth session, one song, one code; Sequoia, 9 Dec 2026).
+  if ((await lane(sA, "booth", "waiting")) !== "booth") fail("green did not take for Ava");
+  const joined = await move(sB, "booth", "waiting");
+  if (joined.status !== 200 || joined.json?.session?.status !== "booth") fail(`Bo's green tap while Ava is in should simply take, with no song question: ${joined.status} ${joined.text.slice(0, 120)}`);
+  if ((await lane(sA, "upload", "booth")) !== "upload") fail("red did not take for Ava");
   const l2 = await req("/api/party/team/line", { headers: auth });
   const [tA, tB] = [find(l2.json.sessions, guestA)?.take_id, find(l2.json.sessions, guestB)?.take_id];
   if (!tA || tA !== tB) fail(`Ava and Bo are not one recording (takes ${tA}, ${tB})`);
@@ -203,10 +202,11 @@ if (token && !busy) {
   if ((await lane(sB, "upload", "booth")) !== "upload") fail("red did not take for Bo");
   const station = (await req("/api/booth/sessions")).json;
   if (station?.next?.id !== tA || station.next.size !== 2 || station.next.key !== `${tA}.2`) fail(`the upload station does not show the recording of 2: ${JSON.stringify(station?.next)}`);
-  ok("signed in as the team: Ava, then Bo for the same song (the line asks same song or new) are one recording; the booth page shows both, and the engineer confirms both names");
+  ok("signed in as the team: Ava and Bo in the booth together are one recording, with no song question; the booth page shows both, and the engineer confirms both names");
   const up = await uploadSong(`Test - First run ${tag}.mp3`, { "x-party-take": station.next.key });
   if (up.status !== 200 || up.json?.tagged !== true) fail(`the upload for the recording: ${up.status} ${up.text.slice(0, 120)}`);
   const code = up.json.code;
+  if (!/^TBZ[1-9]\d*$/.test(code)) fail(`the song's code should be TBZ + its order number, got ${code}`);
   const l3 = await req("/api/party/team/line", { headers: auth });
   if (find(l3.json.sessions, guestA)?.status !== "done" || find(l3.json.sessions, guestB)?.status !== "done") fail("the upload did not mark both done");
   for (const g of [guestA, guestB]) {

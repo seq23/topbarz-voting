@@ -110,9 +110,9 @@ export function countdownSpoken(ms) {
 }
 
 // The end of voting in California time, as the page writes it: "Sunday, October 11 at 11:59 PM PDT".
-// `timeZone`: CultureCon's end is said in California time; the holiday party's in Eastern
-// (Scooter, 19 Nov 2026: "Friday, November 27 at 11:59pm Eastern").
-const ZONE_FALLBACK = { "GMT-7": "PDT", "GMT-4": "EDT", "GMT-5": "EST" };
+// `timeZone`: CultureCon's end is said in California time, and so is the holiday party's (Sequoia,
+// 9 Dec 2026: "11:59pm PT on dec 17").
+const ZONE_FALLBACK = { "GMT-7": "PDT", "GMT-8": "PST", "GMT-4": "EDT", "GMT-5": "EST" };
 export function formatEndsLine(endMs, timeZone = "America/Los_Angeles") {
   const d = new Date(endMs);
   if (Number.isNaN(d.getTime())) return "";

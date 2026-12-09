@@ -1,16 +1,29 @@
-// The rules of the booth pages (/booth, /track) with no screen in them: what a code is, which
+// The rules of the booth pages (/upload, /track) with no screen in them: what a code is, which
 // files the drop zone takes, what the server's answers may be shown as, and the words for a size
 // or a time. Unit-tested in tests/booth.test.mjs; booth.js and track.js import it as it is.
 export const CODE_LENGTH = 12;
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const UPLOAD_EXTENSIONS = ["wav", "mp3", "m4a", "aif", "aiff", "flac"];
 
-export const isCode = (s) => typeof s === "string" && /^(\d{4}|\d{12})$/.test(s);
-export const codeGroups = (c) => (isCode(c) ? c.match(/\d{4}/g) : []);
-
-// Typed or pasted → its digits, at most twelve; "" if none.
-export function codeDigits(value) {
-  return String(value ?? "").replace(/\D/g, "").slice(0, CODE_LENGTH);
+// A code: TBZ + the song's order number while the holiday party is on (TBZ1, TBZ2 …; Sequoia,
+// 9 Dec 2026), else twelve digits, or four for a song from before 27 Nov 2026. The same rule as
+// functions/_lib/booth.js isCode.
+export const isCode = (s) => typeof s === "string" && /^(\d{4}|\d{12}|TBZ[1-9]\d{0,6})$/.test(s);
+export const isPartyCode = (s) => isCode(s) && s.startsWith("TBZ");
+// How a code is shown: "TBZ1" whole; digits in groups of four.
+export const codeGroups = (c) => (!isCode(c) ? [] : isPartyCode(c) ? [c] : c.match(/\d{4}/g));
+export const CODE_INPUT_MAX = 16;
+// What a person typed → the code as kept, or "" for nothing usable. "tbz 1", "TBZ-1", "Tbz1" →
+// "TBZ1"; 4 or 12 digits (spaces or dashes between groups allowed) → those digits (a code from
+// before); any other number of digits → TBZ + that number ("1" → "TBZ1", "07" → "TBZ7"). The same rule,
+// word for word, as functions/_lib/booth.js codeFrom (tests/booth.test.mjs pins the two are the same).
+export function codeFrom(raw) {
+  const t = String(raw ?? "").toUpperCase().replace(/[\s.\-_#]/g, "");
+  const m = /^TBZ0*([1-9]\d{0,6})$/.exec(t);
+  if (m) return `TBZ${m[1]}`;
+  if (/^(\d{4}|\d{12})$/.test(t)) return t;
+  const n = /^0*([1-9]\d{0,6})$/.exec(t);
+  return n ? `TBZ${n[1]}` : "";
 }
 
 // An email as the server keeps it (the same rule, word for word, as functions/_lib/booth.js
@@ -30,8 +43,8 @@ export function cleanEmail(raw) {
 // The ?code= in the address, if it is a code.
 export function codeFromSearch(search) {
   try {
-    const code = new URLSearchParams(String(search ?? "")).get("code") ?? "";
-    return isCode(code.trim()) ? code.trim() : null;
+    const code = codeFrom(new URLSearchParams(String(search ?? "")).get("code") ?? "");
+    return isCode(code) ? code : null;
   } catch { return null; }
 }
 
@@ -139,7 +152,9 @@ export function todayRows(rows, now = Date.now()) {
     const at = Date.parse(r.uploaded_at);
     if (!Number.isFinite(at) || new Date(at).toDateString() !== today) continue;
     const people = Number.isInteger(Number(r.people)) && Number(r.people) > 0 ? Number(r.people) : 0;
-    out.push({ code: r.code, file_name: r.file_name, uploaded_at: at, opened: Number(r.opened) > 0 ? Number(r.opened) : 0, size: Number(r.size) > 0 ? Number(r.size) : 0, public: r.public === true, art_url: safeArtUrl(r.art_url), people, everyone_in: r.everyone_in === true && people > 0 });
+    const title = typeof r.title === "string" && r.title.trim() ? r.title.trim() : null;
+    const names = (Array.isArray(r.names) ? r.names : []).filter((n) => typeof n === "string" && n.trim()).map((n) => n.trim());
+    out.push({ code: r.code, file_name: r.file_name, title, names, uploaded_at: at, opened: Number(r.opened) > 0 ? Number(r.opened) : 0, size: Number(r.size) > 0 ? Number(r.size) : 0, public: r.public === true, art_url: safeArtUrl(r.art_url), people, everyone_in: r.everyone_in === true && people > 0 });
   }
   return out.sort((a, b) => b.uploaded_at - a.uploaded_at);
 }

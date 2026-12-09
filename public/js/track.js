@@ -18,7 +18,7 @@
 import { api } from "./api.js";
 import { $, h } from "./dom.js";
 import { boothShareMessage, detectPlatform, listenLink, safeMediaUrl, smsHref } from "./logic.js";
-import { CODE_LENGTH, artworkFor, cleanEmail, cleanPeople, cleanTrack, codeDigits, codeFromSearch, isCode, safeArtUrl, shareRoute, squareCrop, voteWords } from "./booth-rules.js";
+import { CODE_INPUT_MAX, artworkFor, cleanEmail, cleanPeople, cleanTrack, codeFrom, codeFromSearch, isCode, safeArtUrl, shareRoute, squareCrop, voteWords } from "./booth-rules.js";
 import { createControls, createPlayer } from "./player.js";
 import { COPY } from "./track-copy.js";
 import { festive } from "./festive.js";
@@ -225,7 +225,7 @@ async function enter(code, rawEmail) {
     els.go.disabled = false;
   }
 }
-const enterFromForm = () => enter(codeDigits(els.code.value), els.email.value);
+const enterFromForm = () => enter(codeFrom(els.code.value), els.email.value);
 
 // ── The switch: drawn at once, put back if the server says no. Anyone attached may flip it.
 async function flipPublic() {
@@ -466,11 +466,16 @@ async function addArt(file) {
   }
 }
 
+// The code is typed any way ("TBZ1", "tbz 1", or the number alone): codeFrom reads it. Nothing moves
+// on by itself (a code has no fixed length now); Enter on the code box goes to the email box.
 els.code.addEventListener("input", () => {
-  const digits = codeDigits(els.code.value);
-  if (els.code.value !== digits) els.code.value = digits;
+  if (els.code.value.length > CODE_INPUT_MAX) els.code.value = els.code.value.slice(0, CODE_INPUT_MAX);
   say("");
-  if (digits.length === CODE_LENGTH) { if (cleanEmail(els.email.value)) enterFromForm(); else els.email.focus(); }
+});
+els.code.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter") return;
+  ev.preventDefault();
+  if (cleanEmail(els.email.value) && isCode(codeFrom(els.code.value))) enterFromForm(); else els.email.focus();
 });
 els.email.addEventListener("input", () => say(""));
 els.form.addEventListener("submit", (ev) => {

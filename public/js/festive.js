@@ -45,7 +45,7 @@ function dressHome() {
   const empty = document.querySelector("#tbz-empty p:not(.empty-title)");
   if (empty) empty.textContent = H.emptyNote;
   for (const id of ["tbz-gallery", "tbz-strip", "tbz-lightbox"]) document.getElementById(id)?.setAttribute("aria-label", H.galleryLabel);
-  // The prize: "Prize details TBD" until Scooter confirms the terms (19 Nov 2026). The end lines are
+  // The prize (HOLIDAY.prize; Sequoia, 9 Dec 2026). The end lines are
   // app.js's, from /api/state.
   const prize = document.querySelector('section[aria-labelledby="tbz-prize-title"] p');
   if (prize) prize.textContent = HOLIDAY.prize;

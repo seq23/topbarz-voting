@@ -33,7 +33,7 @@ export const onRequest = route({
       db.prepare(END_SETTING_SQL),
       db.prepare(START_SETTING_SQL),
     ]);
-    if (votingPhase(env, now, startRes.results[0]?.value ?? null, endRes.results[0]?.value ?? null).closed) throw new HttpError(403, "entries_closed", "Entries have closed.");
+    if (votingPhase(env, now, startRes.results[0] ?? null, endRes.results[0] ?? null).closed) throw new HttpError(403, "entries_closed", "Entries have closed.");
     assertUnderLimit(ipLimit, LIMITS.entryUploadsPerIp, "uploads");
     if ((dayLimit?.results?.[0]?.count ?? 0) > LIMITS.entryUploadsPerDay.max) {
       throw new HttpError(429, "daily_limit", "We have reached the upload limit for today. Try again tomorrow.", { retry_after_seconds: LIMITS.entryUploadsPerDay.window });

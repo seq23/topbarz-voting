@@ -144,8 +144,9 @@ test("before the start: the server refuses likes and comments, whatever the brow
   // While the party is on, the refusal names the party night and no time of day (Scooter, 18 Nov 2026).
   for (const res of await act({ ...early, HOLIDAY_EVENT: "on" })) {
     assert.equal(res.body.error, "voting_not_open");
-    assert.match(res.body.message, /Sunday, December 13/);
-    assert.doesNotMatch(res.body.message, /October|\b\d{1,2}(:\d{2})?\s*(AM|PM)\b/i);
+    // The start can be moved by the team now (Sequoia, 9 Dec 2026), so the refusal names the real start, in Pacific time.
+    assert.match(res.body.message, new RegExp(`^Voting opens ${new Date(soon).toLocaleString("en-US", { timeZone: "America/Los_Angeles", weekday: "long", month: "long", day: "numeric" })} at \\d{1,2}:\\d{2} (AM|PM) P[SD]T\\.$`));
+    assert.doesNotMatch(res.body.message, /October/);
   }
   assert.equal((await call(likes.onRequest, early, { method: "POST", path: "/api/likes", token: voter.token, body: { track: "brian" } })).body.error, "voting_not_open", "a toggle too");
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM like_events").first()).n, eventsBefore);

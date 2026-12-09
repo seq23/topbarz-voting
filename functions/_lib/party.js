@@ -141,9 +141,9 @@ export function parseStatusChange(body) {
   if (!LANES.includes(b.status)) return refuse("status", "bad_status", "Status is waiting, booth, upload or done.");
   if (!LANES.includes(b.from)) return refuse("from", "bad_status", "Say which status you saw.");
   if (b.status === b.from) return refuse("status", "same_status", "That is already the status.");
-  // Into the booth while the last recording waits on its upload: on that same song, or a new one.
-  if (b.song !== undefined && b.song !== "same" && b.song !== "new") return refuse("song", "bad_song", "Say whether it is the same song or a new one.");
-  return { ok: true, value: { status: b.status, from: b.from, song: b.song ?? null } };
+  // `song` (the old "same song or new?" answer) is no longer asked or read (Sequoia, 9 Dec 2026); a
+  // page from before that still sends it is not refused.
+  return { ok: true, value: { status: b.status, from: b.from } };
 }
 
 // A GIF the team adds to the gallery: Giphy's id and an https URL on giphy.com, with its size.
@@ -184,14 +184,17 @@ export const TEXTED_SQL = "UPDATE party_sessions SET texted_at = ?2 WHERE id = ?
 // the booth and out when the song is done. Those taps define who's on the song."; 19 Nov 2026: "When
 // Carlos and Scooter go into the booth and leave one after the other, the upload should belong to
 // both, not just the last person out.") ──────────────────────────────────────────────────────────
-// A take is one song's recording. It stays OPEN while its song is not uploaded: people tapped in join
-// it, and an empty booth does not end it, because a group often records one verse at a time. It ends
-// (closed_at) when the engineer uploads its song, or when the ambassador taps the next person in as a
-// NEW song; then nobody else joins it. So a song is everyone who was in the booth for it, and nobody
-// from the song before or after.
+// A take is one song's recording: everyone in the booth together is on it, one song, one upload,
+// one code. People tapped in while someone of it is still in the booth join it. Once everyone of it
+// is out, it waits at the upload station and the NEXT person tapped in starts a new song (Sequoia,
+// 9 Dec 2026, replacing Scooter's "same song or new?" question of 19 Nov: "never a use case where the
+// next person is on the previous song. the next person is going in the booth very quickly b4 engineer
+// uploads song anyway"). It ends (closed_at) when the engineer uploads its song or the next person
+// starts a new one; then nobody else joins it. So a song is everyone who was in the booth for it, and
+// nobody from the song before or after.
 // The open take, with how many of it are in the booth now and how many are out waiting on the
-// upload: in_booth > 0 → the next person tapped in joins it; everyone out → the team says whether
-// the next person is on the same song or a new one (409 which_song until they do).
+// upload: in_booth > 0 → the next person tapped in joins it; everyone out → the next person starts a
+// new song (Sequoia, 9 Dec 2026: "never a use case where the next person is on the previous song").
 export const OPEN_TAKE_SQL = `SELECT t.id,
   (SELECT COUNT(*) FROM party_sessions s WHERE s.take_id = t.id AND s.status = 'booth') AS in_booth,
   (SELECT COUNT(*) FROM party_sessions s WHERE s.take_id = t.id AND s.status = 'out' AND s.done_at IS NULL) AS out_waiting
@@ -232,8 +235,58 @@ export const RECORDING_NOW_SQL = `SELECT g.name, s.status FROM party_sessions s 
 export const CLAIM_TAKE_SQL = "UPDATE party_takes SET track_id = ?2, closed_at = COALESCE(closed_at, ?3) WHERE id = ?1 AND track_id IS NULL";
 
 export const GIFS_SQL = "SELECT giphy_id, url, width, height, title FROM party_gifs WHERE removed_at IS NULL ORDER BY added_at, id";
+// "need to be able to delete all gifs or toggle off all GIFs and leave photos" (Sequoia, 9 Dec 2026):
+// the switch is a settings row (absent = shown), and Remove all takes every GIF off in one batch that
+// Undo puts back (rows kept, as removing one keeps it).
+export const GIFS_SHOWN_KEY = "party_gifs_shown";
+export const GIFS_SHOWN_SQL = `SELECT value FROM settings WHERE key = '${GIFS_SHOWN_KEY}'`;
+export const SET_GIFS_SHOWN_SQL = `INSERT INTO settings (key, value) VALUES ('${GIFS_SHOWN_KEY}', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+export const gifsShown = (row) => row?.value !== "0";
+export const REMOVE_ALL_GIFS_SQL = "UPDATE party_gifs SET removed_at = ?1, removed_batch = ?1 WHERE removed_at IS NULL";
+export const RESTORE_GIFS_SQL = "UPDATE party_gifs SET removed_at = NULL, removed_batch = NULL WHERE removed_batch = ?1";
 export const ADD_GIF_SQL = "INSERT INTO party_gifs (giphy_id, url, width, height, title, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (giphy_id) DO UPDATE SET removed_at = NULL, url = excluded.url";
 export const REMOVE_GIF_SQL = "UPDATE party_gifs SET removed_at = ?2 WHERE giphy_id = ?1 AND removed_at IS NULL";
+
+// ── The team's event photos (Sequoia, 9 Dec 2026) ──────────────────────────────────────────────
+// The phone sends two JPEGs it made itself (upright, no camera data): the long edge at most 1600 px
+// and at most 640 px. The server checks each is a JPEG by its first bytes, its size, and the sizes
+// the page says; it keeps both in R2 under photos/party/ with random names.
+export const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+export const THUMB_MAX_BYTES = 600 * 1024;
+export const PHOTO_EDGE = 1600;
+export const THUMB_EDGE = 640;
+export const PARTY_PHOTOS_SHOWN = 60;
+export const isJpeg = (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+// One side in pixels as the page says it: a whole number from 1 to the edge.
+const side = (v, max) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= max ? n : null; };
+// The sizes of a pair → { ok, value: { width, height, thumb_width, thumb_height } } or the problem.
+export function parsePhotoSizes(f) {
+  const width = side(f.width, PHOTO_EDGE), height = side(f.height, PHOTO_EDGE);
+  const tw = side(f.thumb_width, THUMB_EDGE), th = side(f.thumb_height, THUMB_EDGE);
+  if (!width || !height || !tw || !th) return refuse("size", "bad_photo", "That photo could not be added. Try it again.");
+  return { ok: true, value: { width, height, thumb_width: tw, thumb_height: th } };
+}
+export const PHOTOS_SQL = `SELECT id, key, thumb_key, width, height, thumb_width, thumb_height, added_at FROM party_photos WHERE removed_at IS NULL ORDER BY added_at DESC, id DESC LIMIT ${PARTY_PHOTOS_SHOWN}`;
+export const ADD_PHOTO_SQL = "INSERT INTO party_photos (key, thumb_key, width, height, thumb_width, thumb_height, added_at, added_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id";
+export const REMOVE_PHOTO_SQL = "UPDATE party_photos SET removed_at = ?2, removed_by = ?3 WHERE id = ?1 AND removed_at IS NULL";
+export const RESTORE_PHOTO_SQL = "UPDATE party_photos SET removed_at = NULL, removed_by = NULL WHERE id = ?1";
+// As /api/state's `photos` carry them (the manifest's shape), newest first.
+export const toPhoto = (r, i) => ({ id: r.id, url: `/media/${r.key}`, width: r.width, height: r.height, thumb_url: `/media/${r.thumb_key}`, thumb_width: r.thumb_width, thumb_height: r.thumb_height, alt: `Top Barz at the Christmas party, photo ${i + 1}` });
+
+// ── The voting window the team sets (Sequoia, 9 Dec 2026) ──────────────────────────────────────
+// { starts_at, ends_at } as ISO times → { ok, value: { startsAt, endsAt } (ISO, UTC) } or the problem.
+// The close must be after the open, and the window at most 60 days long.
+export const WINDOW_MAX_DAYS = 60;
+export function parseWindow(body) {
+  const b = body && typeof body === "object" ? body : {};
+  const at = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) && Number.isFinite(Date.parse(v)) ? Date.parse(v) : null);
+  const s = at(b.starts_at), e = at(b.ends_at);
+  if (s === null) return refuse("starts_at", "bad_window", "Pick the date and time voting opens.");
+  if (e === null) return refuse("ends_at", "bad_window", "Pick the date and time voting closes.");
+  if (e <= s) return refuse("ends_at", "bad_window", "Voting has to close after it opens.");
+  if (e - s > WINDOW_MAX_DAYS * 86400 * 1000) return refuse("ends_at", "bad_window", `Voting can stay open for ${WINDOW_MAX_DAYS} days at most.`);
+  return { ok: true, value: { startsAt: new Date(s).toISOString(), endsAt: new Date(e).toISOString() } };
+}
 
 // The gallery's GIFs as /api/state carries them.
 export const toGif = (r) => ({ id: r.giphy_id, url: r.url, width: r.width ?? null, height: r.height ?? null, title: r.title || "Holiday GIF" });

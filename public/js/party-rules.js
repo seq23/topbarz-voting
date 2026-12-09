@@ -1,5 +1,5 @@
 // The holiday party's rules with no screen in them (Scooter, 17 Nov 2026, and his consolidated
-// revision list of 18 Nov 2026), shared by /join, /team, /track, /booth and the festive look,
+// revision list of 18 Nov 2026), shared by /join, /team, /track, /upload and the festive look,
 // unit-tested in tests/party-pages.test.mjs: one person's sign-up, where they are in line, the
 // team's four lanes and the takes they make, the "Text them" link, and the song on /track.
 export const SESSION_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // the server's own (functions/_lib/party.js)
@@ -13,11 +13,8 @@ export const isGuestKey = (s) => typeof s === "string" && /^[0-9a-f]{24}$/.test(
 export const isTeamToken = (s) => typeof s === "string" && /^t1\.[1-9][0-9]{0,9}\.[0-9]{10}\.[0-9a-f]{64}$/.test(s);
 
 // "Jay" · "Jay & Mo" · "Jay, Mo & Kim"
-export function groupLabel(names) {
-  const n = (names ?? []).filter(Boolean);
-  if (n.length <= 1) return n[0] ?? "";
-  return `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}`;
-}
+// groupLabel lives in dom.js, so the engineer's page names a song's people without loading the party's rules.
+export { groupLabel } from "./dom.js";
 // "Jeff" · "Jeff and John" · "Jeff, John and Scooter": a sentence's list (Scooter's own wording).
 export function andList(names) {
   const n = (names ?? []).filter(Boolean);
@@ -78,16 +75,6 @@ export function recordings(takes, sessions) {
     .filter((r) => r.people.length)
     .sort((a, b) => Date.parse(a.t.opened_at) - Date.parse(b.t.opened_at) || a.t.id - b.t.id);
 }
-// Before a green tap: the first names of the open recording when it must be asked "same song or new?"
-// (it is not ended, nobody of it is in the booth, its song is not uploaded), else "" (no question:
-// someone of it is in the booth, so the person joins it; or none is open, so it is a new one).
-export function songQuestion(takes, sessions) {
-  const open = recordings(takes, sessions).filter((r) => !r.t.closed);
-  const last = open[open.length - 1];
-  if (!last || last.inBooth) return "";
-  return groupLabel(last.people.flatMap((s) => (s.guests ?? []).map((g) => g.first_name)));
-}
-
 // The two at the top of the team's line: "Next up" and "After that" (after any group in the booth).
 export function nextTwo(sessions) {
   const waiting = (sessions ?? []).filter((s) => s.status === "waiting");
@@ -177,4 +164,76 @@ export function contestLine(COPY, c, clock = clockWords) {
   if (c.closed) return COPY.contestClosed;
   if (ch?.action === "withdrawn" && time) return fill(COPY.contestWithdrawn, ch.by);
   return COPY.contestNotYet;
+}
+
+// ── The team's dashboard (Sequoia, 9 Dec 2026: "there needs to be a dashboard with quick links and
+// directory") ───────────────────────────────────────────────────────────────────────────────────
+// The tabs of /team, in order; the address's #hash picks one (#line, #songs …), else the dashboard.
+export const TEAM_TABS = ["dashboard", "line", "songs", "gallery", "more"];
+// Sections that live under "More": their hash opens that tab and scrolls to them.
+export const MORE_SECTIONS = ["window", "downloads", "team"];
+export function tabFromHash(hash) {
+  const h = String(hash ?? "").replace(/^#/, "").toLowerCase();
+  if (TEAM_TABS.includes(h)) return { tab: h, section: null };
+  if (MORE_SECTIONS.includes(h)) return { tab: "more", section: h };
+  return { tab: "dashboard", section: null };
+}
+// The live counts at the top of the dashboard, from the line, the songs and the window.
+export function dashboardCounts({ sessions = [], takes = [], songs = [], now = Date.now() } = {}) {
+  const today = new Date(now).toDateString();
+  const station = recordings(takes, sessions).filter((r) => !r.inBooth).length;
+  return {
+    waiting: sessions.filter((s) => s.status === "waiting").length,
+    booth: sessions.filter((s) => s.status === "booth").length,
+    station,
+    songsToday: songs.filter((s) => s.uploaded_at && new Date(s.uploaded_at).toDateString() === today).length,
+    inVote: songs.filter((s) => s.entered).length,
+  };
+}
+// The directory: everyone who signed up, with where they are now (their lane, when the line still
+// shows them) and the codes of the songs they are on. `q` finds by part of a name, email or phone
+// (digits match digits: "555 01" finds "+1 (901) 555-0100").
+export function directory({ guests = [], sessions = [], songs = [] } = {}, q = "") {
+  const lane = new Map();
+  for (const s of sessions) for (const g of s.guests ?? []) lane.set(g.id, s.status);
+  const codes = new Map();
+  for (const song of songs) for (const m of song.members ?? []) if (m.guest_id) codes.set(m.guest_id, [...(codes.get(m.guest_id) ?? []), song.code]);
+  const needle = String(q ?? "").trim().toLowerCase();
+  const digits = needle.replace(/\D/g, "");
+  const hit = (g) => !needle
+    || `${g.name} ${g.email}`.toLowerCase().includes(needle)
+    || (digits.length >= 3 && String(g.phone ?? "").replace(/\D/g, "").includes(digits));
+  return guests.filter(hit).map((g) => ({ ...g, status: lane.get(g.id) ?? null, codes: codes.get(g.id) ?? [] }));
+}
+
+// ── Times in a named zone, for the voting window's form (the page shows and takes Pacific time) ──
+// The zone's offset from UTC at that moment, in ms (Pacific: -8 h in December, -7 h in summer).
+export function zoneOffsetMs(ms, timeZone) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second));
+  return asUtc - Math.floor(ms / 1000) * 1000;
+}
+// "2026-12-13T12:00" read as a wall clock in that zone → ms since the epoch, or NaN.
+export function zoneLocalToMs(local, timeZone) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(local ?? ""));
+  if (!m) return NaN;
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  let ms = wall - zoneOffsetMs(wall, timeZone);
+  ms = wall - zoneOffsetMs(ms, timeZone); // once more, across a clock change
+  return ms;
+}
+// ms → "2026-12-13T12:00" as the wall clock in that zone (what a datetime-local box shows).
+export function msToZoneLocal(ms, timeZone) {
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms + zoneOffsetMs(ms, timeZone));
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+// ── Event photos: the size a picture is cut to on the phone, its long edge at most `max` ──────
+export function fitWithin(width, height, max) {
+  const w = Number(width), h = Number(height);
+  if (!(w > 0) || !(h > 0)) return null;
+  const k = Math.min(1, max / Math.max(w, h));
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
 }

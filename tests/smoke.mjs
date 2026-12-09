@@ -9,6 +9,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { signTeamToken } from "../functions/_lib/team.js";
+import { formatEndsLine } from "../public/js/logic.js";
 import { DRIVE_DIR } from "../scripts/lib/cf.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -133,7 +134,7 @@ try {
   ok(beatRange.status === 206 && beatRange.headers.get("content-range") === "bytes 0-1/4096" && beatRange.headers.get("content-type") === "audio/mpeg", "a beat's audio answers Range with 206, as a track's does");
 
   // The booth: the engineer's page, the rapper's page, the sign, and a real upload end to end.
-  for (const [p, needle] of [["/booth", 'id="tbz-zone"'], ["/track", 'id="tbz-code"'], ["/track-qr", 'src="/img/track-qr.svg"'], ["/listen/0123456789abcdef", 'id="tbz-listen-art"'], ["/listen/anything-at-all", 'id="tbz-listen-private"'], ["/listen", 'id="tbz-listen-ig"']]) {
+  for (const [p, needle] of [["/upload", 'id="tbz-zone"'], ["/track", 'id="tbz-code"'], ["/track-qr", 'src="/img/track-qr.svg"'], ["/listen/0123456789abcdef", 'id="tbz-listen-art"'], ["/listen/anything-at-all", 'id="tbz-listen-private"'], ["/listen", 'id="tbz-listen-ig"']]) {
     const r = await fetch(base + p, { redirect: "manual" });
     const t = await r.text();
     const ids = [...t.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
@@ -143,12 +144,17 @@ try {
     const missing = (await Promise.all(named.map(async (a) => { const x = await fetch(base + a); await x.arrayBuffer(); return x.status === 200 ? null : `${a} → ${x.status}`; }))).filter(Boolean);
     ok(named.length >= 6 && missing.length === 0, `every file ${p} names is served (${named.length} files${missing.length ? `; missing: ${missing.join(", ")}` : ""})`);
   }
+  // The engineer's page moved to /upload (Sequoia, 9 Dec 2026); old bookmarks and printed notes still land there.
+  for (const alias of ["/booth", "/booth.html", "/booth/"]) {
+    const hop = await fetch(base + alias, { redirect: "manual" });
+    ok(hop.status === 301 && new URL(hop.headers.get("location"), base).pathname === "/upload", `GET ${alias} is a 301 to /upload`);
+  }
   for (const alias of ["/track/", "/track.html"]) {
     const hop = await fetch(base + alias, { redirect: "manual" });
     const landed = await fetch(base + alias);
     ok([301, 308].includes(hop.status) && new URL(hop.headers.get("location"), base).pathname === "/track" && landed.status === 200 && new URL(landed.url).pathname === "/track", `GET ${alias} ends up at /track`);
   }
-  ok(!/href="\/(?:booth|track)|booth\.js|track\.js/.test(pageText) && !/href="\/(?:booth|track)|booth\.js|track\.js/.test(selectText), "neither the voting page nor the select page links to the booth");
+  ok(!/href="\/(?:booth|upload|track)|booth\.js|track\.js/.test(pageText) && !/href="\/(?:booth|upload|track)|booth\.js|track\.js/.test(selectText), "neither the voting page nor the select page links to the booth");
   // Each check speaks from its own address (local dev keeps a cf-connecting-ip the client sends),
   // so the lookup limit (5 a minute per address) is proven on purpose below, not tripped by accident.
   let addr = 20;
@@ -459,7 +465,7 @@ try {
   const dressed = await fetch(base + "/");
   const dressedText = await dressed.text();
   ok(dressed.status === 200 && !/culturecon|october 11/i.test(dressedText), `with the party on, GET / has no CultureCon and no October date anywhere, meta tags included${/culturecon/i.test(dressedText) ? ` (found: ${dressedText.match(/.{0,60}culturecon.{0,40}/i)[0]})` : ""}`);
-  ok(dressedText.includes('<meta property="og:title" content="Vote for your favorite Christmas jingle | Top Barz">') && /Dick (&amp;|&) Jane/.test(dressedText) && !/stand-in-mark|bar tab/.test(dressedText) && !/December 18/.test(dressedText) && dressedText.includes("JUMP IN THE BOOTH") && dressedText.includes("Prize details TBD") && dressedText.includes('<strong id="tbz-ends">Friday, November 27 at 11:59 PM EST</strong>') && !/id="tbz-countdown-row"[^>]*hidden/.test(dressedText), "the link preview and the page carry the party's words, \"Prize details TBD\", the end in Eastern time and the countdown (Scooter, 19 Nov 2026)");
+  ok(dressedText.includes('<meta property="og:title" content="Vote for your favorite Christmas jingle | Top Barz">') && /Dick (&amp;|&) Jane/.test(dressedText) && !/stand-in-mark|bar tab/.test(dressedText) && !/December 18/.test(dressedText) && dressedText.includes("JUMP IN THE BOOTH") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(dressedText) && dressedText.includes(`<strong id="tbz-ends">${formatEndsLine(Date.parse(SMOKE_ENDS_AT), "America/Los_Angeles")}</strong>`) && !/id="tbz-countdown-row"[^>]*hidden/.test(dressedText), "the link preview and the page carry the party's words, the prize (9 Dec 2026), the end (this server's, by its binding) in Pacific time and the countdown");
   ok((dressed.headers.get("content-security-policy") ?? "").includes("script-src 'self'"), "the dressed page keeps its content security policy");
   const priv = await fetch(base + "/privacy");
   const privText = await priv.text();

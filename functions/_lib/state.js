@@ -1,7 +1,7 @@
 // Everything /api/state returns, built from D1 and the R2 photo manifest.
 import { END_SETTING_SQL, START_SETTING_SQL, giphyStatus, gateStatus, verificationStatus, votingPhase } from "./config.js";
 import { VOTE_PEOPLE_SQL } from "./contest.js";
-import { GIFS_SQL, firstOf, holidayOn, partyTrackClause, toGif } from "./party.js";
+import { GIFS_SHOWN_SQL, GIFS_SQL, PHOTOS_SQL, firstOf, gifsShown, holidayOn, partyTrackClause, toGif, toPhoto } from "./party.js";
 
 export const PHOTO_MANIFEST_KEY = "manifest/photos.json";
 
@@ -36,17 +36,25 @@ export async function readPhotoManifest(env) {
 
 export async function buildState(env, now = Date.now()) {
   const [settingRes, startRes] = await env.DB.batch([env.DB.prepare(END_SETTING_SQL), env.DB.prepare(START_SETTING_SQL)]);
-  const { startsAt, endsAt, closed, notOpen } = votingPhase(env, now, startRes.results?.[0]?.value ?? null, settingRes.results?.[0]?.value ?? null);
+  const { startsAt, endsAt, closed, notOpen } = votingPhase(env, now, startRes.results?.[0] ?? null, settingRes.results?.[0] ?? null);
   // Counted against the end, so a code entered after the close never adds a vote.
   const tracksRes = await env.DB.prepare(tracksWithCountsSql(env, endsAt)).all();
   const holiday = holidayOn(env);
   // While the party is on, the old CultureCon photos are never served (Scooter, 17 Nov 2026:
   // "Remove everything CultureCon"; the GIFs replace the old photos). Party photos loaded with
   // `load-photos --event "the Christmas party"` show as before. Off, the answer is unchanged.
-  const photos = (await readPhotoManifest(env)).filter((p) => !holiday || !/culturecon/i.test(String(p?.alt ?? "")));
-  // The holiday party (17 Nov 2026): the GIFs the team picked show in the gallery until there are
-  // event photos. Off (production until go-live), none are read and the answer is as before.
-  const gifs = holiday ? ((await env.DB.prepare(GIFS_SQL).all()).results ?? []).map(toGif) : [];
+  const manifest = (await readPhotoManifest(env)).filter((p) => !holiday || !/culturecon/i.test(String(p?.alt ?? "")));
+  // The holiday party: the team's event photos (Sequoia, 9 Dec 2026: "allow scooter and team to be
+  // able to upload photos from the event to the gallery"), newest first, then any loaded with
+  // load-photos; and the GIFs the team picked, unless the team switched GIFs off ("toggle off all
+  // GIFs and leave photos"). Off (production until go-live), none are read and the answer is as before.
+  let photos = manifest;
+  let gifs = [];
+  if (holiday) {
+    const [teamPhotos, gifRows, shown] = await env.DB.batch([env.DB.prepare(PHOTOS_SQL), env.DB.prepare(GIFS_SQL), env.DB.prepare(GIFS_SHOWN_SQL)]);
+    photos = [...(teamPhotos.results ?? []).map(toPhoto).map(({ id: _id, ...p }) => p), ...manifest];
+    gifs = gifsShown(shown.results?.[0]) ? (gifRows.results ?? []).map(toGif) : [];
+  }
   // Who made each song (Scooter, 20 Nov 2026: "show the people on it, so voters can see who made
   // each jingle"): first names only, in the order they were put on it. Off, not read.
   const people = new Map();

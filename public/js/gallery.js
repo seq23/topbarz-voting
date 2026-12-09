@@ -152,9 +152,11 @@ export function createGallery() {
     // The words a photo's alt text starts with (the festive look renames CultureCon's).
     rename(photo) { galleryWhat.photo = photo; signature = ""; },
     // Called with the manifest from every /api/state. Rebuilds only when the manifest changed.
-    // The holiday party (17 Nov 2026; Scooter's preview notes): the GIFs the team picked replace
-    // the photos while there are any (Giphy's own images, with "Powered by GIPHY" as its terms
-    // ask). With no GIFs picked, the photos show as before. Production sends no GIFs until go-live.
+    // The holiday party: the team's event photos first, then the GIFs the team picked (Sequoia,
+    // 9 Dec 2026: "keep the GIF dashboard but allow scooter and team to be able to upload photos from
+    // the event to the gallery"; Giphy's own images, with "Powered by GIPHY" while any show, as its
+    // terms ask). The team's Show GIFs switch off sends no GIFs: photos only. Production sends no GIFs
+    // until go-live.
     update(manifest, gifs = []) {
       const photoList = (Array.isArray(manifest) ? manifest : [])
         .map((p, i) => ({
@@ -166,7 +168,7 @@ export function createGallery() {
       const gifList = (Array.isArray(gifs) ? gifs : [])
         .map((g) => ({ url: safeGifUrl(g?.url), thumb_url: safeGifUrl(g?.url), width: Number(g?.width) || null, height: Number(g?.height) || null, alt: typeof g?.title === "string" && g.title.trim() ? g.title.trim().slice(0, 120) : "Holiday GIF" }))
         .filter((p) => p.url);
-      const list = gifList.length ? gifList : photoList;
+      const list = [...photoList, ...gifList];
       by.hidden = gifList.length === 0;
       const sig = list.map((p) => p.thumb_url).join("|");
       if (sig === signature) return;

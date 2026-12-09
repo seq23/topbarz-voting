@@ -30,7 +30,7 @@ const SITE = { production: "https://voting.topbarz.xyz", preview: "https://stagi
 stopOnError();
 const args = parseArgs(process.argv.slice(2), { env: "value", code: "value", label: "value", "dry-run": "flag" });
 if (!args.env) { console.error("STOPPED: say where the track goes: --env preview | production"); process.exit(2); }
-if (!isCode(args.code ?? "")) { console.error("STOPPED: say which booth track: --code <its 12 digits, or 4 for an older song>"); process.exit(2); }
+if (!isCode(args.code ?? "")) { console.error("STOPPED: say which booth track: --code <its code: TBZ1, 12 digits, or 4 for an older song>"); process.exit(2); }
 const target = targets(args.env);
 
 // The verdict first, from the booth row and its people's opt-ins (never their emails).

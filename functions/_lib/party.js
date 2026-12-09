@@ -88,6 +88,8 @@ export function parseSignUp(body) {
   if (Array.isArray(b.guests) && b.guests.length !== 1) return refuse("guests", "one_person", "Each person signs up on their own phone, with their own details.");
   const one = parseGuest(Array.isArray(b.guests) ? b.guests[0] : b);
   if (!one.ok) return { ...one, slot: 0 };
+  // The contest's draft rules: entrants are 21 or older (9 Dec 2026). The box is required; only true counts.
+  if (b.over_21 !== true) return refuse("over_21", "age_required", "Tick the box to confirm you are 21 or older.", { slot: 0 });
   return { ok: true, value: { guests: [one.value] } };
 }
 
@@ -165,11 +167,13 @@ export function parsePartyGif(body) {
 export const SESSION_BY_CODE_SQL = "SELECT id, code, status FROM party_sessions WHERE code = ?1";
 export const NEW_SESSION_SQL = "INSERT OR IGNORE INTO party_sessions (code, created_at, status) VALUES (?1, ?2, 'waiting') RETURNING id, code, status";
 // An email's one row, with the lane of the session it is in now (one active place per person).
+// The name and city a sign-up gave, for the song owner's voter row (functions/api/booth/[[path]].js sendSongCode).
+export const GUEST_NAME_CITY_SQL = "SELECT name, city FROM party_guests WHERE email = ?1";
 export const GUEST_BY_EMAIL_SQL = "SELECT g.id, g.session_id, g.name, g.phone, g.city, g.instagram, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.email = ?1";
 export const GUEST_BY_KEY_SQL = "SELECT g.id, g.name, g.session_id, s.code, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.guest_key = ?1";
-export const INSERT_GUEST_SQL = "INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id";
+export const INSERT_GUEST_SQL = "INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash, age_21_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8) RETURNING id";
 // Back in line: the same row, in the new session, with what they typed this time and a new key.
-export const REJOIN_GUEST_SQL = "UPDATE party_guests SET session_id = ?2, name = ?3, phone = ?4, city = ?5, instagram = ?6, guest_key = ?7, joined_at = ?8, ip_hash = ?9 WHERE id = ?1";
+export const REJOIN_GUEST_SQL = "UPDATE party_guests SET session_id = ?2, name = ?3, phone = ?4, city = ?5, instagram = ?6, guest_key = ?7, joined_at = ?8, ip_hash = ?9, age_21_at = COALESCE(?10, age_21_at) WHERE id = ?1"; // ?10: the tick's time on /join; null on a one-tap rejoin (no tick given, the old one kept)
 export const VISIT_SQL = "INSERT INTO party_visits (guest_id, session_id, joined_at) VALUES (?1, ?2, ?3)";
 // The whole line, small enough to read at once at a bar (sessions with their guests).
 export const LINE_SESSIONS_SQL = "SELECT id, code, status, done_at, created_at, status_at, texted_at, take_id FROM party_sessions WHERE id IN (SELECT DISTINCT session_id FROM party_guests)";

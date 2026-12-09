@@ -31,14 +31,15 @@ import { cleanEmail, mediaKey } from "../functions/_lib/booth.js";
 import { isScooterTaylor, isTestName } from "../functions/_lib/exclusions.js";
 import { guestKey, randomSessionCode } from "../functions/_lib/party.js";
 import { d1, parseArgs, r2Put, sqlText, stopOnError, targets } from "./lib/cf.mjs";
+import { DEMO_SONG } from "../functions/_lib/contest.js";
 
 // The demo file's key: random characters only, never the code (functions/_lib/booth.js mediaKey).
 export const demoKey = () => mediaKey("wav");
-export const DEMO_FILE = "Holiday Demo - Jingle Bells.wav";
-export const DEMO_CODE = "2733";
+export const DEMO_FILE = DEMO_SONG.file;
+export const DEMO_CODE = DEMO_SONG.code;
 // The permanent demo: the fixed code AND the demo's own file. Another song given 2733 is not it.
 export const isPermanentDemo = (t) => String(t?.code) === DEMO_CODE && t?.file_name === DEMO_FILE;
-export const DEMO_DEFAULTS = { name: "Demo Singer", email: "jingle.demo@example.com" };
+export const DEMO_DEFAULTS = { name: "Demo Singer", email: DEMO_SONG.email };
 
 // ── The audio: the "Jingle Bells" chorus as soft sine notes, 16-bit mono WAV, about 9 seconds.
 const NOTES = { C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99 };

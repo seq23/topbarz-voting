@@ -417,7 +417,7 @@ try {
   const s5 = await j("/api/state");
   ok(s5.body.voting_starts_at === "2020-01-01T00:00:00.000Z" && s5.body.open === true, "the smoke server's start is moved to the past by its binding, so the vote is open; /api/state carries both");
   const sendEntryFile = (name, bytes, type, ip = "203.0.113.200") => fetch(base + "/api/entries/upload", { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-type": type, "content-length": String(bytes.length), "cf-connecting-ip": ip }, body: bytes }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
-  const entryFields = { first_name: "Zora", last_name: "Entrant", city: "Atlanta", email: "smoke.entrant@example.com", phone: "(404) 555-0100", in_group: true, members: [{ first_name: "Pal", last_name: "Mate", email: "pal.mate@example.com" }], agree: true, website: "" };
+  const entryFields = { first_name: "Zora", last_name: "Entrant", city: "Atlanta", email: "smoke.entrant@example.com", phone: "(404) 555-0100", in_group: true, members: [{ first_name: "Pal", last_name: "Mate", email: "pal.mate@example.com" }], agree: true, website: "", over_21: true };
   const sendEntry = (body, ip = "203.0.113.201") => j("/api/entries", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify(body) });
   const badType = await sendEntryFile("notes.pdf", Buffer.from("%PDF-1.4"), "application/pdf");
   ok(badType.status === 415 && badType.body.error === "not_audio", "POST /api/entries/upload refuses a PDF");
@@ -471,12 +471,12 @@ try {
   const priv = await fetch(base + "/privacy");
   const privText = await priv.text();
   ok(priv.status === 200 && !/culturecon/i.test(privText) && privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team"), "with the party on, /privacy is the party's DRAFT note (what /join collects, who sees it) with no CultureCon");
-  const g1 = await post("/api/party/join", { name: "Smoke Ava", phone: "555 010 2030", email: "ava@example.com", city: "Brooklyn", website: "" });
+  const g1 = await post("/api/party/join", { name: "Smoke Ava", phone: "555 010 2030", email: "ava@example.com", city: "Brooklyn", website: "", over_21: true });
   ok(g1.status === 201 && g1.body.session.size === 1 && !("code" in g1.body.session) && !JSON.stringify({ ...g1.body, guest_key: "" }).includes("555"), "POST /api/party/join signs up one person: no code, no phone in the answer");
-  ok((await post("/api/party/join", { guests: [{ name: "Smoke Cy", phone: "555 010 6070", email: "cy@example.com", city: "Bronx" }, { name: "Smoke Di", phone: "555 010 8090", email: "di@example.com", city: "Bronx" }], website: "" })).status === 400, "a group sign-up is refused: everyone signs up on their own");
+  ok((await post("/api/party/join", { guests: [{ name: "Smoke Cy", phone: "555 010 6070", email: "cy@example.com", city: "Bronx" }, { name: "Smoke Di", phone: "555 010 8090", email: "di@example.com", city: "Bronx" }], website: "", over_21: true })).status === 400, "a group sign-up is refused: everyone signs up on their own");
   ok((await post("/api/party/me", { guest_key: g1.body.guest_key })).body?.session?.status === "waiting", "POST /api/party/me reads it back");
-  await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "" });
-  const twice = await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "" });
+  await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", over_21: true });
+  const twice = await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", over_21: true });
   ok(twice.status === 409 && twice.body.error === "already_in_line" && /One place at a time/.test(twice.body.message), "the same email while in line is refused, in words");
   ok((await j("/api/party/team/line")).status === 401, "the team's line refuses anyone not signed in");
   for (const file of ["line.csv", "songs.csv"]) { const r = await j(`/api/party/team/export/${file}`); ok(r.status === 401 && !/555|@example/.test(JSON.stringify(r.body)), `GET /api/party/team/export/${file} refuses anyone not signed in, with no detail`); }
@@ -485,7 +485,13 @@ try {
   ok(atStation.body?.on === true && "next" in atStation.body && Array.isArray(atStation.body.in_booth), "GET /api/booth/sessions answers the upload station's next recording while the party is on");
   ok((await post("/api/party/rejoin", { guest_key: g1.body.guest_key })).body?.error === "already_in_line", "Get back in line while still in line is refused, in words");
   const listener = await enter(up.body.code, "listener@example.com");
-  ok(listener.status === 200 && listener.body.download_url && listener.body.contest?.you?.performer === false, "with the party on, a song's code hears and downloads, and a new email is not made one of its performers");
+  ok(listener.status === 200 && listener.body.download_url === null && listener.body.audio_url === null && listener.body.locked === true && listener.body.contest?.you?.performer === false && listener.body.contest?.you?.verified === false, "with the party on, a song's code and a typed email find it but neither play nor download a song that is not in the contest, and never make a performer (9 Dec 2026)");
+  for (const what of ["contest", "title", "public"]) {
+    const r = await post(`/api/booth/tracks/${up.body.code}/${what}`, { email: "listener@example.com", enter: false, title: "x", public: true });
+    ok(r.status === 401 && r.body.error === "verify_email", `POST /api/booth/tracks/<code>/${what} with only a typed email is refused 401 verify_email over HTTP`);
+  }
+  const notOnIt = await post(`/api/booth/tracks/${up.body.code}/send-code`, { email: "listener@example.com" });
+  ok(notOnIt.status === 403 && notOnIt.body.error === "not_attached", "POST …/send-code mails nobody who is not on the song (403 not_attached)");
   // /api/state is cached for 5 s under one key, and the local cache outlives the restart: read it
   // again until that window has passed (as the page's own poll would).
   let holidayState;

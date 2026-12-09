@@ -51,6 +51,23 @@ export function codeEmail(code) {
   };
 }
 
+// The song owner's code on /track (9 Dec 2026): the same code, store and budget as the vote's, in its own words.
+export function songCodeEmail(code) {
+  const minutes = Math.round(VERIFICATION.codeTtl / 60);
+  const works = `It works for ${minutes} minutes. Enter it on the song page to hear your song and change it.`;
+  const ignore = "If you did not ask for this code, ignore this email: nobody can change your song without it.";
+  return {
+    subject: `${code} is your Top Barz song code`,
+    text: `Your Top Barz song code is ${code}\n\n${works}\n\n${ignore}\n`,
+    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#111111">
+<p style="margin:0 0 8px">Your Top Barz song code is</p>
+<p style="margin:0 0 16px;font-size:32px;font-weight:700;letter-spacing:6px">${code}</p>
+<p style="margin:0 0 16px">${works}</p>
+<p style="margin:0;font-size:14px;color:#555555">${ignore}</p>
+</div>`,
+  };
+}
+
 // → { ok: true } or { ok: false, sent: "no" | "unknown" }. "no" = the service answered and refused
 // (4xx, 429 included): nothing went out, so the send is not counted against the budget. "unknown"
 // = a 5xx, a timeout or a network error: it may have gone out, so it stays counted.

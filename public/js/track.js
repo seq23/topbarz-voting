@@ -75,6 +75,16 @@ const els = {
   onSong: $("tbz-on-song"),
   viewContest: $("tbz-view-contest"),
   actions: document.querySelector(".found-actions"),
+  // The song owner's emailed code (9 Dec 2026)
+  verify: $("tbz-verify"),
+  verifyTitle: $("tbz-verify-title"),
+  verifyNote: $("tbz-verify-note"),
+  verifySend: $("tbz-verify-send"),
+  verifyForm: $("tbz-verify-form"),
+  verifyCodeLabel: $("tbz-verify-code-label"),
+  verifyCode: $("tbz-verify-code"),
+  verifyGo: $("tbz-verify-go"),
+  verifyMsg: $("tbz-verify-msg"),
 };
 
 const app = { looking: null, track: null, row: null, platform: detectPlatform(navigator), flipping: false, voting: false, entering: false, contestTimer: null };
@@ -87,6 +97,20 @@ function rememberedEmail() {
 function rememberEmail(email) {
   try { localStorage.setItem(EMAIL_KEY, email); } catch {}
 }
+// The song owner's session (9 Dec 2026): the token POST /api/voters/verify gave for the emailed code, kept with
+// the email it proved (localStorage tbz.booth.session). It is sent only with that same email: typing
+// another email is asking as that person, who needs their own code.
+const SESSION_KEY = "tbz.booth.session";
+function sessionFor(email) {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null");
+    return s && typeof s.token === "string" && cleanEmail(s.email) === email ? s.token : undefined;
+  } catch { return undefined; }
+}
+function rememberSession(email, token) {
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ email, token })); } catch {}
+}
+const tokenOf = (track) => sessionFor(track?.you?.email);
 
 // ── The words (track-copy.js)
 document.title = `${COPY.headline} | Top Barz`;
@@ -109,6 +133,10 @@ els.contestHelp.textContent = COPY.contestHelp;
 els.contestLabel.replaceChildren(`${COPY.contestBox} `, h("a", { href: "/holiday-rules", target: "_blank", rel: "noopener", text: COPY.contestRules }), ".");
 els.listenOnly.textContent = COPY.listenOnly;
 els.viewContest.textContent = COPY.viewContest;
+els.verifyTitle.textContent = COPY.verifyTitle;
+els.verifySend.textContent = COPY.verifySend;
+els.verifyCodeLabel.textContent = COPY.verifyCodeLabel;
+els.verifyGo.textContent = COPY.verifyGo;
 
 // ── The player: one for the page
 const player = createPlayer((slug, audio) => {
@@ -167,7 +195,7 @@ function say(text) {
   els.msg.hidden = !text;
 }
 // Why the server said no to a change, in the page's words.
-const refusal = (err, fallback) => (err?.status === 403 || err?.code === "not_attached" ? COPY.notAttached : err?.status === 429 || err?.code === "rate_limited" ? COPY.tooMany : fallback);
+const refusal = (err, fallback) => (err?.code === "verify_email" ? COPY.verifyFirst : err?.status === 403 || err?.code === "not_attached" ? COPY.notAttached : err?.status === 429 || err?.code === "rate_limited" ? COPY.tooMany : fallback);
 function clearTrack() {
   if (app.row) { player.drop(app.row.slug); app.row.el.remove(); }
   app.row = null;
@@ -176,6 +204,7 @@ function clearTrack() {
   els.download.removeAttribute("href");
   els.artMsg.hidden = true;
   els.artFile.value = "";
+  drawVerify();
   drawShare();
   drawPeople();
   drawArt();
@@ -184,10 +213,18 @@ function clearTrack() {
 function showTrack(track) {
   clearTrack();
   app.track = track;
-  app.row = createRow(track);
-  els.list.replaceChildren(app.row.el);
-  els.download.href = track.download_url;
-  els.download.setAttribute("download", track.file_name);
+  if (track.locked) {
+    // Not theirs to hear yet: no player and no Download, only the line that says why.
+    els.list.replaceChildren(h("p", { class: "switch-note", text: COPY.locked }));
+    els.download.hidden = true;
+  } else {
+    app.row = createRow(track);
+    els.list.replaceChildren(app.row.el);
+    els.download.hidden = false;
+    els.download.href = track.download_url;
+    els.download.setAttribute("download", track.file_name);
+  }
+  drawVerify();
   drawShare();
   drawPeople();
   drawArt();
@@ -198,19 +235,19 @@ function showTrack(track) {
   els.foundTitle.focus({ preventScroll: true });
 }
 
-async function enter(code, rawEmail) {
+async function enter(code, rawEmail, { again = false } = {}) {
   if (!isCode(code)) { say(COPY.needCode); els.code.focus(); return; }
   const email = cleanEmail(rawEmail);
   if (!email) { say(String(rawEmail ?? "").trim() ? COPY.badEmail : COPY.needEmail); els.email.focus(); return; }
   if (app.looking === code) return;
-  if (app.track?.code === code && app.track.you.email === email) { els.foundTitle.focus(); return; }
+  if (!again && app.track?.code === code && app.track.you.email === email) { els.foundTitle.focus(); return; }
   app.looking = code;
   say("");
   els.wait.textContent = COPY.looking;
   els.wait.hidden = false;
   els.go.disabled = true;
   try {
-    const { data } = await api(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email }, timeout: 10000 });
+    const { data } = await api(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email }, token: sessionFor(email), timeout: 10000 });
     const track = cleanTrack(data);
     if (!track) throw new Error(COPY.notFound);
     track.contest = cleanContest(data.contest);
@@ -227,6 +264,68 @@ async function enter(code, rawEmail) {
 }
 const enterFromForm = () => enter(codeFrom(els.code.value), els.email.value);
 
+// ── The song owner's code: "Email me a code", then the 6 digits; a right code keeps the session and opens
+// the song again with it. Shown to anyone who has found a song with a code but not proven their email.
+const verifyState = { sending: false, checking: false };
+function drawVerify() {
+  const t = app.track;
+  const show = Boolean(t) && !t.you.verified && (t.locked || Boolean(t.contest));
+  els.verify.hidden = !show;
+  if (!show) { els.verifyForm.hidden = true; els.verifyMsg.hidden = true; els.verifySend.hidden = false; return; }
+  els.verifyNote.textContent = (t.locked ? COPY.verifyLocked : COPY.verifyOpen).replace("{email}", t.you.email);
+}
+function verifySay(text) {
+  els.verifyMsg.textContent = text;
+  els.verifyMsg.hidden = !text;
+}
+async function sendSongCode() {
+  const track = app.track;
+  if (!track || verifyState.sending) return;
+  verifyState.sending = true;
+  verifySay("");
+  els.verifySend.disabled = true;
+  els.verifySend.textContent = COPY.verifySending;
+  try {
+    const { data } = await api(`/api/booth/tracks/${track.code}/send-code`, { method: "POST", body: { email: track.you.email }, timeout: 15000 });
+    if (app.track !== track) return;
+    const minutes = Math.max(1, Math.round(Number(data?.expires_in_seconds) / 60) || 10);
+    els.verifyNote.textContent = COPY.verifySent.replace("{email}", track.you.email).replace("{minutes}", String(minutes));
+    els.verifySend.hidden = true;
+    els.verifyForm.hidden = false;
+    els.verifyCode.value = "";
+    els.verifyCode.focus();
+  } catch (err) {
+    if (app.track !== track) return;
+    verifySay(err?.code === "not_attached" ? COPY.verifyNotOn : err?.code === "code_unavailable" ? COPY.verifyFailed : err?.message || COPY.verifyFailed);
+  } finally {
+    verifyState.sending = false;
+    els.verifySend.disabled = false;
+    els.verifySend.textContent = COPY.verifySend;
+  }
+}
+async function checkSongCode() {
+  const track = app.track;
+  const code = els.verifyCode.value.replace(/[\s-]/g, "");
+  if (!track || verifyState.checking) return;
+  if (!/^\d{6}$/.test(code)) { verifySay(COPY.verifyNeedCode); els.verifyCode.focus(); return; }
+  verifyState.checking = true;
+  verifySay("");
+  els.verifyGo.disabled = true;
+  els.verifyGo.textContent = COPY.verifyChecking;
+  try {
+    const { data } = await api("/api/voters/verify", { method: "POST", body: { email: track.you.email, code }, timeout: 12000 });
+    if (typeof data?.token !== "string") throw new Error(COPY.verifyFailed);
+    rememberSession(track.you.email, data.token);
+    if (app.track === track) await enter(track.code, track.you.email, { again: true });
+  } catch (err) {
+    if (app.track === track) { verifySay(err?.message || COPY.verifyFailed); els.verifyCode.focus(); }
+  } finally {
+    verifyState.checking = false;
+    els.verifyGo.disabled = false;
+    els.verifyGo.textContent = COPY.verifyGo;
+  }
+}
+
 // ── The switch: drawn at once, put back if the server says no. Anyone attached may flip it.
 async function flipPublic() {
   const track = app.track;
@@ -238,7 +337,7 @@ async function flipPublic() {
   if (!next) track.share_id = null;
   drawShare();
   try {
-    const { data } = await api(`/api/booth/tracks/${track.code}/public`, { method: "POST", body: { email: track.you.email, public: next }, timeout: 10000 });
+    const { data } = await api(`/api/booth/tracks/${track.code}/public`, { method: "POST", body: { email: track.you.email, public: next }, token: tokenOf(track), timeout: 10000 });
     if (app.track !== track) return;
     const confirmed = cleanTrack({ ...track, public: data?.public, share_id: data?.share_id });
     if (!confirmed) throw new Error(COPY.publicFailed);
@@ -268,7 +367,7 @@ async function flipVote() {
   track.you.vote_opt_in = next;
   drawPeople();
   try {
-    const { data } = await api(`/api/booth/tracks/${track.code}/vote`, { method: "POST", body: { email: track.you.email, opt_in: next }, timeout: 10000 });
+    const { data } = await api(`/api/booth/tracks/${track.code}/vote`, { method: "POST", body: { email: track.you.email, opt_in: next }, token: tokenOf(track), timeout: 10000 });
     if (app.track !== track) return;
     const confirmed = cleanPeople(data);
     if (!confirmed || confirmed.you.email !== track.you.email) throw new Error(COPY.voteFailed);
@@ -318,14 +417,15 @@ function drawContest() {
   els.titleSave.disabled = c.closed;
   els.contestLine.textContent = contestLine(COPY, c);
   els.contestLine.dataset.entered = c.entered ? "yes" : "no";
-  app.contestTimer = setTimeout(refreshContest, LINE_POLL_MS);
+  // The 5 s refresh is the verified asker's (contest-status needs the session); anyone else sees what enter said.
+  if (app.track?.you.verified) app.contestTimer = setTimeout(refreshContest, LINE_POLL_MS);
 }
 async function refreshContest() {
   const track = app.track;
   if (!track?.contest) return;
   if (document.hidden || app.entering) { app.contestTimer = setTimeout(refreshContest, LINE_POLL_MS); return; }
   try {
-    const { data } = await api(`/api/booth/tracks/${track.code}/contest-status`, { method: "POST", body: { email: track.you.email }, timeout: 10000 });
+    const { data } = await api(`/api/booth/tracks/${track.code}/contest-status`, { method: "POST", body: { email: track.you.email }, token: tokenOf(track), timeout: 10000 });
     if (app.track !== track) return;
     track.contest = cleanContest(data?.contest) ?? track.contest;
   } catch {}
@@ -340,7 +440,7 @@ async function sendContest(body, box) {
   els.contestMsg.hidden = true;
   els.contestBox.disabled = true;
   try {
-    const { data } = await api(`/api/booth/tracks/${track.code}/contest`, { method: "POST", body: { email: track.you.email, ...body }, timeout: 10000 });
+    const { data } = await api(`/api/booth/tracks/${track.code}/contest`, { method: "POST", body: { email: track.you.email, ...body }, token: tokenOf(track), timeout: 10000 });
     if (app.track !== track) return;
     track.contest = cleanContest(data?.contest) ?? track.contest;
   } catch (err) {
@@ -361,7 +461,7 @@ async function saveTitle() {
   els.titleMsg.hidden = true;
   els.titleSave.disabled = true;
   try {
-    const { data } = await api(`/api/booth/tracks/${track.code}/title`, { method: "POST", body: { email: track.you.email, title: els.title.value }, timeout: 10000 });
+    const { data } = await api(`/api/booth/tracks/${track.code}/title`, { method: "POST", body: { email: track.you.email, title: els.title.value }, token: tokenOf(track), timeout: 10000 });
     if (app.track !== track) return;
     track.contest = cleanContest(data?.contest) ?? track.contest;
     els.title.value = track.contest.title;
@@ -385,7 +485,7 @@ async function share() {
   if (track.contest?.you.can_manage && !(track.public && track.share_id)) {
     els.shareMsg.hidden = true;
     try {
-      const { data } = await api(`/api/booth/tracks/${track.code}/public`, { method: "POST", body: { email: track.you.email, public: true }, timeout: 10000 });
+      const { data } = await api(`/api/booth/tracks/${track.code}/public`, { method: "POST", body: { email: track.you.email, public: true }, token: tokenOf(track), timeout: 10000 });
       if (app.track !== track) return;
       track.public = data?.public === true;
       track.share_id = typeof data?.share_id === "string" ? data.share_id : null;
@@ -450,7 +550,7 @@ async function addArt(file) {
     return;
   }
   try {
-    const res = await fetch(`/api/booth/tracks/${track.code}/art`, { method: "POST", headers: { "content-type": "image/jpeg", accept: "application/json", "x-email": track.you.email }, credentials: "same-origin", body: blob });
+    const res = await fetch(`/api/booth/tracks/${track.code}/art`, { method: "POST", headers: { "content-type": "image/jpeg", accept: "application/json", "x-email": track.you.email, ...(tokenOf(track) ? { authorization: `Bearer ${tokenOf(track)}` } : {}) }, credentials: "same-origin", body: blob });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(refusal({ status: res.status, code: data?.error }, data?.message || COPY.artFailed));
     const url = safeArtUrl(data?.art_url);
@@ -491,6 +591,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && ap
 festive();
 els.voteBtn.addEventListener("click", flipVote);
 els.share.addEventListener("click", share);
+els.verifySend.addEventListener("click", sendSongCode);
+els.verifyForm.addEventListener("submit", (ev) => { ev.preventDefault(); checkSongCode(); });
 els.artFile.addEventListener("change", () => addArt(els.artFile.files?.[0]));
 els.another.addEventListener("click", () => {
   clearTrack();

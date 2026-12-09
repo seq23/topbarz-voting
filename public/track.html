@@ -56,6 +56,16 @@
     <p id="tbz-you" class="switch-note"></p>
     <div id="tbz-found-list" class="list"></div>
     <p id="tbz-access" class="access-line" hidden></p>
+    <section id="tbz-verify" class="contest" aria-labelledby="tbz-verify-title" hidden>
+      <h3 id="tbz-verify-title" class="done-title"></h3>
+      <p id="tbz-verify-note" class="switch-note"></p>
+      <button type="button" id="tbz-verify-send" class="btn btn-small"></button>
+      <form id="tbz-verify-form" class="code-form" novalidate hidden>
+        <div class="field"><label for="tbz-verify-code" id="tbz-verify-code-label"></label><input id="tbz-verify-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" aria-describedby="tbz-verify-msg"></div>
+        <button type="submit" id="tbz-verify-go" class="btn btn-small"></button>
+      </form>
+      <p id="tbz-verify-msg" class="field-error" role="alert" hidden></p>
+    </section>
     <div class="art-row">
       <img id="tbz-art" class="art" width="240" height="240" alt="" hidden>
       <label id="tbz-art-pick" class="btn btn-small btn-ghost" for="tbz-art-file"></label>

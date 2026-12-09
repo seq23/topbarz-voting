@@ -198,6 +198,11 @@ const COPY_HOST = "the demo's host";
 // The demo song's host: the one email scripts/demo-song.mjs named with --host, on the preview only.
 // They hold the song's controls without being one of its people, so the verdict never sees their name.
 export const isHost = (track, email, production) => !production && Boolean(email) && Boolean(track?.host_email) && track.host_email === email;
+// The preview's permanent demo (scripts/demo-song.mjs; Scooter, 1 Dec 2026: "A fixed 4-digit code and a test email that
+// always work"): its singer's address is a reserved test domain that can never receive the song owner's emailed code, so on
+// a preview, and only for that one song with that one email, the email stands in for the code. Production never honours it.
+export const DEMO_SONG = { code: "2733", file: "Holiday Demo - Jingle Bells.wav", email: "jingle.demo@example.com" };
+export const isDemoSinger = (track, email, production) => !production && email === DEMO_SONG.email && String(track?.code) === DEMO_SONG.code && track?.file_name === DEMO_SONG.file;
 // A first name for an email that changed the song: one of its people, the demo's host, or (re-pointed
 // off since) "someone on the song". Never the email.
 const nameFor = (track, people, email) => {
@@ -228,7 +233,9 @@ export function contestView(song, email, { entered, closed, production, slug = n
     // Who last entered or withdrew it, and when (Scooter, 19 Nov 2026: "Show who last changed it").
     changed: change ? { action: change.entered === 1 ? "entered" : "withdrawn", by: nameFor(track, people, change.email), at: new Date(change.at).toISOString() } : null,
     step: verdict.step,
-    you: { performer: onIt, can_manage: onIt, signed_up: Boolean(me?.name) || host, host },
+    // `email` is the PROVEN asker (a verified session, functions/api/booth/[[path]].js provenEmail) or null:
+    // a typed email alone never makes anyone a performer (9 Dec 2026).
+    you: { performer: onIt, can_manage: onIt, signed_up: Boolean(me?.name) || host, host, verified: Boolean(email) },
     nobody: people.length === 0, // nobody on it yet: the team puts its people on it from /team
     // "Jeff, John and Scooter have access to this song" (Scooter, 18 Nov 2026).
     access: people.map((p) => (p.name ? firstOf(p.name) : null)).filter(Boolean),

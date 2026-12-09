@@ -74,3 +74,14 @@ export async function acceptedBeforeLimit(fn, max) {
   }
   return Infinity;
 }
+
+// A song owner's verified session (9 Dec 2026): the voter row a correct emailed code leaves (verified = 1)
+// and the token POST /api/voters/verify hands back. The booth's routes act on this email, never a typed one.
+export async function songSession(env, email) {
+  const { parseEmail } = await import("../functions/_lib/validate.js");
+  const { signVoterToken } = await import("../functions/_lib/token.js");
+  const p = parseEmail(email);
+  if (p.error) throw new Error(`songSession: ${email}: ${p.error}`);
+  const row = await env.DB.prepare("INSERT INTO voters (name, email, email_key, city, created_at, verified, verified_at, unverified_reason) VALUES ('Song Owner', ?1, ?2, '', ?3, 1, ?3, NULL) ON CONFLICT (email_key) DO UPDATE SET verified = 1, unverified_reason = NULL RETURNING id").bind(p.email, p.emailKey, new Date().toISOString()).first();
+  return signVoterToken(env, row.id);
+}

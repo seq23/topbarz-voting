@@ -379,7 +379,7 @@ test("POST /api/booth/tracks/<code>/enter: the right code WITH an email gives th
   assert.ok(!/INSERT INTO booth_people/.test(source) && ATTACH_SQL.startsWith("INSERT OR IGNORE INTO booth_people"), "attaching the same person again changes nothing");
   assert.equal(ATTACH_SQL, "INSERT OR IGNORE INTO booth_people (track_id, email, attached_at) VALUES (?1, ?2, ?3)");
   assert.equal(PEOPLE_SQL, "SELECT email, vote_opt_in FROM booth_people WHERE track_id = ?1");
-  assert.equal(ACCESS_SQL, "SELECT t.id AS track_id, t.host_email, p.id AS person_id FROM booth_tracks t LEFT JOIN booth_people p ON p.track_id = t.id AND p.email = ?2 WHERE code = ?1");
+  assert.equal(ACCESS_SQL, "SELECT t.id AS track_id, t.code, t.file_name, t.host_email, p.id AS person_id FROM booth_tracks t LEFT JOIN booth_people p ON p.track_id = t.id AND p.email = ?2 WHERE code = ?1");
   assert.equal(VOTE_SQL, "UPDATE booth_people SET vote_opt_in = ?3, opted_at = ?4 WHERE track_id = ?1 AND email = ?2 RETURNING vote_opt_in");
   assert.ok(!/searchParams|\.search\b|\?email|email=/.test(src("functions/api/booth/[[path]].js")), "no email in a query string, ever");
   // What the routes hand out: `you` is built from the email the request carried, never from a row's email.
@@ -589,7 +589,7 @@ test("a booth track is never in the vote: not in /api/state, /api/beats, the tal
   assert.ok(!/booth_tracks|booth_people|DB\.|MEDIA\.|prepare\(/.test(src("functions/listen/[[path]].js")), "the listen page's function reads no table and no bucket: it serves the page, the page asks the API");
   const boothSql = [src("functions/_lib/booth.js"), src("scripts/booth-log.mjs"), src("functions/api/booth/[[path]].js")].join(" ");
   const tables = [...boothSql.matchAll(/(?:FROM|INTO|UPDATE|JOIN) ([a-z_]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(tables)].sort(), ["booth_codes", "booth_people", "booth_tracks", "party_guests"], "the booth reads and writes its two tables, draws TBZ numbers from booth_codes and reads the sign-ups' names for the team's log only (the counters go through ratelimit.js)");
+  assert.deepEqual([...new Set(tables)].sort(), ["booth_codes", "booth_people", "booth_tracks", "party_guests", "voters"], "the booth reads and writes its two tables, draws TBZ numbers from booth_codes, reads the sign-ups' names for the team's log only, and reads or makes the song owner's voter row for the emailed code (9 Dec 2026; the counters go through ratelimit.js)");
   assert.deepEqual([...new Set([...src("scripts/promote-booth.mjs").matchAll(/(?:FROM|INTO|UPDATE|JOIN) ([a-z_]+)/g)].map((m) => m[1]))].sort(), ["booth_people", "booth_tracks", "tracks"], "the promotion reads the booth's two tables and writes the vote's tracks");
   assert.ok(!/(?:UPDATE|DELETE FROM|INSERT INTO) booth_/.test(src("scripts/promote-booth.mjs")), "and never changes a booth row");
   assert.ok(!/config\.js.*VOTING|votingWindow|votingEndsAtMs|END_SETTING/.test(src("functions/api/booth/[[path]].js")), "the booth route does not read the voting window itself");
@@ -625,10 +625,14 @@ test("a booth track is never in the vote: not in /api/state, /api/beats, the tal
   const party = src("migrations/0009_party.sql").replace(/--.*$/gm, "");
   assert.ok(!/DROP |DELETE |UPDATE /.test(party) && [...party.matchAll(/ALTER TABLE (\w+) ADD COLUMN/g)].every((m) => ["booth_tracks", "booth_people"].includes(m[1])), "the party's migration is additive: new tables, new columns on the booth's two, nothing dropped or changed");
   await assert.rejects(env.DB.prepare("INSERT INTO booth_people (track_id, email, attached_at, vote_opt_in) VALUES (1, 'x@y.co', 1, 2)").run(), /CHECK|constraint/i, "vote_opt_in is 0 or 1");
-  // The people are never in the vote's data: no vote-side file names them, and the vote's email
-  // (voters.email) and the booth's (booth_people.email) are never joined or compared anywhere.
+  // The people are never in the vote's data: no vote-side file names them or a song. Since 9 Dec 2026 the
+  // booth touches the voters in exactly two places, both for the song owner's emailed code: it reads the
+  // session's own voter (provenEmail: its email and whether its code was entered) and makes or finds the
+  // voter for an email that IS on the song (SONG_VOTER_SQL, in sendSongCode); nothing else.
   assert.ok(!/booth_people/.test(src("functions/_lib/verify.js") + src("functions/api/voters.js") + src("functions/_lib/state.js") + src("scripts/export.mjs")));
-  assert.ok(!/voters\b/.test(boothSql) && !/voters\b/.test(src("scripts/promote-booth.mjs")), "the booth never reads the voters");
+  const boothRoute = src("functions/api/booth/[[path]].js");
+  assert.deepEqual([...boothRoute.matchAll(/(?:FROM|INTO|UPDATE|JOIN) voters\b[^"`]*/g)].map((m) => m[0].split("\n")[0].trim()), ["FROM voters WHERE id = ?1", "INTO voters (name, email, email_key, city, marketing_opt_in, created_at, ip_hash, unverified_reason)"], "the booth reads one voter by its signed id and makes one voter row, nothing else");
+  assert.ok(!/voters\b/.test(src("functions/_lib/booth.js") + src("scripts/booth-log.mjs")) && !/voters\b/.test(src("scripts/promote-booth.mjs")), "no other booth file reads the voters");
 });
 
 // ── The pages' rules (public/js/booth-rules.js) ──────────────────────────────────────────────
@@ -656,13 +660,20 @@ test("the code box: TBZ codes typed any way, older codes as digits, shown whole 
 test("the entry's answer is shown only when it is well-formed (the track, this person's own state, the counts); the two media addresses are only ever /media/booth/…", () => {
   const me = { you: { email: "Me@Example.com", vote_opt_in: false }, people: 1, opted: 0, everyone_in: false };
   const good = { code: "2468", file_name: " Take 3.wav ", audio_url: "/media/booth/2468-0123456789abcdef.wav", download_url: "/media/booth/2468-0123456789abcdef.wav?dl=1", size: 1234, uploaded_at: "2026-10-03T00:00:00.000Z", ...me };
-  assert.deepEqual(cleanTrack(good), { code: "2468", file_name: "Take 3.wav", audio_url: good.audio_url, download_url: good.download_url, size: 1234, public: false, share_id: null, art_url: null, you: { email: "me@example.com", vote_opt_in: false }, people: 1, opted: 0, everyone_in: false });
+  assert.deepEqual(cleanTrack(good), { code: "2468", file_name: "Take 3.wav", locked: false, audio_url: good.audio_url, download_url: good.download_url, size: 1234, public: false, share_id: null, art_url: null, you: { email: "me@example.com", vote_opt_in: false, verified: false }, people: 1, opted: 0, everyone_in: false });
   // The people part (4 Oct 2026): `you` must carry a real email; counts are whole numbers, opted never more than people; everyone_in only when the server said so AND the counts agree.
-  assert.deepEqual(cleanPeople({ you: { email: "a@b.co", vote_opt_in: true }, people: 3, opted: 3, everyone_in: true }), { you: { email: "a@b.co", vote_opt_in: true }, people: 3, opted: 3, everyone_in: true });
-  assert.deepEqual(cleanPeople({ you: { email: "a@b.co", vote_opt_in: "yes" }, people: "2", opted: 1, everyone_in: true }), { you: { email: "a@b.co", vote_opt_in: false }, people: 2, opted: 1, everyone_in: false }, "a server that says everyone is in while one is out is not believed");
+  assert.deepEqual(cleanPeople({ you: { email: "a@b.co", vote_opt_in: true }, people: 3, opted: 3, everyone_in: true }), { you: { email: "a@b.co", vote_opt_in: true, verified: false }, people: 3, opted: 3, everyone_in: true });
+  assert.deepEqual(cleanPeople({ you: { email: "a@b.co", vote_opt_in: "yes" }, people: "2", opted: 1, everyone_in: true }), { you: { email: "a@b.co", vote_opt_in: false, verified: false }, people: 2, opted: 1, everyone_in: false }, "a server that says everyone is in while one is out is not believed");
   assert.equal(cleanPeople({ you: { email: "a@b.co" }, people: 0, opted: 0, everyone_in: true }).everyone_in, false, "nobody is not everyone");
   for (const bad of [null, {}, { you: null }, { you: { email: "nope" }, people: 1, opted: 0 }, { you: { email: "a@b.co" }, people: -1, opted: 0 }, { you: { email: "a@b.co" }, people: 1.5, opted: 0 }, { you: { email: "a@b.co" }, people: 1, opted: 2 }, { you: { email: "a@b.co" }, people: 1 }]) assert.equal(cleanPeople(bad), null, JSON.stringify(bad));
   assert.equal(cleanTrack({ ...good, you: { email: "x" } }), null, "no track without this person's state");
+  // A locked song (9 Dec 2026: not in the contest, and the asker has not proven they are on it): no addresses, and
+  // a server that says locked yet sends one is not believed.
+  const locked = cleanTrack({ ...good, locked: true, audio_url: null, download_url: null });
+  assert.deepEqual([locked.locked, locked.audio_url, locked.download_url], [true, null, null]);
+  assert.equal(cleanTrack({ ...good, locked: true }), null, "locked with an address is malformed");
+  assert.equal(cleanTrack({ ...good, audio_url: null, download_url: null }), null, "no addresses without the word locked is malformed");
+  assert.equal(cleanTrack({ ...good, you: { ...good.you, verified: true } }).you.verified, true, "verified only when the server says true");
   // The line under the vote switch: one person → only you; all in → everyone; else how many are out.
   const copy = { voteOnlyYou: "ONLY", voteAll: "ALL", voteWaiting: "{n} of {total}" };
   assert.equal(voteWords(copy, { people: 1, opted: 0, everyone_in: false }), "ONLY");
@@ -725,7 +736,7 @@ test("today's log: today's rows only, newest first, well-formed only; sizes, tim
 // ── The pages ────────────────────────────────────────────────────────────────────────────────
 test("the copy of each page is one object with exactly these keys, and the page's elements are empty until it is read", () => {
   assert.deepEqual(Object.keys(BOOTH_COPY), ["headline", "intro", "dashboard", "zone", "zoneHint", "uploading", "doneTitle", "next", "retry", "failed", "notAudio", "tooBig", "empty", "dailyLimit", "rateLimited", "logTitle", "logNobody", "logEmpty", "logFailed", "uploadTeamOnly", "logTeamOnly", "nobody", "onePerson", "people", "allIn", "groupsTitle", "queued", "inBoothNow", "groupsNone", "flagTest", "flagStale", "flagged", "walkUpConfirm", "walkUpPick", "walkUpGo", "walkUpHeld", "heldForget", "heldAgain", "groupsNote", "sessionGone"].flatMap((k) => (k === "inBoothNow" ? [k, "recordingNow", "inBooth", "outOfBooth"] : k === "groupsNone" ? [k, "confirmGroup", "confirmGroupNote", "confirmGroupGo", "confirmGroupNo", "confirmGroupHeld"] : [k])));
-  assert.deepEqual(Object.keys(TRACK_COPY), ["headline", "intro", "codeLabel", "emailLabel", "go", "looking", "found", "download", "another", "notFound", "tooMany", "needCode", "needEmail", "badEmail", "notAttached", "you", "audioNone", "audioFailed", "publicLabel", "publicOff", "publicOn", "publicFailed", "publicNote", "share", "shareMessage", "copied", "copyFailed", "addArt", "changeArt", "artWorking", "artUnreadable", "artFailed", "voteLabel", "voteWaiting", "voteAll", "voteOnlyYou", "voteFailed", "downloadSong", "shareSong", "viewContest", "listenOnly", "accessOne", "accessMany", "accessNobody", "youreOn", "contestTitle", "contestHelp", "contestBox", "contestRules", "titleLabel", "titleSave", "titleSaved", "contestEntered", "contestEnteredAt", "contestWithdrawn", "contestNotYet", "contestSomeone", "testEntry", "notEligible", "contestClosed", "contestSignUp", "contestFailed", "contestPulled"]);
+  assert.deepEqual(Object.keys(TRACK_COPY), ["headline", "intro", "codeLabel", "emailLabel", "go", "looking", "found", "download", "another", "notFound", "tooMany", "needCode", "needEmail", "badEmail", "notAttached", "you", "audioNone", "audioFailed", "publicLabel", "publicOff", "publicOn", "publicFailed", "publicNote", "share", "shareMessage", "copied", "copyFailed", "addArt", "changeArt", "artWorking", "artUnreadable", "artFailed", "voteLabel", "voteWaiting", "voteAll", "voteOnlyYou", "voteFailed", "downloadSong", "shareSong", "viewContest", "listenOnly", "accessOne", "accessMany", "accessNobody", "youreOn", "contestTitle", "contestHelp", "contestBox", "contestRules", "titleLabel", "titleSave", "titleSaved", "contestEntered", "contestEnteredAt", "contestWithdrawn", "contestNotYet", "contestSomeone", "testEntry", "notEligible", "contestClosed", "contestSignUp", "contestFailed", "contestPulled", "verifyTitle", "verifyLocked", "verifyOpen", "verifySend", "verifySending", "verifySent", "verifyCodeLabel", "verifyGo", "verifyChecking", "verifyNeedCode", "verifyNotOn", "verifyFailed", "verifyFirst", "locked"]);
   assert.deepEqual(Object.keys(LISTEN_COPY), ["title", "loading", "line", "private", "instagram", "artAlt", "audioNone", "audioFailed"]);
   for (const copy of [BOOTH_COPY, TRACK_COPY, LISTEN_COPY]) for (const [k, v] of Object.entries(copy)) assert.ok(typeof v === "string" && v.trim(), `${k} is a sentence`);
   // The share's words, as the client asked for them (4 Oct 2026).
@@ -763,8 +774,8 @@ test("the copy of each page is one object with exactly these keys, and the page'
   // new one has to be argued for; and the rapper's page keeps exactly one thing on the device, its
   // own email under tbz.booth.email, never the code.
   const EMAIL_MENTIONS = {
-    "track.js": ["email", "cleanEmail", "emailLabel", "tbz-email", "tbz-email-label", "EMAIL_KEY", "rememberedEmail", "rememberEmail", "rawEmail", "badEmail", "needEmail", "bad_email", "x-email"],
-    "track-copy.js": ["email", "emailLabel", "needEmail", "badEmail"],
+    "track.js": ["email", "cleanEmail", "emailLabel", "tbz-email", "tbz-email-label", "EMAIL_KEY", "rememberedEmail", "rememberEmail", "rawEmail", "badEmail", "needEmail", "bad_email", "x-email", "Email", "emailed", "verify_email"],
+    "track-copy.js": ["email", "emailLabel", "needEmail", "badEmail", "Email", "emailed"],
     "booth-rules.js": ["email", "cleanEmail", "EMAIL_MAX"],
   };
   for (const file of ["booth.js", "track.js", "listen.js", "booth-rules.js", "booth-copy.js", "track-copy.js", "listen-copy.js"]) {
@@ -774,15 +785,16 @@ test("the copy of each page is one object with exactly these keys, and the page'
     const stored = [...js.matchAll(/localStorage\.(\w+)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
     // track.js keeps only its email (the contest entry no longer reads the sign-up phone's key);
     // booth.js only READS the team token the team page kept (27 Nov 2026: the log is the team's), and writes nothing.
-    const expected = { "track.js": ["getItem(EMAIL_KEY)", "setItem(EMAIL_KEY, email)"], "booth.js": ["getItem(TEAM_KEY)"] }[file] ?? [];
-    assert.deepEqual(stored, expected, `${file}: ${file === "track.js" ? "the device keeps the email and nothing else" : file === "booth.js" ? "the team token is read, nothing is written" : "nothing is kept on the device"}`);
+    // Since 9 Dec 2026 it also keeps the song owner's session: the token the emailed code gave, with the email it proved.
+    const expected = { "track.js": ["getItem(EMAIL_KEY)", "setItem(EMAIL_KEY, email)", "getItem(SESSION_KEY)", "setItem(SESSION_KEY, JSON.stringify({ email, token })"], "booth.js": ["getItem(TEAM_KEY)"] }[file] ?? [];
+    assert.deepEqual(stored, expected, `${file}: ${file === "track.js" ? "the device keeps the email and the song owner's session, nothing else" : file === "booth.js" ? "the team token is read, nothing is written" : "nothing is kept on the device"}`);
     assert.ok(!/sessionStorage|document\.cookie|indexedDB/.test(js), `${file}: no cookie, no session store, no database`);
   }
   const track = src("public/js/track.js");
   assert.match(track, /const EMAIL_KEY = "tbz\.booth\.email";/);
   assert.ok(!/tbz\.booth\.code|setItem\([^)]*code/i.test(track), "the code is never kept");
   const shown = [...track.matchAll(/\.textContent = [^;]*email[^;]*;/gi)].map((m) => m[0]);
-  assert.deepEqual(shown, [".textContent = COPY.emailLabel;", '.textContent = t ? COPY.you.replace("{email}", t.you.email) : "";'], "the box's label, and the only email ever written to the page: this device's own (you.email)");
+  assert.deepEqual(shown, [".textContent = COPY.emailLabel;", '.textContent = t ? COPY.you.replace("{email}", t.you.email) : "";', '.textContent = (t.locked ? COPY.verifyLocked : COPY.verifyOpen).replace("{email}", t.you.email);', '.textContent = COPY.verifySent.replace("{email}", track.you.email).replace("{minutes}", String(minutes));'], "the box's label, and the only email ever written to the page: this device's own (you.email), also where the song owner's code goes");
   assert.ok(!/you\.email/.test(src("public/js/booth.js") + src("public/js/listen.js")));
   assert.ok(!/@/.test(src("public/js/booth-copy.js") + src("public/js/track-copy.js") + src("public/js/listen-copy.js")), "no address in the copy");
 });
@@ -849,7 +861,7 @@ test("/track: Hear your track, a code box that takes TBZ1, tbz 1 or 1 (or an old
   assert.match(js, /if \(cleanEmail\(els\.email\.value\) && isCode\(codeFrom\(els\.code\.value\)\)\) enterFromForm\(\); else els\.email\.focus\(\);/, "Enter on the code box sends it when the email is there, else moves to the email box");
   assert.match(js, /const enterFromForm = \(\) => enter\(codeFrom\(els\.code\.value\), els\.email\.value\);/, "the typed code is read by the one rule, codeFrom");
   assert.match(js, /if \(!email\) \{ say\(String\(rawEmail \?\? ""\)\.trim\(\) \? COPY\.badEmail : COPY\.needEmail\); els\.email\.focus\(\); return; \}/, "a missing or malformed email is said so before anything is sent");
-  assert.match(js, /api\(`\/api\/booth\/tracks\/\$\{code\}\/enter`, \{ method: "POST", body: \{ email \}, timeout: 10000 \}\)/, "the code and the email go in the body: never in the address");
+  assert.match(js, /api\(`\/api\/booth\/tracks\/\$\{code\}\/enter`, \{ method: "POST", body: \{ email \}, token: sessionFor\(email\), timeout: 10000 \}\)/, "the code and the email go in the body: never in the address");
   assert.ok(!/api\(`\/api\/booth\/tracks\/\$\{code\}`/.test(js), "the old lookup is not called");
   assert.match(js, /rememberEmail\(track\.you\.email\);/, "the email is remembered once the server took it");
   assert.match(js, /els\.email\.value = rememberedEmail\(\);/, "and fills the box on the next visit");
@@ -906,7 +918,7 @@ test("/track: Hear your track, a code box that takes TBZ1, tbz 1 or 1 (or an old
   assert.match(js, /canvas\.toBlob\(resolve, "image\/jpeg", 0\.85\)/, "a JPEG at quality 0.85");
   assert.match(js, /if \(blob\.size > 2 \* 1024 \* 1024\) throw/, "never more than 2 MB");
   assert.match(js, /\} catch \{\s*if \(app\.track === track\) \{ els\.artMsg\.textContent = COPY\.artUnreadable;[^}]*\}\s*return;\s*\}/, "a picture that cannot be read is said so, and nothing is sent");
-  assert.match(js, /fetch\(`\/api\/booth\/tracks\/\$\{track\.code\}\/art`, \{ method: "POST", headers: \{ "content-type": "image\/jpeg", accept: "application\/json", "x-email": track\.you\.email \}, credentials: "same-origin", body: blob \}\)/, "the resized JPEG goes up raw");
+  assert.match(js, /fetch\(`\/api\/booth\/tracks\/\$\{track\.code\}\/art`, \{ method: "POST", headers: \{ "content-type": "image\/jpeg", accept: "application\/json", "x-email": track\.you\.email, \.\.\.\(tokenOf\(track\) \? \{ authorization: `Bearer \$\{tokenOf\(track\)\}` \} : \{\}\) \}, credentials: "same-origin", body: blob \}\)/, "the resized JPEG goes up raw, with the song owner's session");
   assert.match(js, /artwork: artworkFor\(app\.track\?\.art_url, location\.href\)/, "the lock screen gets the artwork");
   assert.ok(!/URL\.createObjectURL|readAsDataURL|blob:|data:/.test(js), "no blob: or data: address: the policy allows neither");
   assert.ok(!/\.(innerHTML|outerHTML)/.test(js));

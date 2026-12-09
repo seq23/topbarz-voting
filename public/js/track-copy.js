@@ -75,4 +75,20 @@ export const COPY = {
   contestSignUp: "Sign up at the QR code first, with the same email you used here, then tick the box.",
   contestFailed: "That did not save. Try again.",
   contestPulled: "The team took this song out of the vote.",
+  // The song owner's emailed code (9 Dec 2026): the code and an email find a song; hearing one that is
+  // not in the contest yet, and every change, need the 6-digit code emailed to an address on the song.
+  verifyTitle: "Is this your song?",
+  verifyLocked: "To hear it, download it or change it, confirm it's you: we email a 6-digit code to {email}.",
+  verifyOpen: "To change it (artwork, title, the contest, Share), confirm it's you: we email a 6-digit code to {email}.",
+  verifySend: "Email me a code",
+  verifySending: "Sending…",
+  verifySent: "We sent a code to {email}. It works for {minutes} minutes.",
+  verifyCodeLabel: "6-digit code",
+  verifyGo: "Confirm",
+  verifyChecking: "Checking…",
+  verifyNeedCode: "Enter the 6 digits from the email.",
+  verifyNotOn: "That email is not on this song. Use the email you signed up with, or ask the Top Barz team.",
+  verifyFailed: "We could not send your code right now. Try again in a little while.",
+  verifyFirst: "Confirm it's you first: we email you a code.",
+  locked: "Only the people on this song can hear it until it is in the contest.",
 };

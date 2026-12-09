@@ -105,7 +105,7 @@ async function join(context) {
   // no email, so a stranger who knows it must never change the name on that person's songs or the phone the team
   // texts. Changing details is the team's job at the booth.
   await db.batch(guests.map((g, i) => existing[i]
-    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip)
+    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip, now + i)
     : db.prepare(INSERT_GUEST_SQL).bind(session.id, g.name, g.phone, g.email, g.city, g.instagram, keys[i], now + i, ip)));
   const ids = await db.batch(guests.map((g) => db.prepare("SELECT id FROM party_guests WHERE email = ?1").bind(g.email)));
   await db.batch(ids.map((r, i) => db.prepare(VISIT_SQL).bind(r.results[0].id, session.id, now + i)));
@@ -134,7 +134,7 @@ async function rejoin(context) {
   await limited(db, `party:join:ip:${ip}`, LIMITS.partyJoinsPerIp, "sign-ups");
   const session = await newSession(db, now);
   const key = guestKey();
-  await db.batch([db.prepare(REJOIN_GUEST_SQL).bind(g.id, session.id, g.name, g.phone, g.city, g.instagram, key, now, ip), db.prepare(VISIT_SQL).bind(g.id, session.id, now)]);
+  await db.batch([db.prepare(REJOIN_GUEST_SQL).bind(g.id, session.id, g.name, g.phone, g.city, g.instagram, key, now, ip, null), db.prepare(VISIT_SQL).bind(g.id, session.id, now)]);
   return json({ guest_key: key, ...(await guestView(db, { name: g.name, session_id: session.id, status: "waiting", done_at: null })) }, 201);
 }
 async function me(context) {

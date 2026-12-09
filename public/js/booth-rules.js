@@ -68,11 +68,13 @@ export function cleanTrack(data) {
   if (!data || typeof data !== "object") return null;
   const { code, file_name: name, audio_url: audio, download_url: download } = data;
   if (!isCode(code) || typeof name !== "string" || !name.trim()) return null;
-  if (!safeBoothUrl(audio, false) || !safeBoothUrl(download, true)) return null;
+  // A song the asker may not hear yet (9 Dec 2026) comes with no addresses at all, and says so.
+  const locked = data.locked === true;
+  if (locked ? audio != null || download != null : !safeBoothUrl(audio, false) || !safeBoothUrl(download, true)) return null;
   const pub = data.public === true && isShareId(data.share_id);
   const people = cleanPeople(data);
   if (!people) return null;
-  return { code, file_name: name.trim(), audio_url: audio, download_url: download, size: Number(data.size) > 0 ? Number(data.size) : 0, public: pub, share_id: pub ? data.share_id : null, art_url: safeArtUrl(data.art_url), ...people };
+  return { code, file_name: name.trim(), locked, audio_url: locked ? null : audio, download_url: locked ? null : download, size: Number(data.size) > 0 ? Number(data.size) : 0, public: pub, share_id: pub ? data.share_id : null, art_url: safeArtUrl(data.art_url), ...people };
 }
 // The people part of an answer (enter, vote) → { you: { email, vote_opt_in }, people, opted,
 // everyone_in }, or null when it is malformed. Counts are whole numbers, never below 0;
@@ -85,7 +87,7 @@ export function cleanPeople(data) {
   const people = count(data.people);
   const opted = count(data.opted);
   if (people === null || opted === null || opted > people) return null;
-  return { you: { email, vote_opt_in: you.vote_opt_in === true }, people, opted, everyone_in: data.everyone_in === true && people > 0 && opted === people };
+  return { you: { email, vote_opt_in: you.vote_opt_in === true, verified: you.verified === true }, people, opted, everyone_in: data.everyone_in === true && people > 0 && opted === people };
 }
 // The line under the vote switch: the copy's words with the numbers in. Only you so far when
 // one person is attached; everyone's in when all are; else how many are still out.

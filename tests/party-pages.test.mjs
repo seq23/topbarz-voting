@@ -21,11 +21,12 @@ import { ROOT } from "./helpers.mjs";
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone, no codes, no group setup; every field checked; back in line with one tap once their song is up", () => {
-  const ok = { name: " Jay ", phone: "555 010 2030", email: " Jay@Example.com ", city: "Brooklyn", instagram: "" };
+  const ok = { name: " Jay ", phone: "555 010 2030", email: " Jay@Example.com ", city: "Brooklyn", instagram: "", over21: true };
   const one = joinPayload(ok);
   assert.equal(one.problem, null);
-  assert.deepEqual(one.body, { name: "Jay", phone: "555 010 2030", email: "jay@example.com", city: "Brooklyn", instagram: "", website: "" });
-  for (const [field, patch] of [["name", { name: "" }], ["phone", { phone: "12" }], ["email", { email: "jay" }], ["city", { city: "" }]]) {
+  assert.deepEqual(one.body, { name: "Jay", phone: "555 010 2030", email: "jay@example.com", city: "Brooklyn", instagram: "", over_21: true, website: "" });
+  // The 21+ box (9 Dec 2026): unticked, or anything but a real tick, stops the form on that box.
+  for (const [field, patch] of [["name", { name: "" }], ["phone", { phone: "12" }], ["email", { email: "jay" }], ["city", { city: "" }], ["over_21", { over21: false }], ["over_21", { over21: "on" }]]) {
     const { problem } = joinPayload({ ...ok, ...patch });
     assert.equal(problem.field, field);
     assert.ok(JOIN[problem.key], `${problem.key} has words`);
@@ -33,6 +34,8 @@ test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone,
   assert.equal(joinPayload(ok, "bot.example").body.website, "bot.example", "the honeypot goes to the server");
   const join = read("public/js/join.js");
   const html = read("public/join.html");
+  assert.match(html, /<input type="checkbox" id="tbz-join-age" required[^>]*><label for="tbz-join-age" id="tbz-join-age-label"><\/label>/, "the 21+ box is on the form with its label");
+  assert.match(join, /over21: els\.age\.checked/, "and its tick is what the form sends");
   assert.ok(!/session_code|group code|\?group=|tbz-join-code|tbz-join-move|tbz-join-size|Pass the phone/i.test(join + html + JSON.stringify(JOIN)), "no group codes and no group setup anywhere on the sign-up");
   for (const [f, ac] of [["name", "name"], ["phone", "tel"], ["email", "email"], ["city", "address-level2"]]) assert.match(html, new RegExp(`id="tbz-join-${f}"[^>]*autocomplete="${ac}"`), `${f}: the person's own phone fills in their own details`);
   // After a session ends, one tap puts the same person back in line, and the page says so.

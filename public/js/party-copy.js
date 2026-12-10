@@ -17,7 +17,8 @@ export const HOLIDAY = {
   },
   // The prize line: Sequoia's ruling of 10 Dec 2026 ("the prize is brunch at Dick & Jane's ... whatever my
   // initial email says"); her first email (9 Dec 2026): "prize is discounted brunch at dick & jane courtesy
-  // of Blitz & Bubbles". The same words are in Scooter's guest terms (section 6) and, by her ruling, the rules.
+  // of Blitz & Bubbles". The same words are in Scooter's guest terms (section 6); his rules say "at the next
+  // Blitz & Bubbles event", which is at Dick & Jane's (her ruling of 10 Dec 2026), so they agree.
   prize: "Prize: a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles.",
   // The contest's two papers, linked from every guest page's footer while the party is on.
   papers: [

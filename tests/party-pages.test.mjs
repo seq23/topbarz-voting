@@ -274,11 +274,14 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
   assert.match(css, /\.logo img \{ width: 116px; \}/, "the Top Barz logo keeps its size (116 px wide, about 102 px tall)");
   assert.ok(!/culturecon/i.test(JSON.stringify(HOLIDAY)), "no CultureCon in the party's words");
   assert.match(HOLIDAY.home.lede, /JUMP IN THE BOOTH/);
-  // The prize: Sequoia's ruling of 10 Dec 2026, her first email's words ("prize is discounted brunch at
-  // dick & jane courtesy of Blitz & Bubbles"); the rules page and Scooter's terms say the same.
+  // The site's prize line: Sequoia's first email's words ("prize is discounted brunch at dick & jane courtesy
+  // of Blitz & Bubbles"; her ruling of 10 Dec 2026), the same as Scooter's terms, section 6.
   assert.equal(HOLIDAY.prize, "Prize: a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles.");
-  for (const page of ["public/holiday-rules.html", "public/holiday-terms.html"]) assert.ok(paperText(page).includes("a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles"), `${page}: the same prize`);
-  assert.ok(!/next Blitz & Bubbles event/.test(JSON.stringify(HOLIDAY) + paperText("public/holiday-rules.html")), "the 'next Blitz & Bubbles event' wording is gone");
+  // The papers are left as he wrote them: the next Blitz & Bubbles event IS at Dick & Jane's (her ruling of 10 Dec).
+  assert.ok(paperText("public/holiday-terms.html").includes("a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles"), "his terms: the same prize");
+  assert.ok(paperText("public/holiday-rules.html").includes("The prize is a discounted brunch at the next Blitz & Bubbles event"), "his rules: the prize as he wrote it");
+  assert.ok(paperText("public/holiday-rules.html").includes("will announce the winner by Monday, December 21, 2026."), "the winner is announced by Mon 21 Dec (her ruling)");
+  assert.ok(!/December 17, 2026\./.test(paperText("public/holiday-rules.html").replace("closes Thursday, December 17, 2026, at 11:59 p.m.", "")), "no announcement on the closing day left");
   assert.ok(!/bar tab/i.test(JSON.stringify(HOLIDAY)), "no promised prize anywhere");
   assert.match(festive, /prize\.textContent = HOLIDAY\.prize;/, "the page writes it in place of CultureCon's prize");
   assert.match(read("functions/index.js"), /\.on\('section\[aria-labelledby="tbz-prize-title"\] p', text\(HOLIDAY\.prize\)\)/, "and so does the server, before any script runs");
@@ -296,14 +299,13 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
 });
 
 test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are on the site word for word", () => {
-  // The one change to his rules: the prize (sections 1 and 6) in Sequoia's words, her ruling of 10 Dec 2026
-  // ("whatever my initial email says": "discounted brunch at dick & jane courtesy of Blitz & Bubbles").
-  // Every other word is his.
+  // The one change to his rules: the winner announcement date (section 5), Sequoia's ruling of 10 Dec 2026
+  // ("make the winner announcement Mon Dec 21"). Every other word is his.
   const ruling = (rel, t) => {
     if (!rel.endsWith("official-rules.txt")) return t;
-    const parts = t.split("at the next Blitz & Bubbles event");
-    assert.equal(parts.length, 3, "his rules name the prize twice (sections 1 and 6)");
-    return parts.join("at Dick & Jane's, courtesy of Blitz & Bubbles");
+    const parts = t.split("announce the winner by Thursday, December 17, 2026.");
+    assert.equal(parts.length, 2, "his rules name the announcement date once (section 5)");
+    return parts.join("announce the winner by Monday, December 21, 2026.");
   };
   for (const [page, source] of [["public/holiday-rules.html", "docs/holiday-papers/official-rules.txt"], ["public/holiday-terms.html", "docs/holiday-papers/guest-recording-terms.txt"]]) {
     const want = ruling(source, plain(read(source)));

@@ -92,10 +92,10 @@ test("a voter cannot be spoofed: forged, tampered and foreign-secret tokens are 
   const victim = await signUp(env, voters, { email: "victim@example.com" });
   const victimId = await verifyVoterToken(env, victim.token);
   const attacker = await signUp(env, voters, { email: "attacker@example.com" });
-  const attackerSig = attacker.token.split(".")[2];
+  const [, , attackerExp, attackerSig] = attacker.token.split(".");
   const forged = [
-    `v1.${victimId}.${attackerSig}`,                                  // someone else's signature on the victim's id
-    `v1.${victimId}.${"A".repeat(43)}`,                               // made-up signature
+    `v2.${victimId}.${attackerExp}.${attackerSig}`,                   // someone else's signature on the victim's id
+    `v2.${victimId}.${attackerExp}.${"A".repeat(43)}`,                // made-up signature
     await signVoterToken({ VOTER_TOKEN_SECRET: "another-secret" }, victimId), // signed with the wrong secret
     `v1.${victimId}`, "victim@example.com", "", "v2.1.x",
   ];

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import * as booth from "../functions/api/booth/[[path]].js";
 import * as party from "../functions/api/party/[[path]].js";
 import * as state from "../functions/api/state.js";
@@ -1143,7 +1143,7 @@ test("song owner's code: a typed email changes nothing and hears nothing private
   }
   assert.equal((await artAs(code, null)).status, 401, "art without a session");
   // 2. A forged token, and a real voter who never entered a code (let in while mail was down): refused.
-  const forged = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: "v1.1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", body: { email: "ana.k@gmail.com", title: "Forged" }, params: { path: ["tracks", code, "title"] } });
+  const forged = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: "v2.1.4102444800.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", body: { email: "ana.k@gmail.com", title: "Forged" }, params: { path: ["tracks", code, "title"] } });
   assert.deepEqual([forged.status, forged.body.error], [401, "verify_email"], "a forged token");
   await songSession(env, "ana.k@gmail.com");
   const skipped = await env.DB.prepare("UPDATE voters SET verified = 0, unverified_reason = 'mail_error' WHERE email = 'ana.k@gmail.com' RETURNING id").first();
@@ -1180,6 +1180,24 @@ test("song owner's code: a typed email changes nothing and hears nothing private
   assert.equal((await asAna("contest", { email: "eve.m@gmail.com", enter: false })).body.contest.entered, false, "withdraw");
   const logged = (await env.DB.prepare("SELECT c.email FROM booth_contest_changes c JOIN booth_tracks b ON b.id = c.track_id WHERE b.code = ?1 ORDER BY c.id").bind(code).all()).results.map((r) => r.email);
   assert.deepEqual(logged, ["ana.k@gmail.com", "ana.k@gmail.com"], "both changes are logged as Ana, the verified email");
+});
+// A borrowed phone (review note 3 on #28, 9 Dec 2026): the owner's session ends after 12 hours (functions/_lib/token.js).
+test("song owner's code: the session ends after 12 hours, and the same change then asks for the code again", async () => {
+  const token = await teamToken();
+  const code = await takeSong([["Ivy Lane", "ivy.l@gmail.com"]], "Expiry Jingle.mp3", token);
+  const start = Date.now();
+  mock.timers.enable({ apis: ["Date"], now: start });
+  try {
+    const session = await songSession(env, "ivy.l@gmail.com");
+    const title = (t) => call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: session, body: { email: "ivy.l@gmail.com", title: t }, params: { path: ["tracks", code, "title"] } });
+    mock.timers.setTime(start + 12 * 3600 * 1000 - 1000);
+    const live = await title("Still mine");
+    assert.deepEqual([live.status, live.body.title], [200, "Still mine"], `a second before the end the session works: ${live.text}`);
+    mock.timers.setTime(start + 12 * 3600 * 1000);
+    const ended = await title("Borrowed phone");
+    assert.deepEqual([ended.status, ended.body.error], [401, "verify_email"], "at 12 hours the session is no proof of the mailbox");
+  } finally { mock.timers.reset(); }
+  assert.equal((await env.DB.prepare("SELECT title FROM booth_tracks WHERE code = ?1").bind(code).first()).title, "Still mine", "the ended session changed nothing");
 });
 test("song owner's code: mail down or codes off is a refusal, never a session; the preview's permanent demo singer alone needs none, and never in production; a party song off-party still needs the code", async () => {
   const token = await teamToken();

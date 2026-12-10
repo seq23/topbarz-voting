@@ -10,7 +10,7 @@ import { createGate } from "./gate.js";
 import {
   byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, formatCountdown, formatCount, formatEndsLine, holdFrom,
   LIKE_WAIT_MS, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, plural,
-  rulesEndLine, safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, voterRecord,
+  rulesEndLine, safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
 } from "./logic.js";
 import { createControls, createPlayer } from "./player.js";
 
@@ -626,6 +626,9 @@ async function poll() {
     applyState(data, Number.isFinite(generatedAt) ? generatedAt : now() ?? 0);
     if (wasFailing) setStatus("back");
     else if (els.status.dataset.kind === "offline" || els.status.dataset.kind === "slow") setStatus(null);
+    // The sign-in has ended (12 hours, or the end of voting): sign this phone out now, not at the next tap.
+    const at = now();
+    if (app.voter && at !== null && !voterTokenLive(app.voter.token, at)) { signOut(); setStatus("out"); }
     if (app.voter && !app.meLoaded) loadMe();
   } catch (err) {
     app.failures += 1;

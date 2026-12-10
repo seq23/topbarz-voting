@@ -134,7 +134,7 @@ Static files in `public/`, no framework and no build step: what is in the folder
 - **Back closes a popup.** Opening the gate or a full-size photo adds one history entry, so the phone's Back button (or a swipe back) closes the popup and stays on the page; closing it any other way takes the entry out again (`public/js/dom.js`).
 - **Keyboard.** The photo strip is one Tab stop however many photos it holds; arrow keys, Home and End move between photos, Enter opens one.
 - **Long comments** (over 8 lines or 320 characters) show their start and a "Show all".
-- **The remembered voter.** After the gate the browser keeps a signed token and a first name (localStorage `tbz.voter`, cookie `tbz_voter`), never the email. (Only while a voter is entering their emailed code does the browser hold the email: `tbz.pending`, see Email verification.) "Not you?" in the footer forgets them on that device. A token the server no longer accepts is forgotten and the gate shows at the next like.
+- **The remembered voter.** After the gate the browser keeps a signed token and a first name (localStorage `tbz.voter`, cookie `tbz_voter`), never the email. (Only while a voter is entering their emailed code does the browser hold the email: `tbz.pending`, see Email verification.) "Not you?" in the footer forgets them on that device. The token ends 12 hours after the gate or when voting closes, whichever is first (see "Party night in plain words"); the page signs out then, and the cookie lasts no longer than the token. A token the server no longer accepts is forgotten and the gate shows at the next like.
 - **Share links** use the address the page is open at (`https://voting.topbarz.xyz/#<slug>` in production), so a shared link always opens. iPhone gets `sms:&body=…`, Android `sms:?body=…`, a desktop copies the link.
 - **Link previews.** The Open Graph tags point at `https://voting.topbarz.xyz/img/og.png`, so the preview picture appears once the DNS record for voting.topbarz.xyz exists.
 - **GIF picker.** Hidden while `/api/state` says `giphy.available: false`; it appears by itself after the key is set (Secrets, above).
@@ -190,6 +190,25 @@ At the CultureCon booth an engineer records a rapper and hands the finished file
 - **Getting an entry onto the vote:** `npm run promote-entry -- --env preview --id 12` or `--all` (`--dry-run` shows the verdicts). It copies the audio to `tracks/`, labels the track with the entrant's first name ("Jane R." for a second Jane) and makes it active. It **refuses** an unknown entry, Scooter Taylor (the entrant, the file name or a group member), a "Test …" entry for production, and an entry without the rules agreement. Entries never reach the vote any other way.
 - **The export** also writes `entries.csv` and `entry-members.csv` ("Export the results").
 - **Check it in a browser:** open `https://staging.topbarz-voting.pages.dev/entry`, fill the form with a "Test …" name and a short audio file, try Yes (add and remove people), try sending with the box unticked (the button is off), send, see "You're in" and the entry number; then `npm run export -- --env preview`.
+
+## Party night in plain words (for Scooter)
+
+**The codes.** There is no one password for the night, and nothing to set. Each code makes itself:
+- **Song codes** (`TBZ1`, `TBZ2` …): one per booth session, made when the engineer uploads. The numbers keep counting from night to night and are never reused, so a new night needs no reset.
+- **The voter's code**: a 6-digit code emailed to whoever signs in to vote or opens their own song on `/track`. It works for 10 minutes.
+- **The team's code**: a 6-digit code emailed to an address on the team list when they sign in on `/team`. Add or remove teammates on `/team` (More, Team).
+
+**The voting window** is the one thing to set: on `/team`, More, **Voting window**, type when voting opens and closes (Pacific time) and tap **Save the window**. **Put back Sun 12 PM to Thu 11:59 PM** returns to the default. The voting page shows the change within a few seconds.
+
+**The 21+ check.** `/join` has a required box, "I am 21 or older". Without the tick the sign-up is refused (400 `age_required`), and the time of the tick is kept with the sign-up (`party_guests.age_21_at`). It is the guest's own word, not an ID check: checking ID at the door stays the bar's job. The voting page does not ask for age.
+
+**Shared phones.** A voter's sign-in ends **12 hours** after they enter their code, or when voting closes if that comes first (`VOTER_SESSION` in `functions/_lib/config.js`, checked by the server, `functions/_lib/token.js`). After that the phone is signed out and the next person must enter their own email and code. To hand a phone over sooner, tap **Not you?** in the voting page's footer: it signs out at once. A song owner's sign-in on `/track` ends the same way. Signing in again costs one code email, and the codes share the daily mail limit (production: 35 a day, the last 5 kept for the team): someone who already proved their email and comes back after the limit is spent is asked to try later, so they cannot vote until the next day's codes free up.
+
+**Before a new night:**
+1. Set the voting window on `/team` if it changes.
+2. On `/team`, Line: anyone still waiting from the night before gets **Done, no song**, so the line starts empty.
+3. Nothing to do for codes or sign-ins: song numbers keep counting, and last night's voter sign-ins have ended by themselves (12 hours).
+4. Preview only, before a demo: clear test records with `npm run clean-test-data -- --env preview --keep 4380 --dry-run`, read the list, then run it without `--dry-run` (see below).
 
 ## The holiday party
 **The party night changes (Sequoia for Scooter, 9 Dec 2026; they win over anything older below):**

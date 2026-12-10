@@ -32,7 +32,7 @@ function shipped(ext) {
 }
 const HTML = shipped(/\.html$/);
 const JS = shipped(/\.js$/);
-const TOKEN = `v1.42.${"a".repeat(43)}`;
+const TOKEN = `v2.42.4102444800.${"a".repeat(43)}`; // ends 1 Jan 2100
 
 // ── Share ────────────────────────────────────────────────────────────────────────────────────
 test("share: the message is '<label> wants you to vote on their track from the Top Barz experience' + the track's link", () => {

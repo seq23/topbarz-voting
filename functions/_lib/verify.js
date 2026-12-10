@@ -22,7 +22,7 @@ export function newCode() {
   }
 }
 
-// The code is bound to its voter and can never be confused with a voter token ("v1.<id>").
+// The code is bound to its voter and can never be confused with a voter token ("v2.<id>.<expires>").
 const codePayload = (voterId, code) => enc.encode(`email-code|${voterId}|${code}`);
 const hmacKey = (env) => crypto.subtle.importKey("raw", enc.encode(env.VOTER_TOKEN_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 

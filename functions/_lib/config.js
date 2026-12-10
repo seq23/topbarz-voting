@@ -42,6 +42,9 @@ export const LIMITS = {
   teamVerifyPerIp: { window: 600, max: 40 },
   teamPerMember: { window: 60, max: 240 },
 };
+// How long a voter's sign-in lasts (functions/_lib/token.js): an event night. A phone handed to a
+// friend or left on the bar stops voting as its owner after this, or at the end of voting if sooner.
+export const VOTER_SESSION = { hours: 12 };
 export const COMMENT_MAX_CHARS = 500;
 export const NAME_MAX_CHARS = 80;
 export const STATE_CACHE_SECONDS = 5;

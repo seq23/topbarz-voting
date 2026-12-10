@@ -1,5 +1,5 @@
 // The page's one way to the server, and the one place a voter is remembered.
-import { isVoterToken, pruneOwn, readOwn, readPending, rememberOwn } from "./logic.js";
+import { isVoterToken, pruneOwn, readOwn, readPending, rememberOwn, voterTokenEndsMs, voterTokenLive } from "./logic.js";
 
 export class ApiError extends Error {
   constructor(code, message, status = 0, extra = null) {
@@ -48,10 +48,10 @@ export async function api(path, { method = "GET", body, token, timeout = 12000, 
 }
 
 // ── The remembered voter: { token, first_name } in localStorage, and the token in a cookie
-// (two places, so clearing one does not bring the form back). Never an email.
+// (two places, so clearing one does not bring the form back). Never an email. Both last only as long
+// as the token (12 hours at most, functions/_lib/token.js): an ended one is forgotten on the next read.
 export const VOTER_KEY = "tbz.voter";
 const COOKIE = "tbz_voter";
-const COOKIE_DAYS = 90;
 
 function readCookie() {
   const m = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(document.cookie || "");
@@ -63,26 +63,35 @@ function writeCookie(value, maxAge) {
   document.cookie = `${COOKIE}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`;
 }
 
-export function loadVoter() {
+export function loadVoter(nowMs = Date.now()) {
+  let found = null;
+  let ended = false;
   try {
     const raw = localStorage.getItem(VOTER_KEY);
     if (raw) {
       const rec = JSON.parse(raw);
-      if (isVoterToken(rec?.token)) return { token: rec.token, first_name: typeof rec.first_name === "string" ? rec.first_name : "" };
+      if (voterTokenLive(rec?.token, nowMs)) found = { token: rec.token, first_name: typeof rec.first_name === "string" ? rec.first_name : "" };
+      else ended = true;
     }
   } catch {}
-  try {
-    const token = readCookie();
-    if (isVoterToken(token)) return { token, first_name: "" };
-  } catch {}
-  return null;
+  if (!found) {
+    try {
+      const token = readCookie();
+      if (voterTokenLive(token, nowMs)) found = { token, first_name: "" };
+      else if (token) ended = true;
+    } catch {}
+  }
+  if (!found && ended) forgetVoter(); // signed out on this phone: an ended or old token is not kept
+  return found;
 }
 
 export function saveVoter(rec) {
   if (!isVoterToken(rec?.token)) return;
   const clean = { token: rec.token, first_name: rec.first_name || "" };
+  const seconds = Math.floor((voterTokenEndsMs(clean.token) - Date.now()) / 1000);
+  if (!(seconds > 0)) { forgetVoter(); return; }
   try { localStorage.setItem(VOTER_KEY, JSON.stringify(clean)); } catch {}
-  try { writeCookie(clean.token, COOKIE_DAYS * 86400); } catch {}
+  try { writeCookie(clean.token, seconds); } catch {}
 }
 
 export function forgetVoter() {

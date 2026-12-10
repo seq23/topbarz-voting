@@ -318,7 +318,7 @@ try {
   ok((await j("/api/voters")).status === 405, "GET /api/voters is a 405");
 
   // The gate with email codes on: no token until the emailed code comes back.
-  const tokenIn = (r) => /v1\.\d+\.[A-Za-z0-9_-]{43}/.test(JSON.stringify(r.body));
+  const tokenIn = (r) => /v2\.\d+\.\d+\.[A-Za-z0-9_-]{43}/.test(JSON.stringify(r.body));
   const dead = await post("/api/voters", { name: "No Mail", email: "someone@no-mail.example", city: "Brooklyn" });
   ok(dead.status === 400 && dead.body.error === "undeliverable_email" && mailbox.length === 0, "a domain that cannot receive mail is refused, and nothing is sent");
   const asked = await post("/api/voters", { name: "Smoke Tester", email: "Smoke.Tester@Example.com ", city: "Brooklyn" });
@@ -331,7 +331,7 @@ try {
   const wrong = await post("/api/voters/verify", { email: "smoke.tester@example.com", code: code === "000000" ? "000001" : "000000" });
   ok(wrong.status === 400 && wrong.body.error === "wrong_code" && wrong.body.tries_left === 4 && !tokenIn(wrong), "POST /api/voters/verify refuses a wrong code and says the tries left");
   const gate = await post("/api/voters/verify", { email: "smoke.tester@example.com", code });
-  ok(gate.status === 200 && gate.body.verification === "verified" && /^v1\.\d+\./.test(gate.body.token) && gate.body.voter.first_name === "Smoke", "the right code returns a signed token and a first name");
+  ok(gate.status === 200 && gate.body.verification === "verified" && /^v2\.\d+\.\d+\./.test(gate.body.token) && gate.body.voter.first_name === "Smoke", "the right code returns a signed token and a first name");
   const token = gate.body.token;
   ok((await post("/api/likes", { track: "smoke" })).status === 401, "POST /api/likes without a token is a 401");
   const like = await post("/api/likes", { track: "smoke" }, token);

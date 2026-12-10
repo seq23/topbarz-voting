@@ -46,8 +46,8 @@ const B = async (code, what, body, ip = freshIp(), e = env, { session = body?.em
 async function upload(name = "Holiday Jingle.mp3", headers = {}, e = env) {
   const bytes = new Uint8Array(1024).fill(7);
   const shown = e.HOLIDAY_EVENT === "on" && !("x-party-take" in headers) ? { "x-party-take": String((await station()).next?.key ?? "none") } : {};
-  // The booth page sends the signed-in team's token; a test that drops it passes authorization: "".
-  const team = e.HOLIDAY_EVENT === "on" && !("authorization" in headers) ? { authorization: `Bearer ${await teamToken()}` } : {};
+  // The booth page sends the signed-in team's token (party on or off); a test that drops it passes authorization: "".
+  const team = !("authorization" in headers) ? { authorization: `Bearer ${await teamToken()}` } : {};
   const h = new Headers({ "cf-connecting-ip": freshIp(), "x-file-name": name, "content-type": "audio/mpeg", "content-length": String(bytes.byteLength), ...shown, ...team, ...headers });
   const res = await booth.onRequest({ request: new Request("https://voting.test/api/booth/tracks", { method: "POST", headers: h, body: bytes }), env: e, params: { path: ["tracks"] }, waitUntil: () => {} });
   return { status: res.status, body: await res.json() };
@@ -1016,7 +1016,7 @@ test("a song from before 27 Nov 2026 (its key booth/<code>-<hex>) goes into the 
   assert.ok(!JSON.stringify(await stateNow()).includes(oldKey));
 });
 
-test("party uploads are the signed-in team's: a stranger's POST claims no take and stores nothing; off-party the booth stays open", async () => {
+test("uploads are the signed-in team's: a stranger's POST claims no take and stores nothing; off-party too (10 Dec 2026)", async () => {
   await clearStation();
   const before = (await env.DB.prepare("SELECT COUNT(*) AS n FROM booth_tracks").first()).n;
   for (const auth of ["", "Bearer not-a-token"]) {
@@ -1028,7 +1028,8 @@ test("party uploads are the signed-in team's: a stranger's POST claims no take a
   const ok = await upload("Team Take.mp3");
   assert.equal(ok.status, 200, "the signed-in team uploads");
   const off = await upload("Open Booth.mp3", { authorization: "" }, { ...env, HOLIDAY_EVENT: "off" });
-  assert.equal(off.status, 200, "off-party, the booth upload needs no sign-in, as before");
+  assert.deepEqual([off.status, off.body.error], [401, "team_sign_in"], "off-party, a stranger's upload is refused too (10 Dec 2026)");
+  assert.equal((await upload("Team Booth.mp3", {}, { ...env, HOLIDAY_EVENT: "off" })).status, 200, "off-party, the signed-in team still uploads");
   const { uploadFailure } = await import("../public/js/booth-rules.js");
   const { COPY } = await import("../public/js/booth-copy.js");
   assert.equal(uploadFailure(COPY, { code: "team_sign_in", status: 401 }), COPY.uploadTeamOnly, "the page says to sign in, in its own words");

@@ -162,7 +162,13 @@ try {
   const ME = "artist@example.com";
   const enter = (code, email = ME, ip = `203.0.113.${addr++}`) => j(`/api/booth/tracks/${code}/enter`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ email }) });
   const look = (code, ip) => enter(code, ME, ip);
-  const sendFile = (name, bytes, type) => fetch(base + "/api/booth/tracks", { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-type": type, "content-length": String(bytes.length), "cf-connecting-ip": "203.0.113.9" }, body: bytes }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  // Uploads are the signed-in team's, party on or off (10 Dec 2026): the team member seeded above (id 1),
+  // signed with the smoke's own secret, as /team's verify would.
+  const crewToken = await signTeamToken({ VOTER_TOKEN_SECRET: "smoke-only-not-a-secret" }, 1, Math.floor(Date.now() / 1000));
+  const anonUpload = () => fetch(base + "/api/booth/tracks", { method: "POST", headers: { "x-file-name": "TEST.mp3", "content-type": "audio/mpeg", "content-length": "1", "cf-connecting-ip": "203.0.113.8" }, body: new Uint8Array([0x49]) }).then(async (r) => ({ status: r.status, text: await r.text() }));
+  const anonOff = await anonUpload();
+  ok(anonOff.status === 401 && /team_sign_in/.test(anonOff.text) && !/"code"/.test(anonOff.text), `party off: an anonymous upload is refused (${anonOff.status}) with no code`);
+  const sendFile = (name, bytes, type) => fetch(base + "/api/booth/tracks", { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-type": type, "content-length": String(bytes.length), "cf-connecting-ip": "203.0.113.9", authorization: `Bearer ${crewToken}` }, body: bytes }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
   // A small WAV made here: a RIFF header, then a second of silence.
   const wavBytes = Buffer.alloc(44 + 8000);
   wavBytes.write("RIFF", 0); wavBytes.writeUInt32LE(36 + 8000, 4); wavBytes.write("WAVEfmt ", 8); wavBytes.writeUInt32LE(16, 16); wavBytes.writeUInt16LE(1, 20); wavBytes.writeUInt16LE(1, 22);
@@ -223,8 +229,6 @@ try {
   const strangerLog = await fetch(base + "/api/booth/tracks", { headers: { "cf-connecting-ip": "203.0.113.29" } });
   const strangerText = await strangerLog.text();
   ok(strangerLog.status === 401 && /team_sign_in/.test(strangerText) && !strangerText.includes(up.body.code) && !strangerText.includes(lastCode), `GET /api/booth/tracks refuses a stranger (${strangerLog.status}) with no code in the answer`);
-  // The team member seeded above (id 1), signed with the smoke's own secret, as /team's verify would.
-  const crewToken = await signTeamToken({ VOTER_TOKEN_SECRET: "smoke-only-not-a-secret" }, 1, Math.floor(Date.now() / 1000));
   const crewLog = () => ({ headers: { authorization: `Bearer ${crewToken}` } });
   const logRes = await j("/api/booth/tracks", { headers: { authorization: `Bearer ${crewToken}`, "cf-connecting-ip": "203.0.113.30" } });
   ok(logRes.status === 200 && logRes.body.tracks.length === 1 + realUploads && logRes.body.tracks[0].code === lastCode && logRes.body.tracks.at(-1).code === up.body.code && logRes.body.tracks.every((t) => /^\d{12}$/.test(t.code) && t.opened === 1 && !("media_key" in t)), `GET /api/booth/tracks with a team token lists the ${1 + realUploads} uploads, newest first, each opened once, no key`);
@@ -460,6 +464,8 @@ try {
     ok(r.status === 200 && /text\/html|image\/png/.test(r.headers.get("content-type") ?? ""), `${page} is served (${r.status})`);
   }
   ok((await j("/api/party")).body?.on === true, "GET /api/party says the party is on");
+  const anonOn = await anonUpload();
+  ok(anonOn.status === 401 && /team_sign_in/.test(anonOn.text), `party on: an anonymous upload is refused too (${anonOn.status})`);
   for (const page of ["/rules", "/entry"]) { const r = await fetch(base + page, { redirect: "manual" }); await r.arrayBuffer(); ok(r.status === 302 && r.headers.get("location") === "/holiday-rules", `with the party on, ${page} (CultureCon's prize) sends people to /holiday-rules (${r.status})`); }
   // "Remove everything CultureCon" (Scooter, 17 Nov 2026) holds before any script runs: a link
   // preview reads the HTML only, so the server writes the party's words into it (functions/index.js).

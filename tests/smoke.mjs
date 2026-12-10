@@ -460,6 +460,7 @@ try {
     ok(r.status === 200 && /text\/html|image\/png/.test(r.headers.get("content-type") ?? ""), `${page} is served (${r.status})`);
   }
   ok((await j("/api/party")).body?.on === true, "GET /api/party says the party is on");
+  for (const page of ["/rules", "/entry"]) { const r = await fetch(base + page, { redirect: "manual" }); await r.arrayBuffer(); ok(r.status === 302 && r.headers.get("location") === "/holiday-rules", `with the party on, ${page} (CultureCon's prize) sends people to /holiday-rules (${r.status})`); }
   // "Remove everything CultureCon" (Scooter, 17 Nov 2026) holds before any script runs: a link
   // preview reads the HTML only, so the server writes the party's words into it (functions/index.js).
   const dressed = await fetch(base + "/");

@@ -19,7 +19,7 @@ export const PARTY_PRIVACY = {
   <h2>When you enter a song</h2>
   <ul>
     <li>We keep who ticked "Enter the contest" and when, and which version of the rules was on the page.</li>
-    <li>Once a song is in the contest, anyone can hear it on the voting page. Before that, only the people on it can hear it, after entering the 6-digit code we email them. Typing a song's code never puts anyone on the song.</li>
+    <li>Once a song is in the contest, anyone can hear it on the voting page. Anyone on a song can also switch on Share, which gives it a link that anyone who has it can open, in the contest or not. Otherwise only the people on it can hear it, after entering the 6-digit code we email them. Typing a song's code never puts anyone on the song.</li>
   </ul>
   <h2>When you vote</h2>
   <ul>

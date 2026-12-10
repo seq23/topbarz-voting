@@ -287,6 +287,10 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
     assert.ok(!/DRAFT|\[Open:/i.test(read(page)), `${page}: no draft words left`);
   }
   assert.match(read("functions/holiday-terms.js"), /if \(holidayOn\(context\.env\)\) return context\.next\(\);/, "the terms too");
+  // CultureCon's own rules and entry page (another prize) send people to the holiday rules while the party is on.
+  for (const f of ["functions/rules.js", "functions/entry.js"]) {
+    assert.match(read(f), /if \(!holidayOn\(context\.env\)\) return context\.next\(\);\n  return new Response\(null, \{ status: 302, headers: \{ location: "\/holiday-rules"/, `${f}: off as before; on, to /holiday-rules`);
+  }
   assert.match(read("functions/holiday-rules.js"), /if \(holidayOn\(context\.env\)\) return context\.next\(\);/, "served only where the party is on");
 });
 
@@ -394,4 +398,6 @@ test("the papers are one tap from every guest page while the party is on; the te
   assert.match(note, /href="\/holiday-terms"/);
   assert.match(note, /info@topbarz\.xyz/, "the contact the rules name");
   assert.match(note, /18 or older/);
+  // Share and the entry are separate choices (rules section 2): the note never says a song stays private until entered.
+  assert.match(note, /switch on Share, which gives it a link that anyone who has it can open, in the contest or not/, "a shared song is heard by anyone with its link");
 });

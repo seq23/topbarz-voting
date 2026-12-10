@@ -40,8 +40,11 @@ for (let attempt = 1; attempt <= 12; attempt++) {
     if (nf.status !== 404 || !(nf.headers.get("content-type") ?? "").includes("json")) problems.push("unknown /api paths are not answered by the Functions");
     const select = await fetch(`${base}/select?smoke=${Date.now()}`);
     if (select.status !== 200 || !(await select.text()).includes('id="tbz-beats-list"')) problems.push(`/select is not serving the select page (${select.status})`);
-    const entry = await fetch(`${base}/entry?smoke=${Date.now()}`);
-    if (entry.status !== 200 || !(await entry.text()).includes('id="tbz-entry-form"')) problems.push(`/entry is not serving the entry page (${entry.status})`);
+    // While the holiday party is on, CultureCon's entry page sends people to the holiday rules (functions/entry.js).
+    const partyOn = (await fetch(`${base}/api/party?smoke=${Date.now()}`).then((r) => r.json()).catch(() => null))?.on === true;
+    const entry = await fetch(`${base}/entry?smoke=${Date.now()}`, { redirect: "manual" });
+    if (partyOn) { if (entry.status !== 302 || entry.headers.get("location") !== "/holiday-rules") problems.push(`/entry should send people to /holiday-rules while the party is on (${entry.status})`); }
+    else if (entry.status !== 200 || !(await entry.text()).includes('id="tbz-entry-form"')) problems.push(`/entry is not serving the entry page (${entry.status})`);
     const entriesGet = await fetch(`${base}/api/entries?smoke=${Date.now()}`);
     if (entriesGet.status !== 405) problems.push(`GET /api/entries should answer 405, it answered ${entriesGet.status}`);
     if (!body.voting_starts_at || typeof body.open !== "boolean") problems.push("no voting start in /api/state");

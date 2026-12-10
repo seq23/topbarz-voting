@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="is-square-ui">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
-<title>The line for the booth | Top Barz</title>
-<meta name="description" content="The Top Barz team's line for the booth: sign-ups, status and ready texts.">
+<title>Team dashboard | Top Barz</title>
+<meta name="description" content="The Top Barz team's dashboard: the line for the booth, songs, the gallery, the voting window and downloads.">
 <link rel="icon" type="image/png" href="/img/favicon.png">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <link rel="preload" href="/fonts/dela-gothic-one-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -23,7 +23,7 @@
 <script type="module" src="/js/team.js"></script>
 </head>
 <body>
-<a class="skip" href="#tbz-team-main">Skip to the line</a>
+<a class="skip" href="#tbz-team-main">Skip to the dashboard</a>
 
 <header class="top">
   <a class="logo" href="https://www.topbarz.xyz/"><img src="/img/logo.png" width="212" height="186" alt="Top Barz"></a>
@@ -33,7 +33,6 @@
 <main id="tbz-team-main">
   <section class="intro">
     <h2 id="tbz-team-headline" class="page-title"></h2>
-    <p id="tbz-team-intro" class="lede"></p>
   </section>
   <p id="tbz-team-loading" class="list-note" role="status"></p>
 
@@ -66,67 +65,121 @@
       <p id="tbz-team-who" class="switch-note"></p>
       <button type="button" id="tbz-team-signout" class="btn btn-small btn-ghost"></button>
     </div>
-    <div class="board-next" aria-live="polite">
-      <div class="next-box"><p id="tbz-team-next-label" class="next-label"></p><p id="tbz-team-next" class="next-names"></p></div>
-      <div class="next-box"><p id="tbz-team-after-label" class="next-label"></p><p id="tbz-team-after" class="next-names"></p></div>
-    </div>
+    <nav class="team-nav" id="tbz-team-nav" aria-label="Team sections">
+      <a href="#dashboard" data-tab="dashboard" id="tbz-team-tab-dashboard"></a>
+      <a href="#line" data-tab="line" id="tbz-team-tab-line"></a>
+      <a href="#songs" data-tab="songs" id="tbz-team-tab-songs"></a>
+      <a href="#gallery" data-tab="gallery" id="tbz-team-tab-gallery"></a>
+      <a href="#more" data-tab="more" id="tbz-team-tab-more"></a>
+    </nav>
     <p id="tbz-team-line-note" class="list-note" role="status" hidden></p>
-    <section class="board-lane" aria-labelledby="tbz-team-booth-title">
-      <h3 id="tbz-team-booth-title" class="done-title"></h3>
-      <p id="tbz-team-booth-intro" class="switch-note"></p>
-      <p id="tbz-team-booth-none" class="switch-note"></p>
-      <ol id="tbz-team-booth" class="line"></ol>
-    </section>
-    <h3 id="tbz-team-waiting-title" class="done-title"></h3>
-    <ol id="tbz-team-line" class="line"></ol>
-    <section class="board-lane" aria-labelledby="tbz-team-upload-title">
-      <h3 id="tbz-team-upload-title" class="done-title"></h3>
-      <p id="tbz-team-upload-intro" class="switch-note"></p>
-      <p id="tbz-team-upload-none" class="switch-note"></p>
-      <ol id="tbz-team-upload" class="line"></ol>
-    </section>
-    <h3 id="tbz-team-done-title" class="done-title"></h3>
-    <ol id="tbz-team-done" class="line line-done"></ol>
 
-    <section class="board-section" aria-labelledby="tbz-team-songs-title">
+    <section class="board-section team-tab" data-tab="dashboard" aria-labelledby="tbz-team-dash-title">
+      <h3 id="tbz-team-dash-title" class="done-title"></h3>
+      <p id="tbz-team-firstrun" class="first-run"></p>
+      <ul id="tbz-team-counts" class="dash-counts" aria-live="polite"></ul>
+      <p id="tbz-team-voting-now" class="switch-note"></p>
+      <h4 id="tbz-team-links-title" class="next-label"></h4>
+      <ul id="tbz-team-links" class="dash-links"></ul>
+      <h4 id="tbz-team-dir-title" class="next-label"></h4>
+      <div class="field"><label for="tbz-team-dir-find" id="tbz-team-dir-find-label"></label><input id="tbz-team-dir-find" type="search" autocomplete="off" maxlength="60"></div>
+      <p id="tbz-team-dir-note" class="switch-note" role="status"></p>
+      <ul id="tbz-team-dir" class="log dir-list"></ul>
+    </section>
+
+    <section class="board-section team-tab" data-tab="line" aria-labelledby="tbz-team-line-title">
+      <h3 id="tbz-team-line-title" class="done-title"></h3>
+      <p id="tbz-team-line-help" class="switch-note"></p>
+      <div class="board-next" aria-live="polite">
+        <div class="next-box"><p id="tbz-team-next-label" class="next-label"></p><p id="tbz-team-next" class="next-names"></p></div>
+        <div class="next-box"><p id="tbz-team-after-label" class="next-label"></p><p id="tbz-team-after" class="next-names"></p></div>
+      </div>
+      <section class="board-lane" aria-labelledby="tbz-team-booth-title">
+        <h3 id="tbz-team-booth-title" class="done-title"></h3>
+        <p id="tbz-team-booth-intro" class="switch-note"></p>
+        <p id="tbz-team-booth-none" class="switch-note"></p>
+        <ol id="tbz-team-booth" class="line"></ol>
+      </section>
+      <h3 id="tbz-team-waiting-title" class="done-title"></h3>
+      <ol id="tbz-team-line" class="line"></ol>
+      <section class="board-lane" aria-labelledby="tbz-team-upload-title">
+        <h3 id="tbz-team-upload-title" class="done-title"></h3>
+        <p id="tbz-team-upload-intro" class="switch-note"></p>
+        <p id="tbz-team-upload-none" class="switch-note"></p>
+        <ol id="tbz-team-upload" class="line"></ol>
+      </section>
+      <h3 id="tbz-team-done-title" class="done-title"></h3>
+      <ol id="tbz-team-done" class="line line-done"></ol>
+    </section>
+
+    <section class="board-section team-tab" data-tab="songs" aria-labelledby="tbz-team-songs-title">
       <h3 id="tbz-team-songs-title" class="done-title"></h3>
       <p id="tbz-team-songs-intro" class="switch-note"></p>
       <p id="tbz-team-songs-none" class="switch-note" hidden></p>
       <ol id="tbz-team-songs" class="line"></ol>
     </section>
 
-    <section class="board-section" aria-labelledby="tbz-team-export-title">
-      <h3 id="tbz-team-export-title" class="done-title"></h3>
-      <p id="tbz-team-export-intro" class="switch-note"></p>
-      <div class="walkup-actions">
-        <button type="button" id="tbz-team-export-line" class="btn btn-small"></button>
-        <button type="button" id="tbz-team-export-songs" class="btn btn-small"></button>
-      </div>
-      <p id="tbz-team-export-msg" class="switch-note" role="status" hidden></p>
-    </section>
+    <section class="board-section team-tab" data-tab="gallery" aria-labelledby="tbz-team-photos-title">
+      <h3 id="tbz-team-photos-title" class="done-title"></h3>
+      <p id="tbz-team-photos-intro" class="switch-note"></p>
+      <label class="btn btn-small file-btn" id="tbz-team-photos-add-label"><span id="tbz-team-photos-add-text"></span><input id="tbz-team-photos-add" type="file" accept="image/*" multiple class="sr-only"></label>
+      <p id="tbz-team-photos-msg" class="switch-note" role="status" hidden></p>
+      <ul id="tbz-team-photos" class="gif-grid photo-grid"></ul>
+      <p id="tbz-team-photos-none" class="switch-note" hidden></p>
 
-    <section class="board-section" aria-labelledby="tbz-team-gifs-title">
       <h3 id="tbz-team-gifs-title" class="done-title"></h3>
       <p id="tbz-team-gifs-intro" class="switch-note"></p>
+      <div class="switch-row">
+        <button type="button" id="tbz-team-gifs-shown" class="switch" role="switch" aria-checked="true" aria-labelledby="tbz-team-gifs-shown-label"><span class="switch-knob"></span></button>
+        <span id="tbz-team-gifs-shown-label"></span>
+      </div>
       <p id="tbz-team-gifs-chosen-title" class="next-label"></p>
       <ul id="tbz-team-gifs-chosen" class="gif-grid gif-chosen-grid"></ul>
       <p id="tbz-team-gifs-none" class="switch-note" hidden></p>
+      <button type="button" id="tbz-team-gifs-remove-all" class="btn btn-small btn-ghost"></button>
       <div class="field"><label for="tbz-team-gif-search" id="tbz-team-gif-search-label"></label><input id="tbz-team-gif-search" class="gif-search" type="search" autocomplete="off" maxlength="50"></div>
       <p id="tbz-team-gif-status" class="gif-status" role="status"></p>
       <ul id="tbz-team-gif-results" class="gif-grid"></ul>
       <p id="tbz-team-gif-by" class="gif-by"></p>
     </section>
 
-    <section class="board-section" aria-labelledby="tbz-team-members-title">
-      <h3 id="tbz-team-members-title" class="done-title"></h3>
-      <p id="tbz-team-members-intro" class="switch-note"></p>
-      <ul id="tbz-team-members" class="log"></ul>
-      <form id="tbz-team-add-form" class="code-form" novalidate>
-        <div class="field"><label for="tbz-team-add" id="tbz-team-add-label"></label><input id="tbz-team-add" type="email" inputmode="email" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="254" aria-describedby="tbz-team-add-msg"></div>
-        <button type="submit" id="tbz-team-add-go" class="btn btn-small"></button>
-      </form>
-      <p id="tbz-team-add-msg" class="field-error" role="alert" hidden></p>
-    </section>
+    <div class="team-tab" data-tab="more">
+      <section class="board-section" id="tbz-window" aria-labelledby="tbz-team-window-title">
+        <h3 id="tbz-team-window-title" class="done-title"></h3>
+        <p id="tbz-team-window-now" class="switch-note" role="status"></p>
+        <form id="tbz-team-window-form" class="window-form" novalidate>
+          <div class="field"><label for="tbz-team-window-opens" id="tbz-team-window-opens-label"></label><input id="tbz-team-window-opens" type="datetime-local" required></div>
+          <div class="field"><label for="tbz-team-window-closes" id="tbz-team-window-closes-label"></label><input id="tbz-team-window-closes" type="datetime-local" required></div>
+          <div class="walkup-actions">
+            <button type="submit" id="tbz-team-window-save" class="btn btn-small"></button>
+            <button type="button" id="tbz-team-window-default" class="btn btn-small btn-ghost"></button>
+          </div>
+        </form>
+        <p id="tbz-team-window-msg" class="field-error" role="alert" hidden></p>
+        <ul id="tbz-team-window-log" class="log"></ul>
+      </section>
+
+      <section class="board-section" id="tbz-downloads" aria-labelledby="tbz-team-export-title">
+        <h3 id="tbz-team-export-title" class="done-title"></h3>
+        <p id="tbz-team-export-intro" class="switch-note"></p>
+        <div class="walkup-actions">
+          <button type="button" id="tbz-team-export-line" class="btn btn-small"></button>
+          <button type="button" id="tbz-team-export-songs" class="btn btn-small"></button>
+        </div>
+        <p id="tbz-team-export-msg" class="switch-note" role="status" hidden></p>
+      </section>
+
+      <section class="board-section" id="tbz-team" aria-labelledby="tbz-team-members-title">
+        <h3 id="tbz-team-members-title" class="done-title"></h3>
+        <p id="tbz-team-members-intro" class="switch-note"></p>
+        <ul id="tbz-team-members" class="log"></ul>
+        <form id="tbz-team-add-form" class="code-form" novalidate>
+          <div class="field"><label for="tbz-team-add" id="tbz-team-add-label"></label><input id="tbz-team-add" type="email" inputmode="email" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="254" aria-describedby="tbz-team-add-msg"></div>
+          <button type="submit" id="tbz-team-add-go" class="btn btn-small"></button>
+        </form>
+        <p id="tbz-team-add-msg" class="switch-note" role="status" hidden></p>
+      </section>
+    </div>
   </section>
 
   <dialog id="tbz-team-person" class="gate team-dialog" aria-labelledby="tbz-team-person-title">
@@ -153,7 +206,6 @@
     <p id="tbz-team-confirm-note" class="flag-note" hidden></p>
     <div class="confirm-actions">
       <button type="button" id="tbz-team-confirm-yes" class="btn"></button>
-      <button type="button" id="tbz-team-confirm-alt" class="btn btn-status btn-wait" hidden></button>
       <button type="button" id="tbz-team-confirm-no" class="btn btn-ghost"></button>
     </div>
   </dialog>

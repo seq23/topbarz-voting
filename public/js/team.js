@@ -7,31 +7,41 @@
 // that looks like a test or an old one is flagged, with its email and phone, before anyone taps it
 // in. Buttons only, no gestures. Below: the songs (Take out of the vote, and Change who's on it,
 // kept with a note), the gallery's GIFs and who is on the team.
+// Since 9 Dec 2026 (Sequoia: "cant get to everything not intuitive where everything is ... there needs to be a
+// dashboard with quick links and directory"), the page opens on a Dashboard (live counts, quick links,
+// a searchable directory of everyone who signed up) and each part is a tab (Line, Songs, Gallery, More:
+// the voting window, downloads and the team), picked by the address's #hash so a link opens it. The
+// green tap never asks "same song or new?" any more: the next person after an empty booth starts a new song.
 // The phone keeps the team token and the member's own email (localStorage tbz.team), nothing else.
 import { ApiError, api } from "./api.js";
 import { $, closeModal, h, showModal } from "./dom.js";
 import { festive } from "./festive.js";
 import { detectPlatform } from "./logic.js";
 import { HOLIDAY } from "./party-copy.js";
-import { LINE_POLL_MS, STATUS, TEAM_KEY, UNDO_MS, clockWords, flagWords, groupLabel, groupSmsHref, isTeamToken, moves, nextTwo, recordings, songQuestion } from "./party-rules.js";
+import { formatEndsLine } from "./logic.js";
+import { LINE_POLL_MS, STATUS, TEAM_KEY, TEAM_TABS, UNDO_MS, clockWords, dashboardCounts, directory, fitWithin, flagWords, groupLabel, groupSmsHref, isTeamToken, moves, msToZoneLocal, nextTwo, recordings, tabFromHash, zoneLocalToMs } from "./party-rules.js";
 import { COPY } from "./team-copy.js";
 
 const els = Object.fromEntries([
-  "headline", "intro", "loading", "off", "off-title", "off-note", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
+  "headline", "loading", "off", "off-title", "off-note", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
   "board", "who", "signout", "next-label", "next", "after-label", "after", "line-note", "line", "waiting-title", "booth-title", "booth-intro", "booth-none", "booth", "upload-title", "upload-intro", "upload-none", "upload", "done-title", "done",
   "songs-title", "songs-intro", "songs-none", "songs",
   "export-title", "export-intro", "export-line", "export-songs", "export-msg",
   "gifs-title", "gifs-intro", "gifs-chosen-title", "gifs-chosen", "gifs-none", "gif-search", "gif-search-label", "gif-status", "gif-results", "gif-by",
+  "gifs-shown", "gifs-shown-label", "gifs-remove-all", "photos-title", "photos-intro", "photos-add", "photos-add-text", "photos-msg", "photos", "photos-none",
   "members-title", "members-intro", "members", "add-form", "add", "add-label", "add-go", "add-msg",
-  "person", "person-title", "person-list", "person-close", "confirm", "confirm-title", "confirm-note", "confirm-yes", "confirm-alt", "confirm-no", "toast", "toast-text", "undo",
+  "nav", "tab-dashboard", "tab-line", "tab-songs", "tab-gallery", "tab-more", "dash-title", "firstrun", "counts", "voting-now", "links-title", "links", "dir-title", "dir-find", "dir-find-label", "dir-note", "dir", "line-title", "line-help",
+  "window-title", "window-now", "window-form", "window-opens", "window-opens-label", "window-closes", "window-closes-label", "window-save", "window-default", "window-msg", "window-log",
+  "person", "person-title", "person-list", "person-close", "confirm", "confirm-title", "confirm-note", "confirm-yes", "confirm-no", "toast", "toast-text", "undo",
   "repoint", "repoint-title", "repoint-intro", "repoint-find", "repoint-find-label", "repoint-list", "repoint-note", "repoint-note-label", "repoint-msg", "repoint-save", "repoint-cancel",
 ].map((id) => [id.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), $(`tbz-team-${id}`)]));
 
-const app = { token: null, me: "", sessions: [], takes: [], timer: null, pending: null, undo: null, undoTimer: null, resendTimer: null, platform: detectPlatform(navigator), gifs: [], gifTimer: null, songs: [], guests: [], repoint: null };
+const app = { token: null, me: "", sessions: [], takes: [], timer: null, pending: null, undo: null, undoTimer: null, resendTimer: null, platform: detectPlatform(navigator), gifs: [], gifsShown: true, gifTimer: null, songs: [], guests: [], repoint: null, window: null, photos: [], tab: "dashboard", loaded: false };
+const ZONE = HOLIDAY.dates.zone;
 
 // ── The words
 document.title = `${COPY.headline} | Top Barz`;
-const words = { headline: "headline", intro: "intro", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
+const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", windowTitle: "windowTitle", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
 for (const [el, key] of Object.entries(words)) if (key) els[el].textContent = COPY[key];
 els.offTitle.textContent = HOLIDAY.off;
 els.offNote.textContent = HOLIDAY.offNote;
@@ -177,11 +187,10 @@ function card(s, { contact = false } = {}) {
     actions, note);
 }
 // One recording: its people, each with their own buttons.
-function takeCard(take, people, { title, contact, open = false }) {
+function takeCard(take, people, { title, contact }) {
   return h("li", { class: "take" },
     h("p", { class: "next-label", text: title }),
     h("p", { class: "next-names", text: groupLabel(people.flatMap((s) => s.guests.map((g) => g.first_name))) }),
-    open ? h("p", { class: "line-meta", text: COPY.stillOpen }) : null,
     h("ol", { class: "line" }, ...people.map((s) => card(s, { contact }))));
 }
 function draw() {
@@ -207,24 +216,29 @@ function draw() {
   els.line.replaceChildren(...waiting.map((s) => card(s)));
   els.waitingTitle.hidden = waiting.length === 0;
   els.upload.replaceChildren(
-    ...station.map((x, i) => takeCard(x.t, x.people, { title: i === 0 ? COPY.nextUpload : COPY.laterUpload, contact: true, open: !x.t.closed })),
+    ...station.map((x, i) => takeCard(x.t, x.people, { title: i === 0 ? COPY.nextUpload : COPY.laterUpload, contact: true })),
     ...loose.map((s) => card(s, { contact: true })));
   els.uploadNone.hidden = station.length + loose.length > 0;
   els.done.replaceChildren(...done.map((s) => card(s)));
   els.doneTitle.hidden = done.length === 0;
-  if (!app.sessions.length) { els.lineNote.textContent = COPY.empty; els.lineNote.hidden = false; }
-  else els.lineNote.hidden = true; // loaded: no "Loading…", no stale "Could not reach"
+  if (app.loaded) {
+    if (!app.sessions.length && app.tab === "line") { els.lineNote.textContent = COPY.empty; els.lineNote.hidden = false; }
+    else if (els.lineNote.textContent !== COPY.unreachable) els.lineNote.hidden = true; // loaded: no "Loading…"
+  }
+  drawDashboard();
 }
 async function poll() {
   clearTimeout(app.timer);
   if (!app.token) return;
   if (!document.hidden && !app.pending && !app.repoint) {
     try {
-      const [{ data }, songs] = await Promise.all([call("/api/party/team/line"), call("/api/party/team/songs")]);
+      const [{ data }, songs, win] = await Promise.all([call("/api/party/team/line"), call("/api/party/team/songs"), call("/api/party/team/window")]);
       app.sessions = data.sessions ?? [];
       app.takes = data.takes ?? [];
       app.songs = songs.data?.songs ?? [];
       app.guests = songs.data?.guests ?? [];
+      app.loaded = true;
+      setWindow(win.data);
       drawSongs();
       if (els.lineNote.textContent === COPY.unreachable) els.lineNote.hidden = true;
       draw();
@@ -239,22 +253,27 @@ async function poll() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && app.token) poll(); });
 
 // ── A status change: always asked first (with any flag and its contact details), then Undo for 10 s.
-// Into the booth while the last recording waits on its upload with nobody in the booth, the question
-// is which song: the same one (a group recording one verse at a time) or a new one. `names` is that
-// recording's first names (from the line, or from the server's 409 which_song).
-function ask(s, to, names = to === "booth" && s.status === "waiting" ? songQuestion(app.takes, app.sessions) : "") {
-  app.pending = { s, to, song: null };
+// Into the booth there is no "same song or new?" question (Sequoia, 9 Dec 2026): someone of the open
+// recording still in the booth → this person joins it; the booth empty → a new song.
+function ask(s, to) {
+  app.pending = { s, to };
   const flagged = to === "booth" ? s.guests.filter((g) => g.flags?.length) : [];
-  const flagText = flagged.map((g) => COPY.confirmFlagged.replace("{name}", g.name).replace("{email}", g.email).replace("{phone}", g.phone).replace("{why}", flagWords(COPY, g.flags))).join(" ");
-  const fill = (t) => t.replace(/\{name\}/g, namesOf(s)).replace(/\{names\}/g, names);
-  els.confirmTitle.textContent = names ? fill(COPY.whichSong) : COPY.confirm.replace("{names}", namesOf(s)).replace("{status}", STATUS[to].word);
-  els.confirmNote.textContent = [names ? fill(COPY.whichSongNote) : "", flagText].filter(Boolean).join(" ");
+  els.confirmTitle.textContent = COPY.confirm.replace("{names}", namesOf(s)).replace("{status}", STATUS[to].word);
+  els.confirmNote.textContent = flagged.map((g) => COPY.confirmFlagged.replace("{name}", g.name).replace("{email}", g.email).replace("{phone}", g.phone).replace("{why}", flagWords(COPY, g.flags))).join(" ");
   els.confirmNote.hidden = !els.confirmNote.textContent;
-  els.confirmYes.textContent = names ? COPY.sameSong : COPY.yes;
+  els.confirmYes.textContent = COPY.yes;
   els.confirmYes.className = `btn btn-status btn-${STATUS[to].tone}`;
-  els.confirmAlt.textContent = COPY.newSong;
-  els.confirmAlt.hidden = !names;
-  app.pending.asked = Boolean(names);
+  showModal(els.confirm, cancel);
+  els.confirmNo.focus();
+}
+// Any other question with Yes / Cancel: `act` runs on Yes.
+function confirmThen(title, act, { tone = "go", note = "" } = {}) {
+  app.pending = { act };
+  els.confirmTitle.textContent = title;
+  els.confirmNote.textContent = note;
+  els.confirmNote.hidden = !note;
+  els.confirmYes.textContent = COPY.yes;
+  els.confirmYes.className = `btn btn-status btn-${tone}`;
   showModal(els.confirm, cancel);
   els.confirmNo.focus();
 }
@@ -321,6 +340,7 @@ function drawSongs() {
       ...(s.repoints ?? []).map((r) => h("p", { class: "line-meta repoint-log", text: [COPY.repointLog.replace("{time}", clock(r.at)).replace("{by}", r.by || COPY.someone).replace("{before}", firstNames(r.before)).replace("{after}", firstNames(r.after)), r.note ? COPY.repointLogNote.replace("{note}", r.note) : null].filter(Boolean).join(" ") })),
       h("div", { class: "line-actions" },
         h("button", { type: "button", class: "btn btn-small", text: COPY.repoint, onclick: () => openRepoint(s) }),
+        /^\/media\/booth\/[0-9a-f]{32}\.[a-z0-9]{2,4}\?dl=1$/.test(s.download_url ?? "") ? h("a", { class: "btn btn-small btn-ghost", href: s.download_url, download: "", text: COPY.songDownload }) : null,
         s.pulled
           ? h("button", { type: "button", class: "btn btn-small btn-ghost", text: COPY.putBack, onclick: () => askSong(s, false) })
           : s.entered ? h("button", { type: "button", class: "btn btn-status btn-stop", text: COPY.pullOut, onclick: () => askSong(s, true) }) : null));
@@ -377,7 +397,6 @@ function askSong(song, pulled) {
   els.confirmTitle.textContent = (pulled ? COPY.confirmPull : COPY.confirmPutBack).replace("{label}", song.label);
   els.confirmNote.hidden = true;
   els.confirmYes.textContent = COPY.yes;
-  els.confirmAlt.hidden = true;
   els.confirmYes.className = `btn btn-status btn-${pulled ? "stop" : "go"}`;
   showModal(els.confirm, cancel);
   els.confirmNo.focus();
@@ -393,16 +412,14 @@ async function pullSong(song, pulled, { undoable }) {
   app.pending = null;
   poll();
 }
-async function change(s, from, to, { undoable, song = null }) {
+async function change(s, from, to, { undoable }) {
   try {
-    await call(`/api/party/team/sessions/${s.id}/status`, { method: "POST", body: { status: to, from, ...(song ? { song } : {}) } });
+    await call(`/api/party/team/sessions/${s.id}/status`, { method: "POST", body: { status: to, from } });
     s.status = to;
     if (undoable) toast(COPY.moved.replace("{names}", namesOf(s)).replace("{status}", STATUS[to].word), { s, from: to, to: from });
     else { els.toast.hidden = true; app.undo = null; }
   } catch (err) {
     if (signedOut(err)) { signOut(); return; }
-    // The line moved on since this phone looked (another phone tapped someone out): ask which song now.
-    if (err?.code === "which_song" && typeof err.extra?.names === "string") { app.pending = null; ask(s, to, err.extra.names); return; }
     toast(err?.code === "changed" ? COPY.changed : err?.message || COPY.failed);
   }
   app.pending = null;
@@ -411,18 +428,17 @@ async function change(s, from, to, { undoable, song = null }) {
 els.confirmYes.addEventListener("click", () => {
   const p = app.pending;
   closeModal(els.confirm);
-  if (p?.song) pullSong(p.song, p.pulled, { undoable: true });
-  else if (p) change(p.s, p.s.status, p.to, { undoable: true, song: p.asked ? "same" : null });
-});
-els.confirmAlt.addEventListener("click", () => {
-  const p = app.pending;
-  closeModal(els.confirm);
-  if (p?.s) change(p.s, p.s.status, p.to, { undoable: true, song: "new" });
+  if (p?.act) { app.pending = null; p.act(); }
+  else if (p?.song) pullSong(p.song, p.pulled, { undoable: true });
+  else if (p) change(p.s, p.s.status, p.to, { undoable: true });
 });
 els.confirmNo.addEventListener("click", cancel);
 els.undo.addEventListener("click", () => {
   const u = app.undo;
-  if (u?.song) pullSong(u.song, u.pulled, { undoable: false });
+  els.toast.hidden = true;
+  app.undo = null;
+  if (u?.act) u.act();
+  else if (u?.song) pullSong(u.song, u.pulled, { undoable: false });
   else if (u) change(u.s, u.from, u.to, { undoable: false });
 });
 
@@ -432,19 +448,102 @@ function gifTile(g, onclick, label) {
 }
 function drawGifs() {
   els.gifsChosen.replaceChildren(...app.gifs.map((g) => gifTile(g, () => setGif(g, false), COPY.remove)));
-  els.gifsNone.hidden = app.gifs.length > 0;
+  els.gifsNone.textContent = app.gifsShown ? COPY.gifsNone : COPY.gifsHiddenNote;
+  els.gifsNone.hidden = app.gifs.length > 0 && app.gifsShown;
+  els.gifsShown.setAttribute("aria-checked", String(app.gifsShown));
+  els.gifsRemoveAll.hidden = app.gifs.length === 0;
 }
-async function setGif(g, add) {
+const takeGifs = (data) => { app.gifs = data.gifs ?? []; app.gifsShown = data.shown !== false; drawGifs(); };
+async function gifCall(path, body = {}) {
   try {
-    const { data } = add
-      ? await call("/api/party/team/gifs", { method: "POST", body: { id: g.id, url: g.url, width: g.width, height: g.height, title: g.title } })
-      : await call(`/api/party/team/gifs/${encodeURIComponent(g.id)}/remove`, { method: "POST", body: {} });
-    app.gifs = data.gifs ?? [];
-    drawGifs();
+    const { data } = await call(path, { method: "POST", body });
+    takeGifs(data);
+    return data;
   } catch (err) {
+    if (signedOut(err)) { signOut(); return null; }
     els.gifStatus.textContent = err?.message || COPY.failed;
+    return null;
   }
 }
+const setGif = (g, add) => gifCall(add ? "/api/party/team/gifs" : `/api/party/team/gifs/${encodeURIComponent(g.id)}/remove`, add ? { id: g.id, url: g.url, width: g.width, height: g.height, title: g.title } : {});
+// "toggle off all GIFs and leave photos": the switch is drawn at once and put back if the server says no.
+els.gifsShown.addEventListener("click", async () => {
+  const want = !app.gifsShown;
+  app.gifsShown = want;
+  drawGifs();
+  if (!(await gifCall("/api/party/team/gifs/shown", { shown: want }))) { app.gifsShown = !want; drawGifs(); }
+});
+// "delete all gifs": asked first, Undo for 10 s (the rows are kept; Undo puts the same GIFs back).
+els.gifsRemoveAll.addEventListener("click", () => confirmThen(COPY.confirmRemoveAll, async () => {
+  const data = await gifCall("/api/party/team/gifs/remove-all");
+  if (data) toast(COPY.removedAll.replace("{n}", String(data.removed ?? 0)), { act: () => gifCall("/api/party/team/gifs/restore", { batch: data.batch }) });
+}, { tone: "stop" }));
+
+// ── Event photos: each is cut down on this phone (upright, at most 1600 px and a 640 px thumbnail,
+// JPEG, so no camera data or location goes up), then sent as two files in one request.
+async function jpegAt(bitmap, max, quality) {
+  const size = fitWithin(bitmap.width, bitmap.height, max);
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, size.width, size.height);
+  const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", quality));
+  if (!blob) throw new Error("encode");
+  return { blob, ...size };
+}
+async function photoForm(file) {
+  let bitmap;
+  try { bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { throw new Error(COPY.photosBadFile); }
+  try {
+    const full = await jpegAt(bitmap, 1600, 0.85);
+    const thumb = await jpegAt(bitmap, 640, 0.8);
+    const form = new FormData();
+    form.append("full", full.blob, "full.jpg");
+    form.append("thumb", thumb.blob, "thumb.jpg");
+    form.append("width", String(full.width)); form.append("height", String(full.height));
+    form.append("thumb_width", String(thumb.width)); form.append("thumb_height", String(thumb.height));
+    return form;
+  } finally { bitmap.close?.(); }
+}
+const sayPhotos = (text) => { els.photosMsg.textContent = text; els.photosMsg.hidden = !text; };
+function drawPhotos() {
+  els.photos.replaceChildren(...app.photos.map((p) => h("li", {},
+    h("img", { src: p.thumb_url, alt: "", width: p.thumb_width, height: p.thumb_height, loading: "lazy" }),
+    h("button", { type: "button", class: "btn btn-small btn-ghost", text: COPY.photoRemove, onclick: () => removePhoto(p) }))));
+  els.photosNone.hidden = app.photos.length > 0;
+}
+async function removePhoto(p) {
+  try {
+    app.photos = (await call(`/api/party/team/photos/${p.id}/remove`, { method: "POST", body: {} })).data.photos ?? [];
+    drawPhotos();
+    toast(COPY.photoRemoved, { act: async () => { app.photos = (await call(`/api/party/team/photos/${p.id}/restore`, { method: "POST", body: {} })).data.photos ?? []; drawPhotos(); } });
+  } catch (err) {
+    if (signedOut(err)) { signOut(); return; }
+    sayPhotos(err?.message || COPY.failed);
+  }
+}
+els.photosAdd.addEventListener("change", async () => {
+  const files = [...(els.photosAdd.files ?? [])];
+  els.photosAdd.value = "";
+  if (!files.length) return;
+  let ok = 0;
+  const bad = [];
+  for (const [i, file] of files.entries()) {
+    sayPhotos(COPY.photosAdding.replace("{i}", String(i + 1)).replace("{n}", String(files.length)));
+    try {
+      const res = await fetch("/api/party/team/photos", { method: "POST", headers: { authorization: `Bearer ${app.token}` }, body: await photoForm(file), credentials: "same-origin" });
+      if (res.status === 401) { signOut(); return; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || COPY.failed);
+      app.photos = data.photos ?? app.photos;
+      drawPhotos();
+      ok += 1;
+    } catch (err) {
+      bad.push(err?.message || COPY.failed);
+    }
+  }
+  sayPhotos(bad.length ? COPY.photosSomeFailed.replace("{ok}", String(ok)).replace("{bad}", String(bad.length)).replace("{why}", bad[0]) : COPY.photosAdded.replace("{n}", String(ok)));
+});
 async function searchGifs() {
   const q = els.gifSearch.value.trim();
   try {
@@ -458,23 +557,123 @@ async function searchGifs() {
 }
 els.gifSearch.addEventListener("input", () => { clearTimeout(app.gifTimer); app.gifTimer = setTimeout(searchGifs, 450); });
 
-// ── The team list
+// ── The team list, with the invitation (Sequoia, 9 Dec 2026: "they should get an email invitation")
+const sayAdd = (text) => { els.addMsg.textContent = text; els.addMsg.hidden = !text; };
+function inviteWords(invite, email) {
+  if (!invite) return "";
+  if (invite.sent) return COPY.inviteSent.replace("{email}", email);
+  if (invite.reason === "already_on_team") return COPY.inviteAlready.replace("{email}", email);
+  return COPY.inviteNotSent.replace("{email}", email).replace("{why}", COPY.inviteWhy[invite.reason] ?? COPY.inviteWhy.mail_error).replace("{link}", invite.link ?? `${location.origin}/team`);
+}
+async function memberCall(path, body, email) {
+  try {
+    const { data } = await call(path, { method: "POST", body });
+    drawMembers(data.members ?? []);
+    sayAdd(inviteWords(data.invite, email));
+    return true;
+  } catch (err) {
+    if (signedOut(err)) { signOut(); return false; }
+    sayAdd(err?.message || COPY.failed);
+    return false;
+  }
+}
 function drawMembers(members) {
   els.members.replaceChildren(...members.map((m) => h("li", { class: "member-row" },
     h("span", { class: "log-file", text: m.you ? `${m.email} (${COPY.you})` : m.email }),
-    m.you ? null : h("button", { type: "button", class: "btn btn-small btn-ghost", text: COPY.remove, onclick: async () => { try { drawMembers((await call(`/api/party/team/members/${m.id}/remove`, { method: "POST", body: {} })).data.members); } catch (err) { els.addMsg.textContent = err?.message; els.addMsg.hidden = false; } } }))));
+    m.invited_at ? h("span", { class: "log-meta", text: COPY.invitedAt.replace("{time}", clockWords(m.invited_at)) }) : null,
+    m.you ? null : h("div", { class: "line-actions" },
+      h("button", { type: "button", class: "btn btn-small", text: COPY.invite, onclick: () => memberCall(`/api/party/team/members/${m.id}/invite`, {}, m.email) }),
+      h("button", { type: "button", class: "btn btn-small btn-ghost", text: COPY.remove, onclick: () => memberCall(`/api/party/team/members/${m.id}/remove`, {}, m.email) })))));
 }
 els.addForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  els.addMsg.hidden = true;
-  try {
-    drawMembers((await call("/api/party/team/members", { method: "POST", body: { email: els.add.value.trim() } })).data.members);
-    els.add.value = "";
-  } catch (err) {
-    els.addMsg.textContent = err?.message || COPY.failed;
-    els.addMsg.hidden = false;
-  }
+  const email = els.add.value.trim().toLowerCase();
+  if (!email) { sayAdd(COPY.needEmail); els.add.focus(); return; }
+  els.addGo.disabled = true;
+  if (await memberCall("/api/party/team/members", { email }, email)) els.add.value = "";
+  els.addGo.disabled = false;
 });
+
+// ── The voting window, in Pacific time (Sequoia, 9 Dec 2026)
+const when = (iso) => (iso ? formatEndsLine(Date.parse(iso), ZONE) : "");
+function setWindow(w) {
+  if (!w || typeof w !== "object") return;
+  const first = !app.window;
+  app.window = w;
+  els.windowNow.textContent = COPY.windowNow.replace("{opens}", when(w.starts_at)).replace("{closes}", when(w.ends_at));
+  // The boxes are filled from the server once, and again after a save: never over what someone is typing.
+  if (first || !els.windowForm.contains(document.activeElement)) {
+    els.windowOpens.value = msToZoneLocal(Date.parse(w.starts_at), ZONE);
+    els.windowCloses.value = msToZoneLocal(Date.parse(w.ends_at), ZONE);
+  }
+  els.windowLog.replaceChildren(...(w.changes ?? []).map((c) => h("li", {}, h("span", { class: "log-meta", text: COPY.windowLog.replace("{time}", clockWords(c.at)).replace("{by}", c.by || COPY.someone).replace("{after}", COPY.windowNow.replace("{opens}", when(c.after.starts_at)).replace("{closes}", when(c.after.ends_at))) }))));
+  drawVotingNow();
+}
+const sayWindow = (text) => { els.windowMsg.textContent = text; els.windowMsg.hidden = !text; };
+async function saveWindow(startsMs, endsMs) {
+  els.windowSave.disabled = true;
+  try {
+    const { data } = await call("/api/party/team/window", { method: "POST", body: { starts_at: new Date(startsMs).toISOString(), ends_at: new Date(endsMs).toISOString() } });
+    app.window = null;
+    setWindow(data);
+    sayWindow("");
+    toast(COPY.windowSaved);
+  } catch (err) {
+    if (signedOut(err)) { signOut(); return; }
+    sayWindow(err?.message || COPY.failed);
+  } finally {
+    els.windowSave.disabled = false;
+  }
+}
+function askWindow(startsMs, endsMs) {
+  if (!Number.isFinite(startsMs)) { sayWindow(COPY.windowOpens); els.windowOpens.focus(); return; }
+  if (!Number.isFinite(endsMs)) { sayWindow(COPY.windowCloses); els.windowCloses.focus(); return; }
+  sayWindow("");
+  const title = COPY.confirmWindow.replace("{opens}", formatEndsLine(startsMs, ZONE)).replace("{closes}", formatEndsLine(endsMs, ZONE));
+  confirmThen(title, () => saveWindow(startsMs, endsMs), { tone: endsMs <= Date.now() ? "stop" : "go", note: endsMs <= Date.now() ? COPY.confirmWindowPast : "" });
+}
+els.windowForm.addEventListener("submit", (ev) => { ev.preventDefault(); askWindow(zoneLocalToMs(els.windowOpens.value, ZONE), zoneLocalToMs(els.windowCloses.value, ZONE)); });
+els.windowDefault.addEventListener("click", () => { const d = app.window?.default; if (d) askWindow(Date.parse(d.starts_at), Date.parse(d.ends_at)); });
+
+// ── The dashboard: live counts, whether voting is open, quick links and the directory
+function drawVotingNow() {
+  const w = app.window;
+  if (!w) { els.votingNow.textContent = COPY.votingUnknown; return; }
+  els.votingNow.textContent = w.closed ? COPY.votingClosedAt.replace("{when}", when(w.ends_at)) : w.open ? COPY.votingOpenUntil.replace("{when}", when(w.ends_at)) : COPY.votingOpensAt.replace("{when}", when(w.starts_at));
+}
+const LINKS = [
+  ["linkLine", "#line"], ["linkUpload", "/upload"], ["linkSongs", "#songs"], ["linkGallery", "#gallery"], ["linkWindow", "#window"], ["linkDownloads", "#downloads"], ["linkTeam", "#team"],
+  ["linkJoin", "/join"], ["linkTrack", "/track"], ["linkVote", "/"], ["linkJoinQr", "/join-qr"], ["linkTrackQr", "/track-qr"], ["linkRules", "/holiday-rules"],
+];
+els.links.replaceChildren(...LINKS.map(([k, href]) => h("li", {}, h("a", { class: "dash-link", href, text: COPY[k], ...(href.startsWith("/") && href !== "/upload" ? { target: "_blank", rel: "noopener" } : {}) }))));
+function drawDashboard() {
+  const c = dashboardCounts({ sessions: app.sessions, takes: app.takes, songs: app.songs });
+  const tile = (n, label, href) => h("li", {}, h("a", { class: "dash-count", href }, h("span", { class: "dash-n", text: String(n) }), h("span", { class: "dash-label", text: label })));
+  els.counts.replaceChildren(tile(c.waiting, COPY.countWaiting, "#line"), tile(c.booth, COPY.countBooth, "#line"), tile(c.station, COPY.countStation, "/upload"), tile(c.songsToday, COPY.countSongs, "#songs"), tile(c.inVote, COPY.countInVote, "#songs"));
+  drawVotingNow();
+  drawDirectory();
+}
+function drawDirectory() {
+  if (!app.loaded) return;
+  const rows = directory({ guests: app.guests, sessions: app.sessions, songs: app.songs }, els.dirFind.value);
+  els.dirNote.textContent = !app.guests.length ? COPY.dirEmpty : !rows.length ? COPY.dirNone : COPY.dirCount.replace("{n}", String(app.guests.length));
+  els.dir.replaceChildren(...rows.slice(0, 100).map((g) => h("li", { class: "dir-row" },
+    h("span", { class: "log-file", text: g.name }),
+    h("span", { class: "log-meta" }, h("a", { href: `tel:${g.phone}`, text: g.phone }), " · ", h("a", { href: `mailto:${g.email}`, text: g.email })),
+    h("span", { class: "log-meta", text: [g.status ? COPY.dirWhere[g.status] : null, g.codes.length ? COPY.dirSongs.replace("{codes}", g.codes.join(", ")) : COPY.dirNoSong, flagWords(COPY, g.flags) || null].filter(Boolean).join(" · ") }))));
+}
+els.dirFind.addEventListener("input", drawDirectory);
+
+// ── Tabs: Dashboard, Line, Songs, Gallery, More (the window, downloads and the team). The #hash picks one.
+function showTab() {
+  const { tab, section } = tabFromHash(location.hash);
+  app.tab = tab;
+  for (const el of els.board.querySelectorAll(".team-tab")) el.hidden = el.dataset.tab !== tab;
+  for (const t of TEAM_TABS) els[`tab${t[0].toUpperCase()}${t.slice(1)}`].setAttribute("aria-current", t === tab ? "page" : "false");
+  if (section) document.getElementById(`tbz-${section}`)?.scrollIntoView({ block: "start" });
+  draw();
+}
+addEventListener("hashchange", showTab);
 
 // ── Open the board
 async function openBoard() {
@@ -482,9 +681,12 @@ async function openBoard() {
   els.who.textContent = COPY.signedInAs.replace("{email}", app.me);
   els.lineNote.textContent = COPY.loading;
   els.lineNote.hidden = false;
+  els.votingNow.textContent = COPY.votingUnknown;
+  showTab();
   poll();
   call("/api/party/team/members").then(({ data }) => drawMembers(data.members)).catch(() => {});
-  call("/api/party/team/gifs").then(({ data }) => { app.gifs = data.gifs ?? []; drawGifs(); }).catch(() => {});
+  call("/api/party/team/gifs").then(({ data }) => takeGifs(data)).catch(() => {});
+  call("/api/party/team/photos").then(({ data }) => { app.photos = data.photos ?? []; drawPhotos(); }).catch(() => {});
   searchGifs();
 }
 

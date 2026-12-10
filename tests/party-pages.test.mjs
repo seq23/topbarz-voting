@@ -9,23 +9,24 @@ import path from "node:path";
 import test from "node:test";
 import { joinQrSvg, JOIN_URL } from "../scripts/make-join-qr.mjs";
 import {
-  GUEST_KEY, LINE_POLL_MS, STATUS, TEAM_KEY, UNDO_MS, accessLine, andList, cleanContest, contestLine, flagWords, groupLabel, groupSmsHref, isTeamToken, joinPayload, moves, nextTwo, placeWords, recordings, songQuestion,
+  GUEST_KEY, LINE_POLL_MS, STATUS, TEAM_KEY, UNDO_MS, accessLine, andList, cleanContest, contestLine, flagWords, groupLabel, groupSmsHref, isTeamToken, joinPayload, moves, nextTwo, placeWords, recordings, TEAM_TABS, tabFromHash, dashboardCounts, directory, zoneLocalToMs, msToZoneLocal,
 } from "../public/js/party-rules.js";
 import { LANES } from "../functions/_lib/party.js";
 import { COPY as JOIN } from "../public/js/join-copy.js";
 import { COPY as TEAM } from "../public/js/team-copy.js";
 import { COPY as TRACK } from "../public/js/track-copy.js";
-import { HOLIDAY } from "../public/js/party-copy.js";
+import { HOLIDAY, notOpenWords } from "../public/js/party-copy.js";
 import { ROOT } from "./helpers.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone, no codes, no group setup; every field checked; back in line with one tap once their song is up", () => {
-  const ok = { name: " Jay ", phone: "555 010 2030", email: " Jay@Example.com ", city: "Brooklyn", instagram: "" };
+  const ok = { name: " Jay ", phone: "555 010 2030", email: " Jay@Example.com ", city: "Brooklyn", instagram: "", over21: true };
   const one = joinPayload(ok);
   assert.equal(one.problem, null);
-  assert.deepEqual(one.body, { name: "Jay", phone: "555 010 2030", email: "jay@example.com", city: "Brooklyn", instagram: "", website: "" });
-  for (const [field, patch] of [["name", { name: "" }], ["phone", { phone: "12" }], ["email", { email: "jay" }], ["city", { city: "" }]]) {
+  assert.deepEqual(one.body, { name: "Jay", phone: "555 010 2030", email: "jay@example.com", city: "Brooklyn", instagram: "", over_21: true, website: "" });
+  // The 21+ box (9 Dec 2026): unticked, or anything but a real tick, stops the form on that box.
+  for (const [field, patch] of [["name", { name: "" }], ["phone", { phone: "12" }], ["email", { email: "jay" }], ["city", { city: "" }], ["over_21", { over21: false }], ["over_21", { over21: "on" }]]) {
     const { problem } = joinPayload({ ...ok, ...patch });
     assert.equal(problem.field, field);
     assert.ok(JOIN[problem.key], `${problem.key} has words`);
@@ -33,6 +34,8 @@ test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone,
   assert.equal(joinPayload(ok, "bot.example").body.website, "bot.example", "the honeypot goes to the server");
   const join = read("public/js/join.js");
   const html = read("public/join.html");
+  assert.match(html, /<input type="checkbox" id="tbz-join-age" required[^>]*><label for="tbz-join-age" id="tbz-join-age-label"><\/label>/, "the 21+ box is on the form with its label");
+  assert.match(join, /over21: els\.age\.checked/, "and its tick is what the form sends");
   assert.ok(!/session_code|group code|\?group=|tbz-join-code|tbz-join-move|tbz-join-size|Pass the phone/i.test(join + html + JSON.stringify(JOIN)), "no group codes and no group setup anywhere on the sign-up");
   for (const [f, ac] of [["name", "name"], ["phone", "tel"], ["email", "email"], ["city", "address-level2"]]) assert.match(html, new RegExp(`id="tbz-join-${f}"[^>]*autocomplete="${ac}"`), `${f}: the person's own phone fills in their own details`);
   // After a session ends, one tap puts the same person back in line, and the page says so.
@@ -60,18 +63,37 @@ test("the group's place, the team's four lanes and the two at the top of the lin
   assert.ok(LINE_POLL_MS <= 5000, "the line refreshes at least every 5 s");
   assert.equal(UNDO_MS, 10000, "Undo stays for 10 s");
   const team = read("public/js/team.js");
-  assert.match(team, /els\.upload\.replaceChildren\(\s*\.\.\.station\.map\(\(x, i\) => takeCard\(x\.t, x\.people, \{ title: i === 0 \? COPY\.nextUpload : COPY\.laterUpload, contact: true, open: !x\.t\.closed \}\)\),/, "the upload station shows each recording whole, the engineer's next one first, with contacts to check");
+  assert.match(team, /els\.upload\.replaceChildren\(\s*\.\.\.station\.map\(\(x, i\) => takeCard\(x\.t, x\.people, \{ title: i === 0 \? COPY\.nextUpload : COPY\.laterUpload, contact: true \}\)\),/, "the upload station shows each recording whole, the engineer's next one first, with contacts to check");
   // The recordings (Scooter, 19 Nov 2026: one after another is still one song) and the green tap's question.
   const g = (first_name) => ({ first_name });
   const sess = (id, status, take_id, name) => ({ id, status, take_id, guests: [g(name)] });
   const takes = [{ id: 7, opened_at: "2026-12-14T02:00:00Z", closed: false, uploaded: false }, { id: 6, opened_at: "2026-12-14T01:00:00Z", closed: true, uploaded: false }, { id: 5, opened_at: "2026-12-14T00:00:00Z", closed: true, uploaded: true }];
   const line = [sess(1, "upload", 7, "Carlos"), sess(2, "booth", 7, "Scooter"), sess(3, "upload", 6, "Ana"), sess(4, "done", 5, "Old"), sess(9, "waiting", null, "Next")];
   assert.deepEqual(recordings(takes, line).map((r) => [r.t.id, r.people.map((x) => x.id), r.inBooth]), [[6, [3], false], [7, [1, 2], true]], "oldest first; one being recorded (someone in the booth), one at the station; uploaded ones are gone");
-  assert.equal(songQuestion(takes, line), "", "someone of the open recording is in the booth: the next person joins it, no question");
-  const allOut = line.map((x) => (x.id === 2 ? { ...x, status: "upload" } : x));
-  assert.equal(songQuestion(takes, allOut), "Carlos & Scooter", "everyone of it out, not uploaded: same song or new?");
-  assert.equal(songQuestion([{ ...takes[0], closed: true }, ...takes.slice(1)], allOut), "", "an ended recording takes nobody else: no question");
-  assert.equal(songQuestion([], []), "");
+  // No "same song?" question any more (Sequoia, 9 Dec 2026): the page has no such helper and never asks.
+  assert.ok(!/songQuestion|which_song|sameSong/.test(read("public/js/team.js") + read("public/js/party-rules.js")), "the green tap never asks about the previous song");
+  // The dashboard (Sequoia, 9 Dec 2026: "a dashboard with quick links and directory").
+  assert.deepEqual(TEAM_TABS, ["dashboard", "line", "songs", "gallery", "more"]);
+  assert.deepEqual(["", "#line", "#LINE", "#window", "#downloads", "#nope", null].map((h) => tabFromHash(h)), [{ tab: "dashboard", section: null }, { tab: "line", section: null }, { tab: "line", section: null }, { tab: "more", section: "window" }, { tab: "more", section: "downloads" }, { tab: "dashboard", section: null }, { tab: "dashboard", section: null }], "a quick link opens its tab; anything else is the dashboard");
+  const nowMs = Date.parse("2026-12-14T02:30:00Z");
+  const counts = dashboardCounts({ sessions: line, takes, songs: [{ uploaded_at: new Date(nowMs - 60_000).toISOString(), entered: true }, { uploaded_at: "2026-12-01T00:00:00Z", entered: false }], now: nowMs });
+  assert.deepEqual(counts, { waiting: 1, booth: 1, station: 1, songsToday: 1, inVote: 1 }, "waiting, in the booth, recordings at the upload station, songs today, songs in the vote");
+  assert.deepEqual(dashboardCounts(), { waiting: 0, booth: 0, station: 0, songsToday: 0, inVote: 0 }, "empty is zeros, never a crash");
+  const guests = [{ id: 1, name: "Jeff Beats", email: "jeff@gmail.com", phone: "(404) 555-0101" }, { id: 2, name: "Scooter Taylor", email: "s@x.co", phone: "" }];
+  const dir = { guests, sessions: [{ status: "booth", guests: [{ id: 1 }] }], songs: [{ code: "TBZ1", members: [{ guest_id: 1 }, { guest_id: 2 }] }] };
+  assert.deepEqual(directory(dir, "jef").map((x) => [x.name, x.status, x.codes]), [["Jeff Beats", "booth", ["TBZ1"]]], "part of a name finds them, with where they are and their song's code");
+  assert.deepEqual(directory(dir, "555-01").map((x) => x.id), [1], "part of a phone number");
+  assert.deepEqual(directory(dir, "S@X").map((x) => x.id), [2], "part of an email, any case");
+  assert.deepEqual(directory(dir, "55").map((x) => x.id), [], "two digits are too few to search phones");
+  assert.equal(directory(dir, "").length, 2, "an empty search lists everyone");
+  // The voting window is typed in Pacific time (Sequoia, 9 Dec 2026: "11:59pm PT on dec 17").
+  const PT = "America/Los_Angeles";
+  assert.equal(new Date(zoneLocalToMs("2026-12-13T12:00", PT)).toISOString(), "2026-12-13T20:00:00.000Z", "12 PM PST is 20:00 UTC");
+  assert.equal(new Date(zoneLocalToMs("2026-12-17T23:59", PT)).toISOString(), "2026-12-18T07:59:00.000Z", "11:59 PM PST on 17 Dec is 07:59 UTC on 18 Dec");
+  assert.equal(new Date(zoneLocalToMs("2026-07-01T12:00", PT)).toISOString(), "2026-07-01T19:00:00.000Z", "summer is PDT");
+  assert.equal(new Date(zoneLocalToMs("2026-11-01T03:00", PT)).toISOString(), "2026-11-01T11:00:00.000Z", "the morning the clocks go back");
+  assert.equal(msToZoneLocal(Date.parse("2026-12-18T07:59:00Z"), PT), "2026-12-17T23:59", "and back again for the form");
+  assert.ok(Number.isNaN(zoneLocalToMs("17 Dec", PT)) && msToZoneLocal(NaN, PT) === "", "a bad value is nothing, never a date");
   assert.match(read("public/team.html"), /<ol id="tbz-team-upload" class="line"><\/ol>/);
   assert.match(read("public/team.html"), /<ol id="tbz-team-booth" class="line"><\/ol>/, "the booth is its own lane");
   assert.equal(andList(["Jeff", "John", "Scooter"]), "Jeff, John and Scooter");
@@ -141,7 +163,7 @@ test("the song on /track (Scooter, 18 and 19 Nov 2026): everyone with the code s
   assert.match(js, /const flipContest = \(\) => sendContest\(els\.contestBox\.checked \? \{ enter: true, agree: true \} : \{ enter: false \}, els\.contestBox\);/, "a tick sends the rules agreement");
   assert.ok(!/group_confirmed|confirmBox/.test(js));
   assert.match(js, /for \(const el of \[els\.publicRow, els\.publicNote, els\.publicGroup, els\.voteRow, els\.voteNote\]\) el\.hidden = Boolean\(c\);/, "while the party is on, no Make public switch and no vote switch");
-  assert.match(js, /els\.listenOnly\.hidden = !c \|\| performer;/, "a listener is told they can hear and download");
+  assert.match(js, /els\.listenOnly\.hidden = !c \|\| performer \|\| Boolean\(app\.track\?\.locked\) \|\| !app\.track\?\.you\.verified;/, "a verified listener of a song they can hear is told they can hear and download; never on a locked song or before the code (9 Dec 2026)");
   assert.ok(!/guest_key|GUEST_KEY|ownKey/.test(js), "the entry does not need the sign-up phone's key");
   assert.match(js, /app\.contestTimer = setTimeout\(refreshContest, LINE_POLL_MS\);/, "and the status refreshes by itself");
 });
@@ -162,11 +184,10 @@ test("the team's page: every change asks first and can be undone; no swipe can c
   const team = read("public/js/team.js");
   assert.ok(!/touchstart|touchend|touchmove|pointerdown|swipe/i.test(team), "no gestures on the team's page");
   assert.match(team, /onclick: \(\) => ask\(s, to\)/, "a status button only asks");
-  assert.match(team, /els\.confirmYes\.addEventListener\("click", \(\) => \{\s*const p = app\.pending;\s*closeModal\(els\.confirm\);\s*if \(p\?\.song\) pullSong\(p\.song, p\.pulled, \{ undoable: true \}\);\s*else if \(p\) change\(p\.s, p\.s\.status, p\.to, \{ undoable: true, song: p\.asked \? "same" : null \}\);\s*\}\);/, "Yes makes the change (a person's status, on the same song when that was the question, or a song in or out of the vote with Undo)");
-  assert.match(team, /els\.confirmAlt\.addEventListener\("click", \(\) => \{\s*const p = app\.pending;\s*closeModal\(els\.confirm\);\s*if \(p\?\.s\) change\(p\.s, p\.s\.status, p\.to, \{ undoable: true, song: "new" \}\);\s*\}\);/, "New song starts the next recording");
-  assert.match(team, /if \(err\?\.code === "which_song" && typeof err\.extra\?\.names === "string"\) \{ app\.pending = null; ask\(s, to, err\.extra\.names\); return; \}/, "a phone that had not seen the booth empty is asked by the server, never guessed for");
-  assert.match(read("public/team.html"), /id="tbz-team-confirm-alt" class="btn btn-status btn-wait" hidden/);
-  assert.match(team, /const flagText = flagged\.map\(\(g\) => COPY\.confirmFlagged/, "a flagged sign-up is named with its email and phone before it moves");
+  assert.match(team, /els\.confirmYes\.addEventListener\("click", \(\) => \{\s*const p = app\.pending;\s*closeModal\(els\.confirm\);\s*if \(p\?\.act\) \{ app\.pending = null; p\.act\(\); \}\s*else if \(p\?\.song\) pullSong\(p\.song, p\.pulled, \{ undoable: true \}\);\s*else if \(p\) change\(p\.s, p\.s\.status, p\.to, \{ undoable: true \}\);\s*\}\);/, "Yes makes the change (a person's status with no song question, or a song in or out of the vote with Undo)");
+  assert.ok(!/confirmAlt|confirm-alt/.test(team + read("public/team.html")), "no second button: the green tap never offers \"same song\" (Sequoia, 9 Dec 2026)");
+  assert.ok(!/which_song/.test(team), "the server never asks which song, so the page has nothing to ask (Sequoia, 9 Dec 2026)");
+  assert.match(team, /els\.confirmNote\.textContent = flagged\.map\(\(g\) => COPY\.confirmFlagged/, "a flagged sign-up is named with its email and phone before it moves");
   assert.match(team, /onclick: \(\) => openRepoint\(s\)/, "Change who's on it opens the re-point, which asks for a note");
   assert.ok(!/askAssign|askRemove|assignGroup|removePerson/.test(team), "no picking a group at upload and no per-person remove: the re-point replaces them");
   // The booth sends the recording it showed; a page that went stale is refused, never mis-attached.
@@ -184,18 +205,18 @@ test("the team's page: every change asks first and can be undone; no swipe can c
   assert.ok(!/upload\(app\.held/.test(boothJs), "a held file is never uploaded without the engineer's Yes");
   assert.match(boothJs, /els\.walkupText\.textContent = next \? `\$\{lead\}\$\{COPY\.confirmGroup\.replace\("\{file\}", file\.name\)\.replace\("\{names\}", next\.names\)\} \$\{COPY\.confirmGroupNote\}` : COPY\.walkUpConfirm;/, "the names to confirm, or with nobody at the station the walk-up question, on the page");
   assert.match(boothJs, /els\.walkupGo\.addEventListener\("click", \(\) => \{ const file = app\.lastFile; const key = app\.asking\?\.key \?\? "none"; app\.asking = null; app\.lastFile = null; upload\(file, \{ confirmed: key \}\); \}\);/);
-  assert.match(read("public/booth.html"), /<div id="tbz-walkup" class="walkup" role="alert" hidden>[\s\S]*id="tbz-walkup-pick"[\s\S]*id="tbz-walkup-go"/);
+  assert.match(read("public/upload.html"), /<div id="tbz-walkup" class="walkup" role="alert" hidden>[\s\S]*id="tbz-walkup-pick"[\s\S]*id="tbz-walkup-go"/);
   for (const f of ["booth.js", "track.js", "team.js", "join.js", "app.js"]) assert.ok(!/window\.(confirm|alert|prompt)\(/.test(read(`public/js/${f}`)), `${f}: no browser pop-up`);
-  assert.match(team, /els\.undo\.addEventListener\("click", \(\) => \{\s*const u = app\.undo;\s*if \(u\?\.song\) pullSong\(u\.song, u\.pulled, \{ undoable: false \}\);\s*else if \(u\) change\(u\.s, u\.from, u\.to, \{ undoable: false \}\);\s*\}\);/);
+  assert.match(team, /els\.undo\.addEventListener\("click", \(\) => \{\s*const u = app\.undo;\s*els\.toast\.hidden = true;\s*app\.undo = null;\s*if \(u\?\.act\) u\.act\(\);\s*else if \(u\?\.song\) pullSong\(u\.song, u\.pulled, \{ undoable: false \}\);\s*else if \(u\) change\(u\.s, u\.from, u\.to, \{ undoable: false \}\);\s*\}\);/);
   assert.match(team, /onclick: \(\) => askSong\(s, true\)/, "Take out of the vote only asks");
   assert.match(team, /onclick: \(\) => askSong\(s, false\)/, "Put back only asks");
   assert.match(team, /els\.confirmNo\.focus\(\);/, "the keyboard lands on Cancel, so Enter never changes a status by mistake");
-  for (const k of ["empty", "unreachable", "loading", "intro", "headline"]) assert.ok(TEAM[k], k);
+  for (const k of ["empty", "unreachable", "loading", "firstRun", "headline"]) assert.ok(TEAM[k], k);
   assert.equal(TEAM.empty, "Nobody in line yet. Put the QR sign up and the first sign-up shows here.");
   assert.match(read("public/team.html"), /<meta name="robots" content="noindex">/);
 });
 
-test("the partners: white marks made from the files Scooter sent, named with \"&\", one row under the Top Barz logo, each sized by weight within 20 to 46 px; the prize reads \"Prize details TBD\"; the rules page is a DRAFT, 21 and over, preview only", async () => {
+test("the partners: white marks made from the files Scooter sent, named with \"&\", one row under the Top Barz logo, each sized by weight within 20 to 46 px; the prize is the Dick & Jane's brunch; the rules page is a DRAFT, 21 and over, preview only", async () => {
   assert.deepEqual(HOLIDAY.partners.map((p) => p.name), ["Flow Music", "Dick & Jane's", "Blitz & Bubbles"]);
   for (const p of HOLIDAY.partners) {
     assert.ok(p.desktop >= 20 && p.desktop <= 46 && p.mobile >= 20 && p.mobile <= 46, `${p.name}: ${p.mobile}/${p.desktop} px`);
@@ -233,7 +254,7 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
   assert.match(css, /\.logo img \{ width: 116px; \}/, "the Top Barz logo keeps its size (116 px wide, about 102 px tall)");
   assert.ok(!/culturecon/i.test(JSON.stringify(HOLIDAY)), "no CultureCon in the party's words");
   assert.match(HOLIDAY.home.lede, /JUMP IN THE BOOTH/);
-  assert.equal(HOLIDAY.prize, "Prize details TBD", "Scooter's words until he confirms the terms (19 Nov 2026)");
+  assert.equal(HOLIDAY.prize, "Prize: a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles.", "the prize (Sequoia, 9 Dec 2026: \"prize is discounted brunch at dick & jane courtesy of Blitz & Bubbles\")");
   assert.ok(!/bar tab/i.test(JSON.stringify(HOLIDAY)), "no promised prize anywhere");
   assert.match(festive, /prize\.textContent = HOLIDAY\.prize;/, "the page writes it in place of CultureCon's prize");
   assert.match(read("functions/index.js"), /\.on\('section\[aria-labelledby="tbz-prize-title"\] p', text\(HOLIDAY\.prize\)\)/, "and so does the server, before any script runs");
@@ -274,7 +295,7 @@ test("contrast: the team's green, red and waiting buttons carry dark text that p
 
 test("the gallery: the team's GIFs replace the photos while there are any, with Giphy's mark", () => {
   const gallery = read("public/js/gallery.js");
-  assert.match(gallery, /const list = gifList\.length \? gifList : photoList;/, "the picked GIFs take the photos' place (Scooter, 17 Nov 2026)");
+  assert.match(gallery, /const list = \[\.\.\.photoList, \.\.\.gifList\];/, "the team's event photos first, then the GIFs (Sequoia, 9 Dec 2026: keep the GIFs, add photos)");
   assert.match(gallery, /url: safeGifUrl\(g\?\.url\)/, "a GIF is shown only from Giphy's own https address");
   assert.match(gallery, /by\.hidden = gifList\.length === 0;/);
   assert.match(read("public/index.html"), /<p id="tbz-gallery-by" class="gif-by gallery-by" hidden>Powered by GIPHY<\/p>/);
@@ -289,21 +310,21 @@ test("the gallery: the team's GIFs replace the photos while there are any, with 
   assert.match(read("public/css/site.css"), /\.strip\.is-drifting/);
 });
 
-test("the party's dates: Sunday, December 13 (18 Nov 2026); voting closes Friday, November 27 at 11:59 PM Eastern, shown with the countdown (19 Nov 2026)", async () => {
-  assert.deepEqual(HOLIDAY.dates, { party: "Sunday, December 13", zone: "America/New_York" });
+test("the party's dates: Sunday, December 13 (18 Nov 2026); voting opens 12 PM PT 13 Dec and closes 11:59 PM PT 17 Dec (Sequoia, 9 Dec 2026), shown with the countdown", async () => {
+  assert.deepEqual(HOLIDAY.dates, { party: "Sunday, December 13", zone: "America/Los_Angeles" });
   const all = JSON.stringify(HOLIDAY) + read("public/holiday-rules.html") + read("functions/index.js") + read("public/js/app.js") + read("public/js/festive.js");
   assert.ok(!/December 18|Dec(ember)?\.? 18|2026-12-1[89]/.test(all), "the December 18 placeholder is gone everywhere");
   assert.ok(HOLIDAY.home.lede.includes(HOLIDAY.dates.party), "the party's day is on the voting page");
-  assert.ok(HOLIDAY.home.notOpenRefusal.includes(HOLIDAY.dates.party), "before voting opens, the page names the party night");
+  assert.equal(notOpenWords("Sunday, December 13 at 12:00 PM PST"), "Voting opens Sunday, December 13 at 12:00 PM PST.", "before voting opens, the page names the real start, which the team can move");
   const rules = read("public/holiday-rules.html");
   assert.ok(rules.includes("Sunday, December 13, 2026"), "the rules draft carries the party day");
-  assert.ok(rules.includes("Voting closes Friday, November 27, 2026 at 11:59 PM Eastern Time."), "and the cutoff");
+  assert.ok(rules.includes("Voting opens Sunday, December 13, 2026 at 12:00 PM Pacific Time and closes Thursday, December 17, 2026 at 11:59 PM Pacific Time"), "and the window");
   assert.ok(!/\[Open: the date and exact time voting ends/.test(rules), "the end is no longer marked open");
   const { PARTY_VOTING_ENDS_AT } = await import("../functions/_lib/config.js");
   const { formatEndsLine } = await import("../public/js/logic.js");
-  assert.equal(formatEndsLine(Date.parse(PARTY_VOTING_ENDS_AT), HOLIDAY.dates.zone), "Friday, November 27 at 11:59 PM EST", "the moment in code is 11:59 PM Eastern on the 27th");
+  assert.equal(formatEndsLine(Date.parse(PARTY_VOTING_ENDS_AT), HOLIDAY.dates.zone), "Thursday, December 17 at 11:59 PM PST", "the moment in code is 11:59 PM Pacific on the 17th");
   const app = read("public/js/app.js");
-  assert.match(app, /const endsWords = \(\) => formatEndsLine\(app\.endMs, app\.holiday \? HOLIDAY\.dates\.zone : undefined\);/, "the page says it in Eastern time while the party is on");
+  assert.match(app, /const endsWords = \(\) => formatEndsLine\(app\.endMs, app\.holiday \? HOLIDAY\.dates\.zone : undefined\);/, "the page says it in Pacific time while the party is on");
   const index = read("functions/index.js");
   assert.match(index, /\.on\("#tbz-ends", text\(ends\)\)/, "the server writes the end line before any script runs");
   assert.match(index, /\.on\("#tbz-countdown-row", ends \? \{\} : hide\)/, "and keeps the countdown row");

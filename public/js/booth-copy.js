@@ -1,8 +1,9 @@
-// Every word of copy on the engineer's page (/booth), in ONE place: edit this object and nothing else.
+// Every word of copy on the engineer's page (/upload, the upload station; /booth until 9 Dec 2026), in ONE place: edit this object and nothing else.
 //   {name} in `uploading` becomes the file's name. The page's elements are empty in booth.html.
 export const COPY = {
-  headline: "Hand back a track",
-  intro: "Drop the finished file here. You get a code to give the artist: they enter it at voting.topbarz.xyz/track to hear and download their track.",
+  headline: "Upload station",
+  intro: "Drop the finished file here. You get one code for everyone on the song (like TBZ1): read it to them. They scan the QR sign, enter that same code at voting.topbarz.xyz/track and hear and download their song.",
+  dashboard: "← Team dashboard",
   zone: "Drop the file here, or tap to choose",
   zoneHint: "WAV, MP3, M4A, AIFF or FLAC, up to 100 MB",
   uploading: "Uploading {name}",
@@ -16,6 +17,9 @@ export const COPY = {
   dailyLimit: "Upload limit reached for today, tell Sequoia",
   rateLimited: "Too many uploads from here. Give it a minute.",
   logTitle: "Today's uploads",
+  // One row per song (Sequoia, 9 Dec 2026: "should show code, the track, the name of the participants in
+  // that booth session ... time stamp, open number of times"). {names}: "Jeff & Scooter".
+  logNobody: "nobody on it yet",
   logEmpty: "Nothing uploaded today yet.",
   logFailed: "The log did not load.",
   uploadTeamOnly: "Party uploads are for the signed-in team. Sign in on the team page, then try again.",

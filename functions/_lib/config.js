@@ -82,43 +82,63 @@ function parseTime(value) {
   return Number.isFinite(ms) ? ms : null;
 }
 
-// The holiday party's end (Scooter, 19 Nov 2026: "Voting closes Friday, November 27 at 11:59pm
-// Eastern. Restore the countdown with the cutoff date and time visible, and make sure votes after the
-// cutoff don't count"). 11:59 PM EST (UTC-5) on 27 Nov = 04:59 UTC on 28 Nov. While the party is on
-// (HOLIDAY_EVENT) the server refuses likes, comments and contest moves from this moment, and a vote
-// counts only if its voter entered the 6-digit code before it (countedLikesClause). The page shows it
-// in Eastern time (HOLIDAY.dates.zone).
-export const PARTY_VOTING_ENDS_AT = "2026-11-28T04:59:00Z";
+// The holiday party's window (Sequoia, 9 Dec 2026: "voting opens 12pm dec 13 and end at 11:59pm PT
+// on dec 17 -----make that something scooter or one of his team can change in the back end").
+// 12:00 PM PST (UTC-8) on 13 Dec = 20:00 UTC; 11:59 PM PST on 17 Dec = 07:59 UTC on 18 Dec. These are
+// the DEFAULT: the window the team saves on /team (the `settings` rows party_voting_starts_at and
+// party_voting_ends_at, every change kept in party_window_changes) wins over them, in preview and in
+// production alike, while the party is on. While the party is on the server refuses likes, comments
+// and contest moves outside the window, and a vote counts only if its voter entered the 6-digit code
+// before the end (countedLikesClause). The page shows it in Pacific time (HOLIDAY.dates.zone).
+export const PARTY_VOTING_STARTS_AT = "2026-12-13T20:00:00Z";
+export const PARTY_VOTING_ENDS_AT = "2026-12-18T07:59:00Z";
+export const PARTY_START_KEY = "party_voting_starts_at";
+export const PARTY_END_KEY = "party_voting_ends_at";
 
-// The end time for this environment, in ms (Infinity: no end set). Order: a `settings` row (only
-// where the environment allows it — preview), then the env var VOTING_ENDS_AT, then, while the
-// holiday party is on, PARTY_VOTING_ENDS_AT (null would mean no end), else the constant above.
-export function votingEndsAtMs(env, settingsValue) {
+// A settings read is a row { value, party }: `value` the preview's rehearsal row (voting_ends_at /
+// voting_starts_at, honoured only where ALLOW_END_OVERRIDE is set), `party` the team's saved window.
+// A bare string is the rehearsal row alone (what the older callers and tests pass).
+const settingParts = (s) => (s && typeof s === "object" ? { value: s.value ?? null, party: s.party ?? null } : { value: s ?? null, party: null });
+
+// The end time for this environment, in ms (Infinity: no end set). Order: while the party is on,
+// the team's saved end; a rehearsal `settings` row (only where the environment allows it, preview);
+// the env var VOTING_ENDS_AT (tests); while the party is on, PARTY_VOTING_ENDS_AT; else the constant.
+export function votingEndsAtMs(env, setting) {
+  const { value, party } = settingParts(setting);
+  const holiday = env?.HOLIDAY_EVENT === "on";
+  if (holiday) {
+    const fromTeam = parseTime(party);
+    if (fromTeam !== null) return fromTeam;
+  }
   if (env?.ALLOW_END_OVERRIDE === "1") {
-    const fromSettings = parseTime(settingsValue);
+    const fromSettings = parseTime(value);
     if (fromSettings !== null) return fromSettings;
   }
   const fromEnv = parseTime(env?.VOTING_ENDS_AT);
   if (fromEnv !== null) return fromEnv;
-  if (env?.HOLIDAY_EVENT === "on") return parseTime(PARTY_VOTING_ENDS_AT) ?? Infinity;
+  if (holiday) return parseTime(PARTY_VOTING_ENDS_AT) ?? Infinity;
   return Date.parse(VOTING_ENDS_AT);
 }
 
-export const END_SETTING_SQL = "SELECT value FROM settings WHERE key = 'voting_ends_at'";
+export const END_SETTING_SQL = `SELECT (SELECT value FROM settings WHERE key = 'voting_ends_at') AS value, (SELECT value FROM settings WHERE key = '${PARTY_END_KEY}') AS party`;
 
-// The start time for this environment, in ms. The same order as the end time: a `settings` row
-// (key voting_starts_at; only where the environment allows it, i.e. preview), then the env var
-// VOTING_STARTS_AT (tests), then the constant above.
-export function votingStartsAtMs(env, settingsValue) {
+// The start time for this environment, in ms. The same order as the end time.
+export function votingStartsAtMs(env, setting) {
+  const { value, party } = settingParts(setting);
+  const holiday = env?.HOLIDAY_EVENT === "on";
+  if (holiday) {
+    const fromTeam = parseTime(party);
+    if (fromTeam !== null) return fromTeam;
+  }
   if (env?.ALLOW_END_OVERRIDE === "1") {
-    const fromSettings = parseTime(settingsValue);
+    const fromSettings = parseTime(value);
     if (fromSettings !== null) return fromSettings;
   }
   const fromEnv = parseTime(env?.VOTING_STARTS_AT);
   if (fromEnv !== null) return fromEnv;
-  return Date.parse(VOTING_STARTS_AT);
+  return Date.parse(holiday ? PARTY_VOTING_STARTS_AT : VOTING_STARTS_AT);
 }
-export const START_SETTING_SQL = "SELECT value FROM settings WHERE key = 'voting_starts_at'";
+export const START_SETTING_SQL = `SELECT (SELECT value FROM settings WHERE key = 'voting_starts_at') AS value, (SELECT value FROM settings WHERE key = '${PARTY_START_KEY}') AS party`;
 
 // Open means started and not ended. `now` before the start is "not_open"; at or after the end,
 // "closed". The routes and /api/state all go through here, so there is one answer.
@@ -129,11 +149,7 @@ export function votingPhase(env, now, startSetting, endSetting) {
 }
 
 export async function votingWindow(env, now = Date.now()) {
-  let settingsValue = null;
-  if (env?.ALLOW_END_OVERRIDE === "1") {
-    settingsValue = (await env.DB.prepare(END_SETTING_SQL).first())?.value ?? null;
-  }
-  const endsAt = votingEndsAtMs(env, settingsValue);
+  const endsAt = votingEndsAtMs(env, await env.DB.prepare(END_SETTING_SQL).first());
   return { endsAt, closed: now >= endsAt };
 }
 

@@ -2,24 +2,22 @@
 // Clears the holiday party's TEST records off preview before a demo (Scooter, 18 Nov 2026: "Clean
 // up the test data before I demo this to partners - the Test Ava/Bo groups, Jeff Gordon, the old
 // test uploads. Test records only. Keep my E2E Demo entry (song 4380)").
-//   node scripts/clean-test-data.mjs --env preview --keep 4380 --names "Jeff Gordon" --dry-run
-//   node scripts/clean-test-data.mjs --env preview --keep 4380 --names "Jeff Gordon"
+//   node scripts/clean-test-data.mjs --env preview --keep 4380 --dry-run
+//   node scripts/clean-test-data.mjs --env preview --keep 4380
 //   flags: --keep <code,code> (required: the songs to keep, with their group and people; "none" for
-//   none), --names <"First Last","First Last"> (sign-ups that are test records but not named
-//   "Test …"), --codes <code,code> (uploads that are test records but match no rule), --dry-run.
+//   none), --dry-run.
 //
-// A test record is: a sign-up named "Test …", or first-run's own (first-run-…@example.com), or a
-// name given in --names; a group whose every sign-up is a test record; an upload whose file is
-// "Test …", whose group is a test group, whose people are all test sign-ups, or whose code is in
-// --codes. Never touched: the permanent demo song (code DEMO_CODE with the file DEMO_FILE, made by
-// demo-song; Scooter, 1 Dec 2026), even if named in --codes, the songs in --keep and everyone and every group on them, the team list,
-// the GIFs, the beats, the CultureCon tracks, and every like and comment (a song taken off goes out
-// of the vote, active = 0, its likes kept as ever). Since the 18 Nov rebuild a song's people name
-// their sign-up (booth_people.guest_id), so a kept song keeps exactly those people; a deleted song
-// takes its re-point log with it, and a recording (party_takes) left with no song and nobody in it
-// goes too. Refuses production. The audio files stay in R2
-// (reachable only by the key the deleted row held). Prints what it did (first names only) and
-// stops non-zero when a kept song is missing, before anything is written.
+// A test record is TEST-named, and nothing else is (coordinator, 9 Dec 2026, after a dry run would have
+// deleted three uploads not named "Test …" for their group's names): a sign-up whose name starts "Test",
+// an upload whose file is "Test …", and a group whose every sign-up is one of those. Never touched:
+// NEVER_DELETE (uploads 494219264608, 556374617812, 743729306987), the permanent demo song (code DEMO_CODE
+// with the file DEMO_FILE, made by demo-song; Scooter, 1 Dec 2026), the songs in --keep, every song that
+// stays and everyone and every group on it, the team list, the GIFs, the beats, the CultureCon tracks,
+// and every like and comment (a song taken off goes out of the vote, active = 0, its likes kept as ever).
+// A deleted song takes its re-point log with it, and a recording (party_takes) left with no song and
+// nobody in it goes too. Refuses production. The audio files stay in R2 (reachable only by the key the
+// deleted row held). Prints what it did (first names only) and stops non-zero when a kept song is
+// missing, before anything is written.
 import { fileURLToPath } from "node:url";
 import { isCode } from "../functions/_lib/booth.js";
 import { isTestName } from "../functions/_lib/exclusions.js";
@@ -27,39 +25,38 @@ import { d1, parseArgs, sqlText, stopOnError, targets } from "./lib/cf.mjs";
 import { isPermanentDemo } from "./demo-song.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
-const isFirstRunEmail = (e) => /^first-run-[a-z0-9-]+@example\.com$/i.test(String(e ?? ""));
 
-// Pure: the rows → what is a test record. `tag` (first-run's own run) narrows it to rows carrying
-// that tag in a name or file name.
-export function selectTestRows({ guests = [], visits = [], tracks = [], people = [] }, { keep = [], names = [], codes = [], tag = null } = {}) {
+// Never deleted, whatever the flags or names say (coordinator, 9 Dec 2026): three preview uploads that are
+// not named "Test …" but were caught by the old group/people rules in a dry run.
+export const NEVER_DELETE = ["494219264608", "556374617812", "743729306987"];
+export const isTestNamed = (name) => /^test\b/i.test(String(name ?? "").trim());
+
+// Pure: the rows → what is a test record. Only TEST-named records (9 Dec 2026): a sign-up whose name
+// starts "Test", an upload whose file is "Test …" (isTestName). Nothing is a test record by its group, its
+// people or a flag. `tag` (first-run's own run) narrows it further to rows carrying that tag.
+export function selectTestRows({ guests = [], visits = [], tracks = [], people = [] }, { keep = [], tag = null } = {}) {
   // The permanent demo (its fixed code and its own file; Scooter 1 Dec 2026) is always kept, flags or none.
   const keepCodes = new Set([...keep.map(String), ...tracks.filter(isPermanentDemo).map((t) => String(t.code))]);
   const kept = tracks.filter((t) => keepCodes.has(String(t.code)));
   const missing = [...keepCodes].filter((c) => !kept.some((t) => String(t.code) === c));
-  const keptIds = new Set(kept.map((t) => t.id));
-  const keptSessions = new Set(kept.map((t) => t.party_session_id).filter((v) => v != null));
-  const keptEmails = new Set(people.filter((p) => keptIds.has(p.track_id)).map((p) => norm(p.email)));
-  const keptGuestIds = new Set(people.filter((p) => keptIds.has(p.track_id) && p.guest_id != null).map((p) => p.guest_id));
-  const named = new Set(names.map(norm).filter(Boolean));
+  const never = new Set(NEVER_DELETE);
   const tagged = (s) => !tag || String(s ?? "").includes(tag);
-  const protectedGuest = (g) => keptGuestIds.has(g.id) || keptSessions.has(g.session_id) || keptEmails.has(norm(g.email)) || visits.some((v) => v.guest_id === g.id && keptSessions.has(v.session_id));
-  const testGuest = (g) => tagged(g.name) && (/^test\b/i.test(String(g.name ?? "").trim()) || isFirstRunEmail(g.email) || named.has(norm(g.name)));
-  const G = guests.filter((g) => testGuest(g) && !protectedGuest(g));
+  const B = tracks.filter((t) => !keepCodes.has(String(t.code)) && !never.has(String(t.code)) && isTestName(String(t.file_name ?? "")) && tagged(t.file_name));
+  const gone = new Set(B.map((t) => t.id));
+  // Every song that stays keeps its group and everyone on it, whatever their names.
+  const staying = tracks.filter((t) => !gone.has(t.id));
+  const stayingIds = new Set(staying.map((t) => t.id));
+  const stayingSessions = new Set(staying.map((t) => t.party_session_id).filter((v) => v != null));
+  const stayingEmails = new Set(people.filter((p) => stayingIds.has(p.track_id)).map((p) => norm(p.email)));
+  const stayingGuestIds = new Set(people.filter((p) => stayingIds.has(p.track_id) && p.guest_id != null).map((p) => p.guest_id));
+  const protectedGuest = (g) => stayingGuestIds.has(g.id) || stayingSessions.has(g.session_id) || stayingEmails.has(norm(g.email)) || visits.some((v) => v.guest_id === g.id && stayingSessions.has(v.session_id));
+  const G = guests.filter((g) => isTestNamed(g.name) && tagged(g.name) && !protectedGuest(g));
   const gIds = new Set(G.map((g) => g.id));
-  const gEmails = new Set(G.map((g) => norm(g.email)));
   const sessionIds = [...new Set([...guests.map((g) => g.session_id), ...visits.map((v) => v.session_id)])];
-  const S = sessionIds.filter((sid) => !keptSessions.has(sid)
+  const S = sessionIds.filter((sid) => !stayingSessions.has(sid)
     && guests.filter((g) => g.session_id === sid).every((g) => gIds.has(g.id))
     && visits.filter((v) => v.session_id === sid).every((v) => gIds.has(v.guest_id))
     && (guests.some((g) => g.session_id === sid) || visits.some((v) => v.session_id === sid)));
-  const sSet = new Set(S);
-  const extra = new Set(codes.map(String));
-  const B = tracks.filter((t) => {
-    if (keptIds.has(t.id)) return false;
-    const on = people.filter((p) => p.track_id === t.id);
-    if (tag) return sSet.has(t.party_session_id) || String(t.file_name ?? "").includes(tag);
-    return extra.has(String(t.code)) || isTestName(String(t.file_name ?? "")) || sSet.has(t.party_session_id) || (on.length > 0 && on.every((p) => (p.guest_id != null ? gIds.has(p.guest_id) : gEmails.has(norm(p.email)))));
-  });
   return { missing, guests: G, sessionIds: S, tracks: B, kept };
 }
 
@@ -108,13 +105,13 @@ export async function cleanTestData(target, opts = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   stopOnError();
-  const args = parseArgs(process.argv.slice(2), { env: "value", keep: "value", names: "value", codes: "value", "dry-run": "flag" });
+  const args = parseArgs(process.argv.slice(2), { env: "value", keep: "value", "dry-run": "flag" });
   if (args.env !== "preview" && args.env !== "local") { console.error("REFUSED: test records are cleaned on preview (or local) only: --env preview. Production is never cleaned by a script."); process.exit(2); }
   if (!args.keep) { console.error('STOPPED: say which songs to keep: --keep 4380 (or --keep none).'); process.exit(2); }
   const split = (v) => String(v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const keep = args.keep === "none" ? [] : split(args.keep);
-  if (keep.some((c) => !isCode(c))) { console.error("STOPPED: --keep takes song codes (12 digits, or 4 for an older song), comma-separated."); process.exit(2); }
-  const { lines } = await cleanTestData(targets(args.env), { keep, names: split(args.names), codes: split(args.codes), dryRun: Boolean(args["dry-run"]) });
+  if (keep.some((c) => !isCode(c))) { console.error("STOPPED: --keep takes song codes (TBZ1, 12 digits, or 4 for an older song), comma-separated."); process.exit(2); }
+  const { lines } = await cleanTestData(targets(args.env), { keep, dryRun: Boolean(args["dry-run"]) });
   // One line: the job's run record keeps only the last line printed, and the 18 Nov dry run's record
   // read "dry run: nothing written." with the list itself lost. Everything it saw is on that line.
   console.log(lines.join(" "));

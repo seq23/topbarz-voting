@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The nightly song backup (RUNBOOK.md, "Backups (songs and the line)"): every night at 02:00 on
+     the Mac's clock (Central), production's songs and the line into the private Drive folder.
+     The script itself does nothing outside 13-31 Dec 2026 (- -nightly prints SKIPPED and exits 0).
+     Install: cp scripts/launchd/xyz.topbarz.backup-songs.plist ~/Library/LaunchAgents/ &&
+              launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/xyz.topbarz.backup-songs.plist
+     Remove:  launchctl bootout gui/$(id -u)/xyz.topbarz.backup-songs -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>xyz.topbarz.backup-songs</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>cd "$HOME/GitHub/topbarz-voting" &amp;&amp; { echo "== $(date -u +%Y-%m-%dT%H:%MZ)"; npm run backup-songs -- --env production --nightly; echo "== exit $?"; } &gt;&gt; "$HOME/Library/Logs/topbarz-backup.log" 2&gt;&amp;1</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>2</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           npm run -s migrate:preview
           out="$(npx wrangler pages deploy public --project-name topbarz-voting --branch "$BRANCH" --commit-dirty=true 2>&1 | tee /dev/stderr)"
-          url="$(printf '%s\n' "$out" | grep -oE 'https://[a-z0-9-]+\.topbarz-voting\.pages\.dev' | grep -v '^https://[a-f0-9]{8}\.' | head -1 || true)"
+          url="$(printf '%s\n' "$out" | grep -oE 'https://[a-z0-9-]+\.topbarz-voting\.pages\.dev' | grep -vE '^https://[a-f0-9]{8}\.' | head -1 || true)"
           if [ -z "$url" ]; then
             # Cloudflare's branch alias: lower-case, runs of non-alphanumerics become one "-", at most 28 characters.
             alias="$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-28 | sed -E 's/-+$//')"

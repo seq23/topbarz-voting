@@ -2,7 +2,7 @@
 //   The page's elements are empty in track.html and filled from here.
 export const COPY = {
   headline: "Hear your track",
-  intro: "Type the code your engineer gave you, and your email.",
+  intro: "Enter the code your engineer gives you (like TBZ1), and your email.",
   codeLabel: "Your code",
   emailLabel: "Your email",
   go: "Go",
@@ -12,7 +12,7 @@ export const COPY = {
   another: "Enter another code",
   notFound: "No track with that code yet. Ask your engineer.",
   tooMany: "Too many tries. Give it a minute.",
-  needCode: "Type the whole code: 12 digits, or 4 for an older song.",
+  needCode: "Type your code, like TBZ1 (an older song's code is 12 or 4 digits).",
   needEmail: "Enter your email.",
   badEmail: "That email does not look right. Check it and try again.",
   notAttached: "Enter the code with your email first.",
@@ -75,4 +75,20 @@ export const COPY = {
   contestSignUp: "Sign up at the QR code first, with the same email you used here, then tick the box.",
   contestFailed: "That did not save. Try again.",
   contestPulled: "The team took this song out of the vote.",
+  // The song owner's emailed code (9 Dec 2026): the code and an email find a song; hearing one that is
+  // not in the contest yet, and every change, need the 6-digit code emailed to an address on the song.
+  verifyTitle: "Is this your song?",
+  verifyLocked: "To hear it, download it or change it, confirm it's you: we email a 6-digit code to {email}.",
+  verifyOpen: "To change it (artwork, title, the contest, Share), confirm it's you: we email a 6-digit code to {email}.",
+  verifySend: "Email me a code",
+  verifySending: "Sending…",
+  verifySent: "We sent a code to {email}. It works for {minutes} minutes.",
+  verifyCodeLabel: "6-digit code",
+  verifyGo: "Confirm",
+  verifyChecking: "Checking…",
+  verifyNeedCode: "Enter the 6 digits from the email.",
+  verifyNotOn: "That email is not on this song. Use the email you signed up with, or ask the Top Barz team.",
+  verifyFailed: "We could not send your code right now. Try again in a little while.",
+  verifyFirst: "Confirm it's you first: we email you a code.",
+  locked: "Only the people on this song can hear it until it is in the contest.",
 };

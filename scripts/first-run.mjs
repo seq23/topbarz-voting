@@ -4,15 +4,14 @@
 // prints one line starting FIRST_RUN OK when every step passed.
 //   node scripts/first-run.mjs --url https://<branch>.topbarz-voting.pages.dev   (or FIRST_RUN_URL)
 // Steps: every changed page loads with no placeholder text or error (and the partner logos load);
-// the party is on, the end (27 Nov, 11:59 PM ET), the prize line and the updates box are as Scooter set them; two people sign up, each on their own (no codes, no group
+// the party is on, the end (17 Dec, 11:59 PM PT, unless the team moved it on /team), the prize line and the updates box are as Scooter set them; two people sign up, each on their own (no codes, no group
 // setup), and a reload still shows the first; the same email cannot sign up again while in line
 // ("already in line", said, not a silent block); with nobody at the upload station, a walk-up
 // upload's code lets someone hear and download but never puts them on the song; the team's line
 // refuses anyone not signed in. With FIRST_RUN_TEAM_TOKEN (a team token from signing in on that
 // preview) it also plays the team's side, as Scooter's group did on 19 Nov 2026: the first person
-// records and comes out; the second goes in while the song is not uploaded, the line asks "same song
-// or new?" and the answer "same" puts them on the same recording, which is not at the upload station
-// while anyone of it is in the booth; the engineer's upload (with the key of the names confirmed)
+// and the second go into the booth together (no song question since 9 Dec 2026) and are one recording,
+// with one TBZ code, which is not at the upload station while anyone of it is in the booth; the engineer's upload (with the key of the names confirmed)
 // lands on both and marks them done; both see "have access" and both have the controls; one ticks
 // Enter and it is in the vote within 12 s with no script run; the other withdraws it for everyone
 // and the line says who; the other enters it again; a reload reads entered with who last changed it;
@@ -22,6 +21,7 @@
 // Test data only: "Test …" names, @example.com addresses; production refuses it (and the party
 // is off there).
 import { PARTY_VOTING_ENDS_AT } from "../functions/_lib/config.js";
+import { HOLIDAY } from "../public/js/party-copy.js";
 const PARTY_END = new Date(Date.parse(PARTY_VOTING_ENDS_AT)).toISOString();
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const base = String(arg("url") ?? process.env.FIRST_RUN_URL ?? "").replace(/\/$/, "");
@@ -41,7 +41,7 @@ async function req(path, { method = "GET", body, headers = {}, raw } = {}) {
 }
 
 // 1. The pages: each loads, and none ships a placeholder or an error page.
-for (const page of ["/join", "/team", "/track", "/", "/booth", "/holiday-rules", "/join-qr", "/listen/0000000000000000"]) {
+for (const page of ["/join", "/team", "/track", "/", "/upload", "/holiday-rules", "/join-qr", "/listen/0000000000000000"]) {
   const r = await req(page, { headers: { accept: "text/html" } });
   if (r.status !== 200) fail(`${page} answered ${r.status}`);
   if (/lorem ipsum|\bTODO\b|coming soon|<title>[^<]*(error|not found)/i.test(r.text)) fail(`${page} carries placeholder or error text`);
@@ -55,17 +55,23 @@ const party = await req("/api/party");
 if (party.json?.on !== true) fail(`the party is not switched on here (/api/party: ${party.text.slice(0, 80)})`);
 ok("the holiday party is on");
 
-// The end (Scooter, 19 Nov 2026): Friday, November 27 at 11:59 PM Eastern, on the page with the
-// countdown, beside "Prize details TBD" and an unticked, optional "Send me Top Barz updates".
+// The end (Sequoia, 9 Dec 2026: "end at 11:59pm PT on dec 17", the team may move it on /team): the
+// end /api/state gives is the one the page shows, with the countdown, beside the prize line and an
+// unticked, optional "Send me Top Barz updates".
 const state0 = await req("/api/state");
-if (state0.json?.voting_ends_at !== PARTY_END) fail(`/api/state ends at ${state0.json?.voting_ends_at}, not ${PARTY_END} (11:59 PM ET, 27 Nov): a preview settings row may override it (npm run party-window -- --env preview --clear)`);
-if (state0.json?.closed !== false && Date.now() < Date.parse(PARTY_END)) fail("/api/state says voting is closed before the end");
+const endMs = Date.parse(state0.json?.voting_ends_at ?? "");
+if (!Number.isFinite(endMs)) fail(`/api/state gives no end: ${state0.text.slice(0, 80)}`);
+if (endMs !== Date.parse(PARTY_END)) console.log(`  note: the end here is ${state0.json.voting_ends_at}, not the default ${PARTY_END} (a window saved on /team or a preview settings row)`);
+if (state0.json?.closed !== false && Date.now() < endMs) fail("/api/state says voting is closed before the end");
 const home = await req("/", { headers: { accept: "text/html" } });
-if (!home.text.includes('<strong id="tbz-ends">Friday, November 27 at 11:59 PM EST</strong>')) fail("the voting page does not show the cutoff (Friday, November 27 at 11:59 PM EST)");
+const shown = home.text.match(/<strong id="tbz-ends">([^<]+)<\/strong>/)?.[1] ?? "";
+const pt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "long", day: "numeric" }).format(new Date(endMs));
+if (!shown.includes(pt) || !/P[SD]T/.test(shown)) fail(`the voting page shows the cutoff as "${shown}", not ${pt} in Pacific time`);
 if (/id="tbz-countdown-row"[^>]*hidden/.test(home.text)) fail("the countdown row is hidden");
-if (!home.text.includes("Prize details TBD")) fail("the voting page does not say Prize details TBD");
+const esc = (t) => t.replace(/&/g, "&amp;");
+if (!home.text.includes(esc(HOLIDAY.prize))) fail("the voting page does not show the prize line");
 if (!/<input id="tbz-gate-optin" name="marketing_opt_in" type="checkbox">/.test(home.text) || /tbz-gate-optin[^>]*(checked|required)/.test(home.text)) fail("Send me Top Barz updates must ship unticked and optional");
-ok("voting ends Friday, November 27 at 11:59 PM EST, shown with the countdown; Prize details TBD; the updates box unticked and optional");
+ok(`voting ends ${shown}, shown with the countdown; the prize line; the updates box unticked and optional`);
 
 // The demo (Scooter, 19 Nov 2026: "make sure I can use my own access to take a song through contest
 // entry and see it appear on the voting page"). With --demo <code> (or FIRST_RUN_DEMO_CODE; the code
@@ -120,18 +126,18 @@ const tag = `${Date.now().toString(36)}`;
 const person = (n, phone, city) => ({ name: `Test ${n} ${tag}`, phone, email: `first-run-${n.toLowerCase()}-${tag}@example.com`, city, instagram: "" });
 const guestA = person("Ava", "555 010 2030", "Brooklyn");
 const guestB = person("Bo", "555 010 4050", "Queens");
-const a = await req("/api/party/join", { method: "POST", body: { ...guestA, website: "" } });
+const a = await req("/api/party/join", { method: "POST", body: { ...guestA, website: "", over_21: true } });
 if (a.status !== 201 || a.json?.session?.size !== 1) fail(`the sign-up: ${a.status} ${a.text.slice(0, 160)}`);
 if (/555|@example\.com|Brooklyn|Queens/.test(JSON.stringify({ ...a.json, guest_key: "" }))) fail("the sign-up answer carries a phone, an email or a city");
-const b = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "" } });
+const b = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "", over_21: true } });
 if (b.status !== 201 || b.json?.session?.size !== 1) fail(`the second sign-up: ${b.status} ${b.text.slice(0, 160)}`);
-const group = await req("/api/party/join", { method: "POST", body: { guests: [guestA, guestB], website: "" } });
+const group = await req("/api/party/join", { method: "POST", body: { guests: [guestA, guestB], website: "", over_21: true } });
 if (group.status !== 400) fail(`a group sign-up was not refused: ${group.status} ${group.text.slice(0, 120)}`);
 ok("two people signed up, each on their own (a group sign-up is refused), and the answers carry no phone or email");
 const reload = await req("/api/party/me", { method: "POST", body: { guest_key: a.json.guest_key } });
 if (reload.json?.session?.status !== "waiting") fail(`after a reload the sign-up reads ${reload.text.slice(0, 120)}`);
 ok(`a reload still shows the place, waiting, number ${reload.json.session.place}`);
-const twice = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "" } });
+const twice = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "", over_21: true } });
 if (twice.status !== 409 || twice.json?.error !== "already_in_line") fail(`signing up again while in line answered ${twice.status} ${twice.text.slice(0, 120)}`);
 ok(`one place at a time, said out loud: "${twice.json.message}"`);
 
@@ -164,10 +170,10 @@ if (busy) {
   const walk = await uploadSong(`Test - Walk up ${tag}.mp3`, { "x-party-take": "none", ...teamAuth });
   if (walk.status !== 200 || !/^(?:\d{4}|\d{12})$/.test(walk.json?.code ?? "")) fail(`the booth upload: ${walk.status} ${walk.text.slice(0, 120)}`);
   const heard = await req(`/api/booth/tracks/${walk.json.code}/enter`, { method: "POST", body: { email: guestA.email } });
-  if (heard.status !== 200 || !heard.json?.download_url || heard.json?.contest?.you?.performer !== false) fail(`entering a song's code: ${heard.status} ${heard.text.slice(0, 160)}`);
+  if (heard.status !== 200 || heard.json?.download_url !== null || heard.json?.locked !== true || heard.json?.contest?.you?.performer !== false) fail(`entering a song's code: ${heard.status} ${heard.text.slice(0, 160)}`);
   const sneak = await req(`/api/booth/tracks/${walk.json.code}/contest`, { method: "POST", body: { email: guestA.email, enter: true, agree: true } });
   if (sneak.status < 400) fail(`someone who only typed the code could enter the song: ${sneak.status} ${sneak.text.slice(0, 120)}`);
-  ok(`a stale upload page is refused (take_changed); the walk-up code ${walk.json.code} hears and downloads, and never makes anyone a performer`);
+  ok(`a stale upload page is refused (take_changed); the walk-up code ${walk.json.code} finds the song but neither plays nor downloads it (not in the contest, no emailed code), and never makes anyone a performer`);
 }
 }
 
@@ -190,11 +196,11 @@ if (token && !busy) {
   if (!sA || !sB || sA.id === sB.id) fail("the team's line does not show the two sign-ups as a card each");
   const move = (s, status, from, song) => req(`/api/party/team/sessions/${s.id}/status`, { method: "POST", headers: auth, body: { status, from, ...(song ? { song } : {}) } });
   const lane = async (s, status, from, song) => (await move(s, status, from, song)).json?.session?.status;
-  // Ava records her part and comes out; Bo goes in for his part of the same song (one after the other).
-  if ((await lane(sA, "booth", "waiting")) !== "booth" || (await lane(sA, "upload", "booth")) !== "upload") fail("green or red did not take");
-  const asked = await move(sB, "booth", "waiting");
-  if (asked.status !== 409 || asked.json?.error !== "which_song") fail(`with Ava's song not uploaded and the booth empty, Bo's green tap was not asked "same song or new?": ${asked.status} ${asked.text.slice(0, 120)}`);
-  if ((await lane(sB, "booth", "waiting", "same")) !== "booth") fail("Same song did not take");
+  // Ava and Bo go into the booth together (one booth session, one song, one code; Sequoia, 9 Dec 2026).
+  if ((await lane(sA, "booth", "waiting")) !== "booth") fail("green did not take for Ava");
+  const joined = await move(sB, "booth", "waiting");
+  if (joined.status !== 200 || joined.json?.session?.status !== "booth") fail(`Bo's green tap while Ava is in should simply take, with no song question: ${joined.status} ${joined.text.slice(0, 120)}`);
+  if ((await lane(sA, "upload", "booth")) !== "upload") fail("red did not take for Ava");
   const l2 = await req("/api/party/team/line", { headers: auth });
   const [tA, tB] = [find(l2.json.sessions, guestA)?.take_id, find(l2.json.sessions, guestB)?.take_id];
   if (!tA || tA !== tB) fail(`Ava and Bo are not one recording (takes ${tA}, ${tB})`);
@@ -203,47 +209,28 @@ if (token && !busy) {
   if ((await lane(sB, "upload", "booth")) !== "upload") fail("red did not take for Bo");
   const station = (await req("/api/booth/sessions")).json;
   if (station?.next?.id !== tA || station.next.size !== 2 || station.next.key !== `${tA}.2`) fail(`the upload station does not show the recording of 2: ${JSON.stringify(station?.next)}`);
-  ok("signed in as the team: Ava, then Bo for the same song (the line asks same song or new) are one recording; the booth page shows both, and the engineer confirms both names");
+  ok("signed in as the team: Ava and Bo in the booth together are one recording, with no song question; the booth page shows both, and the engineer confirms both names");
   const up = await uploadSong(`Test - First run ${tag}.mp3`, { "x-party-take": station.next.key });
   if (up.status !== 200 || up.json?.tagged !== true) fail(`the upload for the recording: ${up.status} ${up.text.slice(0, 120)}`);
   const code = up.json.code;
+  if (!/^TBZ[1-9]\d*$/.test(code)) fail(`the song's code should be TBZ + its order number, got ${code}`);
   const l3 = await req("/api/party/team/line", { headers: auth });
   if (find(l3.json.sessions, guestA)?.status !== "done" || find(l3.json.sessions, guestB)?.status !== "done") fail("the upload did not mark both done");
+  // Since 9 Dec 2026 the song's controls need the 6-digit code emailed to an address on it. This run's people
+  // are @example.com (they can receive no mail), so it proves the refusal; the entry itself, with real
+  // emailed codes, is played by the headed e2e run (~/Work/topbarz-e2e/<date>/e2e.mjs).
   for (const g of [guestA, guestB]) {
     const seen = await req(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email: g.email } });
-    if (seen.json?.contest?.you?.performer !== true || seen.json.contest.you.can_manage !== true || seen.json.contest.access?.length !== 2) fail(`${g.email} on the song: ${seen.text.slice(0, 160)}`);
+    if (seen.json?.contest?.access?.length !== 2 || seen.json.contest.you?.can_manage !== false || seen.json.locked !== true || seen.json.download_url !== null) fail(`${g.email} with no emailed code: ${seen.text.slice(0, 160)}`);
   }
-  ok(`the song (${code}) belongs to both, not just the last one out: both are done, both are listed as having access, both have the controls`);
-  const tick = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestA.email, enter: true, agree: true } });
-  if (tick.json?.error === "voting_closed" || tick.json?.error === "voting_not_open") fail("the preview's voting window is closed: run npm run party-window -- --env preview --starts <ISO> --no-end");
-  if (tick.status !== 200 || tick.json.contest.entered !== true || tick.json.contest.changed?.action !== "entered") fail(`Ava's Enter: ${tick.status} ${tick.text.slice(0, 160)}`);
-  const label = "Test & Test";
-  const inVote = async (want) => {
-    for (let i = 0; i < 12; i++) {
-      const st = await req(`/api/state?first-run=${Date.now()}`);
-      if ((st.json?.tracks ?? []).some((t) => t.label === label) === want) return true;
-      await sleep(1000);
-    }
-    return false;
-  };
-  if (!(await inVote(true))) fail("entered, but the song did not show in /api/state within 12 s");
-  ok("Ava ticks Enter and the song is in the vote (/api/state) with no script run and no group confirmation");
-  const onPage = (await req(`/api/state?first-run=${Date.now()}`)).json?.tracks?.find((t) => t.label === label);
-  if (JSON.stringify(onPage?.people) !== JSON.stringify(["Test", "Test"])) fail(`the song on the voting page does not name its two people by first name: ${JSON.stringify(onPage?.people)}`);
-  ok("the voting page names the people on the song, first names only");
-  const out = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestB.email, enter: false } });
-  if (out.status !== 200 || out.json?.contest?.entered !== false || out.json.contest.changed?.action !== "withdrawn" || !(await inVote(false))) fail(`Bo's withdraw: ${out.status} ${out.text.slice(0, 160)}`);
-  const seenByA = await req(`/api/booth/tracks/${code}/contest-status`, { method: "POST", body: { email: guestA.email } });
-  if (seenByA.json?.contest?.changed?.action !== "withdrawn") fail("Ava's page does not say the song was withdrawn");
-  ok("Bo withdraws it for everyone: out of the vote, and Ava's page says who withdrew it");
-  const back2 = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestB.email, enter: true, agree: true } });
-  if (back2.json?.contest?.entered !== true || !(await inVote(true))) fail("Bo could not enter it again");
-  const again = await req(`/api/booth/tracks/${code}/contest-status`, { method: "POST", body: { email: guestA.email } });
-  if (again.json?.contest?.entered !== true || again.json.contest.changed?.action !== "entered" || !/^\/#/.test(again.json.contest.vote_url ?? "")) fail("after a reload the song no longer reads entered, with who entered it and its link on the voting page");
-  ok("entered again by Bo: the same song is back in the vote, and a reload shows who last changed it and View Contest's link to it");
-  const untick = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email: guestA.email, enter: false } });
-  if (untick.json?.contest?.entered !== false || !(await inVote(false))) fail("unticking did not take the song out of the vote");
-  ok("unticked: the song left the vote for everyone (this run leaves nothing in the preview's vote)");
+  ok(`the song (${code}) lists both as having access; neither hears it or holds its controls on a typed email alone`);
+  for (const [what, body] of [["contest", { email: guestA.email, enter: true, agree: true }], ["title", { email: guestB.email, title: "Sneak" }], ["public", { email: guestA.email, public: true }]]) {
+    const r = await req(`/api/booth/tracks/${code}/${what}`, { method: "POST", body });
+    if (r.status !== 401 || r.json?.error !== "verify_email") fail(`${what} with only a typed email must be 401 verify_email: ${r.status} ${r.text.slice(0, 120)}`);
+  }
+  const stranger = await req(`/api/booth/tracks/${code}/send-code`, { method: "POST", body: { email: "not-on-it@example.com" } });
+  if (stranger.status !== 403 || stranger.json?.error !== "not_attached") fail(`send-code to an email not on the song must be 403 not_attached: ${stranger.status}`);
+  ok("Enter, title and Share with only a typed email are refused (401 verify_email), and no code is mailed to an email not on the song");
   for (const [file, want] of [["line.csv", guestA.email], ["songs.csv", `"${code}",`]]) {
     const r = await req(`/api/party/team/export/${file}`, { headers: auth });
     if (r.status !== 200 || !r.text.startsWith("\uFEFF\"") || !r.text.includes(want)) fail(`the team's ${file} download: ${r.status}`);

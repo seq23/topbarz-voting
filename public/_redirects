@@ -1,0 +1,5 @@
+# The engineer's page moved to /upload (Sequoia, 9 Dec 2026: "/booth ---needs rename to /upload"). Old bookmarks
+# and printed notes still land there.
+/booth /upload 301
+/booth.html /upload 301
+/booth/ /upload 301

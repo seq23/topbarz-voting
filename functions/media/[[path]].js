@@ -1,4 +1,4 @@
-// GET /media/tracks/<file>, /media/photos/<file>, /media/beats/<file>, /media/booth/<file> and
+// GET /media/tracks/<file>, /media/photos/<file>, /media/photos/party/<file> (the team's event photos), /media/beats/<file>, /media/booth/<file> and
 // /media/booth/art/<file> (a booth track's artwork) — straight from the R2 bucket. Keys carry a content hash (booth: random characters), so they are
 // cached for a year and never change. Range requests are answered with 206: iOS Safari will not
 // play audio without them. A booth file with ?dl=1 is sent as a download under the engineer's
@@ -9,7 +9,7 @@
 // stops playing once the song is taken private (a 5-minute cache, never the edge cache).
 import { LISTEN_SQL, downloadName, isShareId } from "../_lib/booth.js";
 
-const ALLOWED = /^(tracks|photos|beats|booth|booth\/art)\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
+const ALLOWED = /^(tracks|photos|photos\/party|beats|booth|booth\/art)\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 const CACHE = "public, max-age=31536000, immutable";
 const LISTEN_CACHE = "public, max-age=300";
 

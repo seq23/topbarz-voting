@@ -1,6 +1,13 @@
 // Tiny DOM helpers. Text only ever goes in as text (never as markup), so a comment or a label
 // can contain anything and still be shown as written.
 export const $ = (id) => document.getElementById(id);
+// The people on one song or group, as the team and the engineer read them: "Jeff", "Jeff & Scooter",
+// "Ana, Jeff & Scooter".
+export function groupLabel(names) {
+  const n = (names ?? []).filter(Boolean);
+  if (n.length <= 1) return n[0] ?? "";
+  return `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}`;
+}
 
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);

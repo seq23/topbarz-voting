@@ -32,7 +32,7 @@ export const onRequest = route({
       db.prepare(START_SETTING_SQL),
       db.prepare("SELECT id, (SELECT COUNT(*) FROM entries WHERE upload_id = ?1) AS used FROM entry_uploads WHERE id = ?1").bind(e.upload_id),
     ]);
-    if (votingPhase(env, now, startRes.results[0]?.value ?? null, endRes.results[0]?.value ?? null).closed) throw new HttpError(403, "entries_closed", "Entries have closed.");
+    if (votingPhase(env, now, startRes.results[0] ?? null, endRes.results[0] ?? null).closed) throw new HttpError(403, "entries_closed", "Entries have closed.");
     assertUnderLimit(ipLimit, LIMITS.entriesPerIp, "entries");
     const upload = uploadRes.results[0];
     if (!upload) throw new HttpError(404, "upload_unknown", "Upload your track again.");

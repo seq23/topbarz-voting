@@ -97,13 +97,18 @@ export function downloadName(raw) {
   return clean || "track";
 }
 
-// A new code is twelve digits from the platform's random source, with no bias (rejection
-// sampling: a byte of 250 or more is drawn again), so it cannot be found by trying them (10^12 of
-// them, behind the lookup limits). Read out in three groups of four. The four-digit codes handed
-// out before 27 Nov 2026 still open their songs: isCode takes both lengths, and nothing new is
-// ever four digits.
+// A code is one of three shapes. While the holiday party is on, a song's code is TBZ + its order
+// number (Sequoia, 9 Dec 2026: "a 4 digit code beginning with TBZ[number order] should be the code.
+// scooter and jeff get the same code = TBZ1 b/c they were the first ones to go"): short, read out
+// loud, and everyone on the song shares it. Such a code is guessable by design, so with the party on
+// a code only hears and downloads, the controls stay with the song's own people (403 not_attached
+// for anyone else) and lookups stay rate-limited. With the party off, a code is twelve digits from
+// the platform's random source, with no bias (rejection sampling: a byte of 250 or more is drawn
+// again), so it cannot be found by trying them; the four-digit codes from before 27 Nov 2026 still
+// open their songs.
 export const CODE_LENGTH = 12;
 export const LEGACY_CODE_LENGTH = 4;
+export const PARTY_CODE_PREFIX = "TBZ";
 export function randomCode(random = (n) => crypto.getRandomValues(new Uint8Array(n))) {
   let code = "";
   while (code.length < CODE_LENGTH) {
@@ -113,7 +118,20 @@ export function randomCode(random = (n) => crypto.getRandomValues(new Uint8Array
   }
   return code;
 }
-export const isCode = (s) => typeof s === "string" && /^(\d{4}|\d{12})$/.test(s);
+export const partyCode = (n) => `${PARTY_CODE_PREFIX}${n}`;
+export const isCode = (s) => typeof s === "string" && /^(\d{4}|\d{12}|TBZ[1-9]\d{0,6})$/.test(s);
+// What a person typed → the code as kept, or "" for nothing usable. "tbz 1", "TBZ-1", "Tbz1" →
+// "TBZ1"; 4 or 12 digits (spaces or dashes between groups allowed) → those digits (a code from
+// before); any other number of digits → TBZ + that number ("1" → "TBZ1", "07" → "TBZ7"). The same rule,
+// word for word, is public/js/booth-rules.js codeFrom (tests/booth.test.mjs pins the two are the same).
+export function codeFrom(raw) {
+  const t = String(raw ?? "").toUpperCase().replace(/[\s.\-_#]/g, "");
+  const m = /^TBZ0*([1-9]\d{0,6})$/.exec(t);
+  if (m) return partyCode(m[1]);
+  if (/^(\d{4}|\d{12})$/.test(t)) return t;
+  const n = /^0*([1-9]\d{0,6})$/.exec(t);
+  return n ? partyCode(n[1]) : "";
+}
 
 // The key is 32 random hex characters and never the code: an audio address (the listen page, the
 // vote's player) hands out nothing that opens the song's controls. Keys from before 27 Nov 2026
@@ -160,14 +178,16 @@ export function artKey(ext, hashHex, random = (n) => crypto.getRandomValues(new 
 
 // Reserves a code by inserting the row: the UNIQUE constraint on `code` is the only arbiter, so
 // two uploads racing can never share one. A collision is retried with a fresh code, a bounded
-// number of times. → { id, code, mediaKey }, or null when every try collided.
+// number of times. → { id, code, mediaKey }, or null when every try collided. `party`: the code is
+// TBZ + the next order number (booth_codes; each number is drawn once, never reused), else 12 random digits.
 // The share id is drawn here too, so every track has one from the start (private until the
 // rapper flips the switch); a track from before the share existed gets one on its first publish.
 const INSERT_SQL = `INSERT OR IGNORE INTO booth_tracks (code, file_name, content_type, size, media_key, uploaded_at, share_id)
   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id`;
-export async function reserveCode(db, { fileName, contentType, size, ext, uploadedAt }, { random, tries = BOOTH_CODE_TRIES } = {}) {
+export const DRAW_NUMBER_SQL = "INSERT INTO booth_codes (drawn_at) VALUES (?1) RETURNING n";
+export async function reserveCode(db, { fileName, contentType, size, ext, uploadedAt, party = false }, { random, tries = BOOTH_CODE_TRIES } = {}) {
   for (let i = 0; i < tries; i++) {
-    const code = randomCode(random);
+    const code = party ? partyCode((await db.prepare(DRAW_NUMBER_SQL).bind(uploadedAt).first()).n) : randomCode(random);
     const key = mediaKey(ext);
     const res = await db.prepare(INSERT_SQL).bind(code, fileName, contentType, size, key, uploadedAt, shareId()).all();
     const id = res.results?.[0]?.id;
@@ -178,7 +198,12 @@ export async function reserveCode(db, { fileName, contentType, size, ext, upload
 
 // The log carries how many people are attached to each track and how many opted in (counts, never
 // an email): the page says "3 people" and "all in".
-export const LOG_SQL = `SELECT t.code, t.file_name, t.size, t.uploaded_at, t.opened, t.public, t.art_key, COUNT(p.id) AS people, COALESCE(SUM(p.vote_opt_in), 0) AS opted FROM booth_tracks t LEFT JOIN booth_people p ON p.track_id = t.id GROUP BY t.id ORDER BY t.uploaded_at DESC, t.id DESC LIMIT ${BOOTH_LOG_ROWS}`;
+export const LOG_SQL = `SELECT t.id, t.code, t.file_name, t.title, t.size, t.uploaded_at, t.opened, t.public, t.art_key, COUNT(p.id) AS people, COALESCE(SUM(p.vote_opt_in), 0) AS opted FROM booth_tracks t LEFT JOIN booth_people p ON p.track_id = t.id GROUP BY t.id ORDER BY t.uploaded_at DESC, t.id DESC LIMIT ${BOOTH_LOG_ROWS}`;
+// The people on the log's songs, by their one record (the upload or the team's re-point put them on):
+// "Today's uploads" names everyone on each song (Sequoia, 9 Dec 2026: "should show code, the track, the
+// name of the participants in that booth session"). The log is the signed-in team's only.
+export const LOG_NAMES_SQL = `SELECT p.track_id, g.name FROM booth_people p JOIN party_guests g ON g.id = p.guest_id
+  WHERE p.track_id IN (SELECT id FROM booth_tracks ORDER BY uploaded_at DESC, id DESC LIMIT ${BOOTH_LOG_ROWS}) ORDER BY p.attached_at, p.id`;
 export const OPEN_SQL = "UPDATE booth_tracks SET opened = opened + 1, last_opened_at = ?2 WHERE code = ?1 RETURNING id, code, file_name, media_key, size, uploaded_at, public, share_id, art_key";
 // The people: entering a code attaches the email to that track (the same email again is the same
 // person: UNIQUE (track_id, email)); the people of one track are read by its id; one person's own
@@ -187,7 +212,7 @@ export const OPEN_SQL = "UPDATE booth_tracks SET opened = opened + 1, last_opene
 export const ATTACH_SQL = "INSERT OR IGNORE INTO booth_people (track_id, email, attached_at) VALUES (?1, ?2, ?3)";
 export const PEOPLE_SQL = "SELECT email, vote_opt_in FROM booth_people WHERE track_id = ?1";
 export const VOTE_SQL = "UPDATE booth_people SET vote_opt_in = ?3, opted_at = ?4 WHERE track_id = ?1 AND email = ?2 RETURNING vote_opt_in";
-export const ACCESS_SQL = "SELECT t.id AS track_id, t.host_email, p.id AS person_id FROM booth_tracks t LEFT JOIN booth_people p ON p.track_id = t.id AND p.email = ?2 WHERE code = ?1";
+export const ACCESS_SQL = "SELECT t.id AS track_id, t.code, t.file_name, t.host_email, p.id AS person_id FROM booth_tracks t LEFT JOIN booth_people p ON p.track_id = t.id AND p.email = ?2 WHERE code = ?1";
 export const DROP_SQL = "DELETE FROM booth_tracks WHERE id = ?1";
 // The share: the switch (a track from before the share existed gets its id now), the artwork,
 // and the listen page's read, by share id only (never the code), which never counts an open.

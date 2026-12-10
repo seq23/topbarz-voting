@@ -4,7 +4,7 @@ import { api, forgetVoter, keepOwn, loadOwn, loadVoter, OWN_KEY, ownCounts, save
 import { createThread } from "./comments.js";
 import { $, h, icon, reducedMotion } from "./dom.js";
 import { festive } from "./festive.js";
-import { HOLIDAY } from "./party-copy.js";
+import { HOLIDAY, notOpenWords } from "./party-copy.js";
 import { createGallery } from "./gallery.js";
 import { createGate } from "./gate.js";
 import {
@@ -584,6 +584,8 @@ function applyState(state, generatedAt) {
   renderNoEnd();
   els.offNote.hidden = app.gateOn;
   const notOpen = state.open === false && state.closed !== true;
+  // While the party is on, the note says when voting opens, from the window the team set.
+  if (app.holiday && notOpen) els.notOpenNote.textContent = notOpenWords(formatEndsLine(Date.parse(state.voting_starts_at), HOLIDAY.dates.zone), { listen: true });
   els.notOpenNote.hidden = !notOpen;
   if (notOpen !== app.notOpen) {
     app.notOpen = notOpen;

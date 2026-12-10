@@ -16,15 +16,20 @@
 //   POST /api/party/team/code        { email } → { sent, email, resend_in_seconds }   only an email on the team list
 //   POST /api/party/team/verify      { email, code } → { token, member: { email } }
 //   GET  /api/party/team/line        → { now, sessions: [{ id, status, place, take_id, …, guests: [{ id, name, phone, email, city, instagram, joined_at, flags }] }], takes: [{ id, closed, uploaded }] }
-//   POST /api/party/team/sessions/<id>/status  { status, from, song? } → { session }   one person: waiting | booth (green:
-//                                    onto the recording that is open, or a new one; when everyone of the open recording is out
-//                                    and its song is not uploaded, `song: "same" | "new"` says which, else 409 which_song) |
-//                                    upload (red: out; the recording waits at the upload station once nobody of it is in the
-//                                    booth, and stays open to the rest of its group until its song is uploaded) | done; undo
-//                                    is the same call back.
+//   POST /api/party/team/sessions/<id>/status  { status, from } → { session }   one person: waiting | booth (green:
+//                                    onto the recording someone is still in the booth for, else a new one: no question,
+//                                    Sequoia 9 Dec 2026) | upload (red: out; the recording waits at the upload station once
+//                                    nobody of it is in the booth) | done; undo is the same call back.
 //   POST /api/party/team/sessions/<id>/texted  → { texted_at }
 //   GET  /api/party/team/members     → { members: [{ id, email, you }] };  POST { email } adds;  POST …/members/<id>/remove
-//   GET  /api/party/team/gifs        → { gifs };  POST { id, url, width, height, title } adds;  POST …/gifs/<giphy id>/remove
+//   GET  /api/party/team/gifs        → { gifs, shown };  POST { id, url, width, height, title } adds;  POST …/gifs/<giphy id>/remove
+//   POST /api/party/team/gifs/shown  { shown: true|false } → { gifs, shown }   the Show GIFs switch (off: photos only)
+//   POST /api/party/team/gifs/remove-all → { gifs, shown, batch };  POST …/gifs/restore { batch } → { gifs, shown }   (Undo)
+//   GET  /api/party/team/photos      → { photos };  POST (multipart: full, thumb, width, height, thumb_width, thumb_height) adds one;
+//                                    POST …/photos/<id>/remove, …/photos/<id>/restore   the team's event photos in the gallery
+//   GET  /api/party/team/window      → { starts_at, ends_at, default: { starts_at, ends_at }, saved, changes: [{ by, at, before, after }] }
+//   POST /api/party/team/window      { starts_at, ends_at } → the same   the voting window, kept in party_window_changes
+//   POST /api/party/team/members/<id>/invite → { members, invite: { sent, reason } }   the invitation email (adding sends one too)
 //   GET  /api/party/team/songs       → { songs: [{ code, label, entered, pulled, changed, members, repoints, … }], guests: [{ id, name, email, phone, flags }] }
 //   GET  /api/party/team/export/line.csv    everyone who signed up (name, phone, email, city, Instagram, when, times in line, now)
 //   GET  /api/party/team/export/songs.csv   every song (code, title, who is on it, in the vote, likes, comments, last change)
@@ -32,17 +37,18 @@
 //   POST /api/party/team/songs/<booth code>/people  { guest_ids: [id, …], note } → { song }   re-points the song to exactly
 //                                    those people (Scooter, 18 Nov 2026: "staff can re-point it with a note of who changed what
 //                                    and when"); kept in booth_repoints with the team member, the time, before, after and the note
-import { cleanEmail, isCode } from "../../_lib/booth.js";
+import { cleanEmail, codeFrom, isCode } from "../../_lib/booth.js";
 import { ALL_GUESTS_SQL, ATTACH_PERSON_SQL, CONTEST_PEOPLE_SQL, CONTEST_TRACK_SQL, DETACH_ALL_SQL, GUESTS_BY_ID_SQL, PULL_SQL, REPOINT_LOG_SQL, contestClosed, readSong, syncEntry, teamSongs } from "../../_lib/contest.js";
-import { LIMITS, VERIFICATION, verificationStatus } from "../../_lib/config.js";
+import { END_SETTING_SQL, LIMITS, PARTY_END_KEY, PARTY_START_KEY, PARTY_VOTING_ENDS_AT, PARTY_VOTING_STARTS_AT, START_SETTING_SQL, VERIFICATION, verificationStatus, votingPhase } from "../../_lib/config.js";
 import { HttpError, fail, ipHash, json, readJson, route } from "../../_lib/http.js";
 import {
-  ADD_GIF_SQL, CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVE_GIF_SQL, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TAKE_PEOPLE_SQL, TEXTED_SQL, VISIT_SQL,
-  firstOf, groupLabel, guestFlags, guestKey, holidayOn, isGuestKey, laneOf, lineOrder, parsePartyGif, parseSignUp, parseStatusChange, randomSessionCode, toGif,
+  ADD_GIF_SQL, ADD_PHOTO_SQL, GIFS_SHOWN_SQL, PHOTOS_SQL, PHOTO_MAX_BYTES, REMOVE_ALL_GIFS_SQL, REMOVE_PHOTO_SQL, RESTORE_GIFS_SQL, RESTORE_PHOTO_SQL, SET_GIFS_SHOWN_SQL, THUMB_MAX_BYTES, gifsShown, isJpeg, parsePhotoSizes, parseWindow, toPhoto,
+  CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVE_GIF_SQL, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TEXTED_SQL, VISIT_SQL,
+  firstOf, guestFlags, guestKey, holidayOn, isGuestKey, laneOf, lineOrder, parsePartyGif, parseSignUp, parseStatusChange, randomSessionCode, toGif,
 } from "../../_lib/party.js";
 import { lineCsv, songsCsv } from "../../_lib/party-export.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../../_lib/ratelimit.js";
-import { MEMBER_BY_EMAIL_SQL, STORE_TEAM_CODE_SQL, newCode, releaseTeamSlot, requireMember, signTeamToken, takeTeamSlot, teamCodeEmail, teamCodeHmac, teamCodeLive, teamCodeMatchesAny } from "../../_lib/team.js";
+import { MEMBER_BY_EMAIL_SQL, STORE_TEAM_CODE_SQL, newCode, releaseTeamSlot, requireMember, signTeamToken, takeTeamSlot, teamCodeEmail, teamCodeHmac, teamCodeLive, teamCodeMatchesAny, teamInviteEmail } from "../../_lib/team.js";
 import { sendMail } from "../../_lib/verify.js";
 
 const segments = (params) => (Array.isArray(params?.path) ? params.path : [params?.path]).filter((s) => typeof s === "string" && s !== "");
@@ -99,7 +105,7 @@ async function join(context) {
   // no email, so a stranger who knows it must never change the name on that person's songs or the phone the team
   // texts. Changing details is the team's job at the booth.
   await db.batch(guests.map((g, i) => existing[i]
-    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip)
+    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip, now + i)
     : db.prepare(INSERT_GUEST_SQL).bind(session.id, g.name, g.phone, g.email, g.city, g.instagram, keys[i], now + i, ip)));
   const ids = await db.batch(guests.map((g) => db.prepare("SELECT id FROM party_guests WHERE email = ?1").bind(g.email)));
   await db.batch(ids.map((r, i) => db.prepare(VISIT_SQL).bind(r.results[0].id, session.id, now + i)));
@@ -128,7 +134,7 @@ async function rejoin(context) {
   await limited(db, `party:join:ip:${ip}`, LIMITS.partyJoinsPerIp, "sign-ups");
   const session = await newSession(db, now);
   const key = guestKey();
-  await db.batch([db.prepare(REJOIN_GUEST_SQL).bind(g.id, session.id, g.name, g.phone, g.city, g.instagram, key, now, ip), db.prepare(VISIT_SQL).bind(g.id, session.id, now)]);
+  await db.batch([db.prepare(REJOIN_GUEST_SQL).bind(g.id, session.id, g.name, g.phone, g.city, g.instagram, key, now, ip, null), db.prepare(VISIT_SQL).bind(g.id, session.id, now)]);
   return json({ guest_key: key, ...(await guestView(db, { name: g.name, session_id: session.id, status: "waiting", done_at: null })) }, 201);
 }
 async function me(context) {
@@ -207,14 +213,14 @@ async function setStatus(context, id, m) {
   if (!parsed.ok) throw new HttpError(400, parsed.error, parsed.message);
   const db = context.env.DB;
   const now = Date.now();
-  const { from, status: to, song } = parsed.value;
+  const { from, status: to } = parsed.value;
   // Back to the upload station from Done: only while the take's song is not uploaded yet (an undo of
   // "Done, no song"); a song already uploaded is re-pointed from Contest songs instead.
   if (from === "done" && to === "upload") {
     const take = await db.prepare(TAKE_OF_SQL).bind(id).first();
     if (!take || take.track_id) throw new HttpError(409, "already_uploaded", "This person's song is already uploaded. To put them on a different song, use Change who's on it under Songs.");
   }
-  const joining = to === "booth" && from === "waiting" ? await whichTake(db, song) : null;
+  const joining = to === "booth" && from === "waiting" ? await whichTake(db) : null;
   const [toStatus, toDone] = LANE_COLUMNS[parsed.value.status];
   const [fromStatus, fromDone] = LANE_COLUMNS[parsed.value.from];
   const row = await db.prepare(SET_STATUS_SQL).bind(id, toStatus, toDone ? now : null, now, fromStatus, fromDone ? 0 : 1).first();
@@ -228,22 +234,17 @@ async function setStatus(context, id, m) {
   else await moveTake(db, id, to, now);
   return json({ session: { id, status: laneOf(row), status_at: new Date(row.status_at).toISOString() } });
 }
-// Into the booth: which recording this person is on (Scooter, 19 Nov 2026: "When Carlos and Scooter
-// go into the booth and leave one after the other, the upload should belong to both"). Someone of
-// the open recording still in the booth → that one. Everyone of it out, its song not uploaded yet →
-// the server cannot know whether this is Scooter recording his verse of Carlos's song or the next
-// group, so the team says (song: "same" | "new"), and without that answer it asks (409 which_song,
-// with the first names, so the page can put the question). Nobody on it, or none open → a new one.
+// Into the booth: which recording this person is on. Someone of the open recording still in the
+// booth → that one (a group in the booth together is one song, one code). Everyone of it out, or
+// none open → a new one, and the recording waiting on its upload takes nobody else in (Sequoia,
+// 9 Dec 2026: "we dont need the popup after moving someone else in the booth ... never a use case
+// where the next person is on the previous song"; this replaced the 409 which_song question).
 // → { join: <take id> } or { fresh: true, end: <take id to end> | null }.
-async function whichTake(db, song) {
+async function whichTake(db) {
   const open = await db.prepare(OPEN_TAKE_SQL).first();
   if (!open) return { fresh: true, end: null };
   if (open.in_booth > 0 || open.out_waiting === 0) return { join: open.id };
-  if (song === "same") return { join: open.id };
-  if (song === "new") return { fresh: true, end: open.id };
-  const names = (await db.prepare(TAKE_PEOPLE_SQL).bind(open.id).all()).results ?? [];
-  const label = groupLabel(names.map((p) => firstOf(p.name)));
-  throw new HttpError(409, "which_song", `${label}'s song is not uploaded yet. Is this person on the same song, or a new one?`, { names: label });
+  return { fresh: true, end: open.id };
 }
 async function joinTake(db, id, joining, now) {
   if (joining.join) { await db.prepare(SET_TAKE_SQL).bind(id, joining.join).run(); return; }
@@ -267,22 +268,61 @@ async function texted(context, id) {
   if (!row) throw new HttpError(404, "no_session", "That group is not in the line.");
   return json({ texted_at: new Date(row.texted_at).toISOString() });
 }
-async function members(context, m) {
-  const rows = (await context.env.DB.prepare("SELECT id, email, added_at FROM team_members WHERE removed_at IS NULL ORDER BY added_at, id").all()).results ?? [];
-  return json({ members: rows.map((r) => ({ id: r.id, email: r.email, you: r.id === m.id })) });
+async function members(context, m, extra = {}) {
+  const rows = (await context.env.DB.prepare("SELECT id, email, added_at, (SELECT MAX(at) FROM team_invites i WHERE i.member_id = team_members.id AND i.sent = 1) AS invited_at FROM team_members WHERE removed_at IS NULL ORDER BY added_at, id").all()).results ?? [];
+  return json({ members: rows.map((r) => ({ id: r.id, email: r.email, you: r.id === m.id, invited_at: r.invited_at ? new Date(r.invited_at * 1000).toISOString() : null })), ...extra });
+}
+// The invitation (Sequoia, 9 Dec 2026): one email with the link and a sign-in code, from the vote's own
+// sender, counted in the same 50-a-day budget as every code (functions/_lib/team.js takeTeamSlot).
+// Never a reason to refuse the add: a spent budget, a code sent under a minute ago or the mail
+// service down leaves the member added and says so, with the link to share by hand.
+async function invite(context, target, m) {
+  const { env, request } = context;
+  const db = env.DB;
+  const nowS = Math.floor(Date.now() / 1000);
+  const origin = new URL(request.url).origin.replace(/^http:/, "https:");
+  const log = (sent, reason) => db.prepare("INSERT INTO team_invites (member_id, invited_by, at, sent, reason) VALUES (?1, ?2, ?3, ?4, ?5)").bind(target.id, m.id, nowS, sent ? 1 : 0, reason).run();
+  const unsent = async (reason) => { await log(false, reason); return { sent: false, reason, link: `${origin}/team` }; };
+  if (!verificationStatus(env).available) return unsent("switched_off");
+  const slot = await takeTeamSlot(env, target.id, nowS);
+  if (slot.refused) return unsent(slot.refused === "budget" ? "budget" : "cooldown");
+  const code = newCode();
+  await db.prepare(STORE_TEAM_CODE_SQL).bind(target.id, await teamCodeHmac(env, target.id, code), nowS + VERIFICATION.codeTtl, nowS).run();
+  const sent = await sendMail(env, target.email, teamInviteEmail(code, origin));
+  if (!sent.ok) {
+    if (sent.sent === "no") await releaseTeamSlot(db, slot.slot);
+    return unsent("mail_error");
+  }
+  await log(true, null);
+  return { sent: true, reason: null, link: `${origin}/team` };
 }
 async function addMember(context, m) {
   const email = cleanEmail((await readJson(context.request)).email);
   if (!email) throw new HttpError(400, "bad_email", "Enter an email address that works.");
-  await context.env.DB.prepare("INSERT INTO team_members (email, added_at, added_by) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO UPDATE SET removed_at = NULL").bind(email, Date.now(), m.id).run();
-  return members(context, m);
+  const db = context.env.DB;
+  const before = await db.prepare(MEMBER_BY_EMAIL_SQL).bind(email).first();
+  await db.prepare("INSERT INTO team_members (email, added_at, added_by) VALUES (?1, ?2, ?3) ON CONFLICT (email) DO UPDATE SET removed_at = NULL").bind(email, Date.now(), m.id).run();
+  const target = await db.prepare(MEMBER_BY_EMAIL_SQL).bind(email).first();
+  // Someone already on the list is not mailed again by Add (Resend is one tap on their row).
+  return members(context, m, { added: target.id, invite: before ? { sent: false, reason: "already_on_team", link: null } : await invite(context, target, m) });
+}
+async function resendInvite(context, id, m) {
+  const target = await context.env.DB.prepare("SELECT id, email FROM team_members WHERE id = ?1 AND removed_at IS NULL").bind(id).first();
+  if (!target) throw new HttpError(404, "no_member", "That person is not on the team list any more.");
+  return members(context, m, { invite: await invite(context, target, m) });
 }
 async function removeMember(context, id, m) {
   if (id === m.id) throw new HttpError(409, "not_yourself", "You cannot take yourself off the team. Ask another team member.");
   await context.env.DB.prepare("UPDATE team_members SET removed_at = ?2 WHERE id = ?1 AND removed_at IS NULL").bind(id, Date.now()).run();
   return members(context, m);
 }
-const gifs = async (context) => json({ gifs: ((await context.env.DB.prepare(GIFS_SQL).all()).results ?? []).map(toGif) });
+
+// ── Gallery: the GIFs (with their switch and Remove all) and the team's event photos ────────────
+async function gifs(context, extra = {}) {
+  const db = context.env.DB;
+  const [rows, shown] = await db.batch([db.prepare(GIFS_SQL), db.prepare(GIFS_SHOWN_SQL)]);
+  return json({ gifs: (rows.results ?? []).map(toGif), shown: gifsShown(shown.results?.[0]), ...extra });
+}
 async function addGif(context) {
   const parsed = parsePartyGif(await readJson(context.request));
   if (!parsed.ok) throw new HttpError(400, parsed.error, parsed.message);
@@ -293,6 +333,89 @@ async function addGif(context) {
 async function removeGif(context, id) {
   await context.env.DB.prepare(REMOVE_GIF_SQL).bind(id, Date.now()).run();
   return gifs(context);
+}
+async function setGifsShown(context) {
+  const body = await readJson(context.request);
+  if (typeof body.shown !== "boolean") throw new HttpError(400, "bad_shown", "Send { shown: true } or { shown: false }.");
+  await context.env.DB.prepare(SET_GIFS_SHOWN_SQL).bind(body.shown ? "1" : "0").run();
+  return gifs(context);
+}
+async function removeAllGifs(context) {
+  const batch = Date.now();
+  const res = await context.env.DB.prepare(REMOVE_ALL_GIFS_SQL).bind(batch).run();
+  return gifs(context, { batch, removed: res?.meta?.changes ?? 0 });
+}
+async function restoreGifs(context) {
+  const batch = Number((await readJson(context.request)).batch);
+  if (!Number.isSafeInteger(batch) || batch < 1) throw new HttpError(400, "bad_batch", "Nothing to put back.");
+  await context.env.DB.prepare(RESTORE_GIFS_SQL).bind(batch).run();
+  return gifs(context);
+}
+const photos = async (context) => json({ photos: ((await context.env.DB.prepare(PHOTOS_SQL).all()).results ?? []).map(toPhoto) });
+const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+// One photo, as two JPEGs the phone made (multipart: full, thumb, and the four sizes). Checked by
+// their first bytes and sizes; stored under random names; listed newest first.
+async function addPhoto(context, m) {
+  const { request, env } = context;
+  const length = Number(request.headers.get("content-length"));
+  if (!Number.isFinite(length) || length < 1 || length > PHOTO_MAX_BYTES + THUMB_MAX_BYTES + 16384) throw new HttpError(413, "bad_size", "That photo is too big. The page makes it smaller first: reload the page and try again.");
+  let form;
+  try { form = await request.formData(); } catch { throw new HttpError(400, "bad_photo", "That photo could not be added. Try it again."); }
+  const sizes = parsePhotoSizes(Object.fromEntries(["width", "height", "thumb_width", "thumb_height"].map((k) => [k, form.get(k)])));
+  if (!sizes.ok) throw new HttpError(400, sizes.error, sizes.message);
+  const bytesOf = async (f, max) => {
+    if (!f || typeof f.arrayBuffer !== "function") return null;
+    const b = new Uint8Array(await f.arrayBuffer());
+    return b.length >= 1 && b.length <= max && isJpeg(b) ? b : null;
+  };
+  const full = await bytesOf(form.get("full"), PHOTO_MAX_BYTES);
+  const thumb = await bytesOf(form.get("thumb"), THUMB_MAX_BYTES);
+  if (!full || !thumb) throw new HttpError(415, "not_photo", "That is not a photo the page can use. Pick a JPEG, HEIC or PNG photo from the camera roll.");
+  const name = randomHex(10);
+  const key = `photos/party/${name}-1600.jpg`;
+  const thumbKey = `photos/party/${name}-640.jpg`;
+  const meta = { httpMetadata: { contentType: "image/jpeg" } };
+  await Promise.all([env.MEDIA.put(key, full, meta), env.MEDIA.put(thumbKey, thumb, meta)]);
+  const v = sizes.value;
+  await env.DB.prepare(ADD_PHOTO_SQL).bind(key, thumbKey, v.width, v.height, v.thumb_width, v.thumb_height, Date.now(), m.id).run();
+  return photos(context);
+}
+async function removePhoto(context, id, m, back = false) {
+  const db = context.env.DB;
+  await (back ? db.prepare(RESTORE_PHOTO_SQL).bind(id) : db.prepare(REMOVE_PHOTO_SQL).bind(id, Date.now(), m.id)).run();
+  return photos(context);
+}
+
+// ── The voting window (Sequoia, 9 Dec 2026: "make that something scooter or one of his team can
+// change in the back end"). Two settings rows the whole site reads (functions/_lib/config.js), and a
+// kept row per change: who, when, before and after.
+async function windowView(context) {
+  const db = context.env.DB;
+  const now = Date.now();
+  const [start, end, changes] = await db.batch([db.prepare(START_SETTING_SQL), db.prepare(END_SETTING_SQL), db.prepare("SELECT c.at, c.before_starts, c.before_ends, c.after_starts, c.after_ends, m.email FROM party_window_changes c LEFT JOIN team_members m ON m.id = c.member_id ORDER BY c.at DESC, c.id DESC LIMIT 10")]);
+  const s = start.results?.[0] ?? null, e = end.results?.[0] ?? null;
+  const phase = votingPhase(context.env, now, s, e);
+  const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+  return json({
+    now: new Date(now).toISOString(),
+    starts_at: iso(phase.startsAt), ends_at: iso(phase.endsAt), open: !phase.closed && !phase.notOpen, closed: phase.closed,
+    saved: Boolean(s?.party && e?.party),
+    default: { starts_at: PARTY_VOTING_STARTS_AT, ends_at: PARTY_VOTING_ENDS_AT },
+    changes: (changes.results ?? []).map((c) => ({ by: c.email ?? "", at: new Date(c.at).toISOString(), before: { starts_at: c.before_starts, ends_at: c.before_ends }, after: { starts_at: c.after_starts, ends_at: c.after_ends } })),
+  });
+}
+async function saveWindow(context, m) {
+  const parsed = parseWindow(await readJson(context.request));
+  if (!parsed.ok) throw new HttpError(400, parsed.error, parsed.message, { field: parsed.field });
+  const db = context.env.DB;
+  const before = await (await windowView(context)).json();
+  const { startsAt, endsAt } = parsed.value;
+  const put = (k, v) => db.prepare("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(k, v);
+  await db.batch([
+    put(PARTY_START_KEY, startsAt), put(PARTY_END_KEY, endsAt),
+    db.prepare("INSERT INTO party_window_changes (member_id, at, before_starts, before_ends, after_starts, after_ends) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(m.id, Date.now(), before.starts_at, before.ends_at, startsAt, endsAt),
+  ]);
+  return windowView(context);
 }
 
 // ── The team's contest songs: take one out of the vote, put it back, or re-point it ─────────────
@@ -355,10 +478,12 @@ export const onRequest = route({
     if (parts.length === 2 && parts[1] === "line") return line(context);
     if (parts.length === 2 && parts[1] === "members") return members(context, m);
     if (parts.length === 2 && parts[1] === "gifs") return gifs(context);
+    if (parts.length === 2 && parts[1] === "photos") return photos(context);
+    if (parts.length === 2 && parts[1] === "window") return windowView(context);
     if (parts.length === 2 && parts[1] === "songs") return songs(context);
     // The two downloads (Scooter, 20 Nov 2026): the line and the songs, as CSV, made at the tap.
     if (parts.length === 3 && parts[1] === "export" && parts[2] === "line.csv") return lineCsv(context.env);
-    if (parts.length === 3 && parts[1] === "export" && parts[2] === "songs.csv") return songsCsv(context.env);
+    if (parts.length === 3 && parts[1] === "export" && parts[2] === "songs.csv") return songsCsv(context.env, Date.now(), new URL(context.request.url).origin.replace(/^http:/, "https:"));
     return fail(404, "not_found", "No such API route.");
   },
   async POST(context) {
@@ -376,6 +501,15 @@ export const onRequest = route({
     if (parts.length === 2 && parts[1] === "members") return addMember(context, m);
     if (parts.length === 4 && parts[1] === "members" && idOf(parts[2]) && parts[3] === "remove") return removeMember(context, idOf(parts[2]), m);
     if (parts.length === 2 && parts[1] === "gifs") return addGif(context);
+    if (parts.length === 3 && parts[1] === "gifs" && parts[2] === "shown") return setGifsShown(context);
+    if (parts.length === 3 && parts[1] === "gifs" && parts[2] === "remove-all") return removeAllGifs(context);
+    if (parts.length === 3 && parts[1] === "gifs" && parts[2] === "restore") return restoreGifs(context);
+    if (parts.length === 2 && parts[1] === "photos") return addPhoto(context, m);
+    if (parts.length === 4 && parts[1] === "photos" && idOf(parts[2]) && parts[3] === "remove") return removePhoto(context, idOf(parts[2]), m);
+    if (parts.length === 4 && parts[1] === "photos" && idOf(parts[2]) && parts[3] === "restore") return removePhoto(context, idOf(parts[2]), m, true);
+    if (parts.length === 2 && parts[1] === "window") return saveWindow(context, m);
+    if (parts.length === 4 && parts[1] === "members" && idOf(parts[2]) && parts[3] === "invite") return resendInvite(context, idOf(parts[2]), m);
+    if (parts.length === 4 && parts[1] === "songs") parts[2] = codeFrom(parts[2]) || parts[2];
     if (parts.length === 4 && parts[1] === "songs" && isCode(parts[2]) && parts[3] === "pull") return pull(context, parts[2], m);
     if (parts.length === 4 && parts[1] === "songs" && isCode(parts[2]) && parts[3] === "people") return repoint(context, parts[2], m);
     if (parts.length === 4 && parts[1] === "gifs" && /^[A-Za-z0-9]{1,64}$/.test(parts[2]) && parts[3] === "remove") return removeGif(context, parts[2]);

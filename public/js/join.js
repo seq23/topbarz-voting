@@ -17,12 +17,12 @@ const els = {
   loading: $("tbz-join-loading"), off: $("tbz-join-off"), offTitle: $("tbz-join-off-title"), offNote: $("tbz-join-off-note"),
   intro: $("tbz-join-intro"), headline: $("tbz-join-headline"), lede: $("tbz-join-lede"),
   form: $("tbz-join-form"), slotTitle: $("tbz-join-slot-title"),
-  name: $("tbz-join-name"), phone: $("tbz-join-phone"), mail: $("tbz-join-email"), city: $("tbz-join-city"), instagram: $("tbz-join-instagram"),
+  name: $("tbz-join-name"), phone: $("tbz-join-phone"), mail: $("tbz-join-email"), city: $("tbz-join-city"), instagram: $("tbz-join-instagram"), age: $("tbz-join-age"),
   website: $("tbz-join-website"), error: $("tbz-join-error"), send: $("tbz-join-send"),
   done: $("tbz-join-done"), doneTitle: $("tbz-join-done-title"), hello: $("tbz-join-hello"), place: $("tbz-join-place"), next: $("tbz-join-next"),
   refresh: $("tbz-join-refresh"), again: $("tbz-join-again"), forget: $("tbz-join-forget"),
 };
-const fields = { name: els.name, phone: els.phone, email: els.mail, city: els.city, instagram: els.instagram };
+const fields = { name: els.name, phone: els.phone, email: els.mail, city: els.city, instagram: els.instagram, over_21: els.age };
 const app = { key: null, view: null, timer: null, busy: false };
 
 // ── The words
@@ -32,7 +32,7 @@ els.offNote.textContent = HOLIDAY.offNote;
 els.headline.textContent = COPY.headline;
 els.lede.textContent = COPY.intro;
 els.slotTitle.textContent = COPY.slotTitle;
-for (const [id, key] of [["tbz-join-name-label", "nameLabel"], ["tbz-join-phone-label", "phoneLabel"], ["tbz-join-email-label", "emailLabel"], ["tbz-join-city-label", "cityLabel"], ["tbz-join-instagram-label", "instagramLabel"]]) $(id).textContent = COPY[key];
+for (const [id, key] of [["tbz-join-name-label", "nameLabel"], ["tbz-join-phone-label", "phoneLabel"], ["tbz-join-email-label", "emailLabel"], ["tbz-join-city-label", "cityLabel"], ["tbz-join-instagram-label", "instagramLabel"], ["tbz-join-age-label", "ageLabel"]]) $(id).textContent = COPY[key];
 els.send.textContent = COPY.send;
 els.doneTitle.textContent = COPY.doneTitle;
 els.again.textContent = COPY.again;
@@ -56,7 +56,7 @@ function sayError(text, field) {
   for (const input of Object.values(fields)) input.removeAttribute("aria-invalid");
   if (field && fields[field]) { fields[field].setAttribute("aria-invalid", "true"); fields[field].focus(); }
 }
-const read = () => ({ name: els.name.value, phone: els.phone.value, email: els.mail.value, city: els.city.value, instagram: els.instagram.value });
+const read = () => ({ name: els.name.value, phone: els.phone.value, email: els.mail.value, city: els.city.value, instagram: els.instagram.value, over21: els.age.checked });
 
 // ── After sign-up: the place, and what happens next
 function draw(view) {

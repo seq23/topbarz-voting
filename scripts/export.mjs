@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { computeTally } from "../functions/_lib/tally.js";
 import { PARTY_TRACK_PREFIX } from "../functions/_lib/party.js";
-import { PARTY_VOTING_ENDS_AT } from "../functions/_lib/config.js";
+import { PARTY_END_KEY, PARTY_VOTING_ENDS_AT } from "../functions/_lib/config.js";
 import { ROOT, d1, parseArgs, stopOnError, targets } from "./lib/cf.mjs";
 import { toCsv } from "./lib/csv.mjs";
 
@@ -56,6 +56,10 @@ export function partyCounts(e, endsAt = PARTY_VOTING_ENDS_AT) {
   return Date.parse(e.created_at) < end && (!e.verified_at || Date.parse(e.verified_at) < end);
 }
 
+// The party's end for the tally: the team's saved end (settings party_voting_ends_at, moved on /team)
+// when it is a real time, else the default. A saved value that is not a time never means "no end".
+export const partyEndFrom = (saved) => (saved && Number.isFinite(Date.parse(saved)) ? saved : PARTY_VOTING_ENDS_AT);
+
 export const ENTRY_MEMBERS_SQL = "SELECT entry_id, first_name, last_name, email FROM entry_members ORDER BY entry_id, id";
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -67,7 +71,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const tracks = (await d1(target, "SELECT id, slug, label, source_name FROM tracks WHERE active = 1")).filter((t) => !args.party || t.source_name.startsWith(PARTY_TRACK_PREFIX));
   // The party's votes count only after the 6-digit email code (Scooter, 18 Nov 2026), entered before
   // voting closed (19 Nov 2026: "make sure votes after the cutoff don't count"), as on the page.
-  const events = (await d1(target, "SELECT e.id, e.track_id, e.action, e.created_at, v.verified, v.verified_at FROM like_events e JOIN voters v ON v.id = e.voter_id WHERE v.flagged = 0 ORDER BY e.id")).filter((e) => !args.party || partyCounts(e));
+  // The end is the team's saved one when they moved it on /team (party_window_changes), else the default.
+  const savedEnd = args.party ? (await d1(target, `SELECT value FROM settings WHERE key = '${PARTY_END_KEY}'`))[0]?.value : null;
+  const partyEnd = partyEndFrom(savedEnd);
+  const events = (await d1(target, "SELECT e.id, e.track_id, e.action, e.created_at, v.verified, v.verified_at FROM like_events e JOIN voters v ON v.id = e.voter_id WHERE v.flagged = 0 ORDER BY e.id")).filter((e) => !args.party || partyCounts(e, partyEnd));
   const commentRows = await d1(target, "SELECT track_id, COUNT(*) AS n FROM comments WHERE hidden = 0 GROUP BY track_id");
   const voters = await d1(target, "SELECT name, email, city, marketing_opt_in, created_at, flagged, flag_reason, verified, unverified_reason FROM voters ORDER BY created_at, id");
   const entries = await d1(target, ENTRIES_SQL);

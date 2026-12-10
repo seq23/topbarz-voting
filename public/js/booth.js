@@ -6,7 +6,7 @@
 // entered its code ("3 people") and "all in" when every one of them opted in to the public vote:
 // counts only, never a name or an address (the log route carries none). Nothing here is part of
 // the vote, and nothing here is written to the device.
-import { $, h } from "./dom.js";
+import { $, groupLabel, h } from "./dom.js";
 import { COPY } from "./booth-copy.js";
 import { askAboutHeld, codeGroups, formatSize, formatTime, isCode, openedWords, peopleWords, refuseFile, stationSig, todayRows, uploadFailure } from "./booth-rules.js";
 const TEAM_KEY = "tbz.team"; // the team page's (party-rules.js TEAM_KEY; tests/booth.test.mjs pins them the same)
@@ -54,6 +54,7 @@ const app = { busy: false, lastFile: null, station: null, asking: null, held: nu
 // ── The words (booth-copy.js)
 document.title = `${COPY.headline} | Top Barz`;
 els.headline.textContent = COPY.headline;
+$("tbz-booth-dashboard").textContent = COPY.dashboard;
 els.intro.textContent = COPY.intro;
 els.zoneText.textContent = COPY.zone;
 els.zoneHint.textContent = COPY.zoneHint;
@@ -240,8 +241,9 @@ function renderLog(rows) {
   els.logList.replaceChildren(...rows.map((r) => h("li", { class: r.art_url ? "has-art" : null },
     h("span", { class: "log-code", "aria-label": codeGroups(r.code).join(" ") }, ...codeGroups(r.code).map((g) => h("span", { class: "code-group", text: g }))),
     r.art_url ? h("img", { class: "log-art", src: r.art_url, width: 40, height: 40, alt: "", loading: "lazy" }) : null,
-    h("span", { class: "log-file", text: r.file_name }),
-    h("span", { class: "log-meta", text: [formatTime(r.uploaded_at), formatSize(r.size), openedWords(r.opened), peopleWords(COPY, r.people), r.everyone_in ? COPY.allIn : "", r.public ? "public" : ""].filter(Boolean).join(" · ") }))));
+    h("span", { class: "log-file", text: r.title ?? r.file_name }),
+    h("span", { class: "log-names", text: r.names.length ? groupLabel(r.names) : r.people ? peopleWords(COPY, r.people) : COPY.logNobody }),
+    h("span", { class: "log-meta", text: [formatTime(r.uploaded_at), openedWords(r.opened), r.title ? r.file_name : "", formatSize(r.size), r.public ? "public" : ""].filter(Boolean).join(" · ") }))));
   els.logNote.textContent = rows.length ? "" : COPY.logEmpty;
   els.logNote.hidden = rows.length > 0;
 }

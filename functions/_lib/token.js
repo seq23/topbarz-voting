@@ -1,6 +1,10 @@
-// The voter token: "v1.<voter id>.<HMAC-SHA256 of 'v1.<voter id>'>", signed with VOTER_TOKEN_SECRET.
-// Likes and comments act on the id inside a token we signed, never on an email the browser sends,
-// so nobody can vote as someone else by typing their address into a request.
+// The voter token: "v2.<voter id>.<expires, epoch seconds>.<HMAC-SHA256 of 'v2.<voter id>.<expires>'>",
+// signed with VOTER_TOKEN_SECRET. Likes and comments act on the id inside a token we signed, never on an
+// email the browser sends, so nobody can vote as someone else by typing their address into a request.
+// A token ENDS (review note 3 on #28, 9 Dec 2026: a phone handed round a bar must not vote as its last
+// owner the next day): VOTER_SESSION.hours after it is given, or at the end of voting if that is sooner
+// (sessionExpiresAtMs). The old never-ending "v1.<id>.<sig>" tokens are refused: their holder signs in again.
+import { VOTER_SESSION } from "./config.js";
 import { HttpError } from "./http.js";
 
 const enc = new TextEncoder();
@@ -16,22 +20,32 @@ async function key(env) {
   return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-export async function signVoterToken(env, voterId) {
-  const payload = `v1.${voterId}`;
+// When a session given at `nowMs` ends: VOTER_SESSION.hours later, or the end of voting (`endsAtMs`)
+// when that is sooner and still ahead. Once voting has closed a song owner on /track still gets the
+// hours (their session is not a vote).
+export function sessionExpiresAtMs(nowMs, endsAtMs = Infinity) {
+  const byHours = nowMs + VOTER_SESSION.hours * 3600 * 1000;
+  return Number.isFinite(endsAtMs) && endsAtMs > nowMs ? Math.min(byHours, endsAtMs) : byHours;
+}
+
+export async function signVoterToken(env, voterId, expiresAtMs = sessionExpiresAtMs(Date.now())) {
+  const payload = `v2.${voterId}.${Math.floor(expiresAtMs / 1000)}`;
   const sig = await crypto.subtle.sign("HMAC", await key(env), enc.encode(payload));
   return `${payload}.${b64url(sig)}`;
 }
 
-// → voter id (number) or null. Constant-time via crypto.subtle.verify.
-export async function verifyVoterToken(env, token) {
+// → voter id (number) or null: null for a bad signature AND for a token whose time is up (at or after
+// its expiry second). Constant-time via crypto.subtle.verify.
+export async function verifyVoterToken(env, token, nowMs = Date.now()) {
   const k = await key(env);
   if (typeof token !== "string" || token.length > 200) return null;
-  const m = /^v1\.([1-9][0-9]{0,14})\.([A-Za-z0-9_-]{43})$/.exec(token);
+  const m = /^v2\.([1-9][0-9]{0,14})\.([1-9][0-9]{0,11})\.([A-Za-z0-9_-]{43})$/.exec(token);
   if (!m) return null;
   let sig;
-  try { sig = fromB64url(m[2]); } catch { return null; }
-  const ok = await crypto.subtle.verify("HMAC", k, sig, enc.encode(`v1.${m[1]}`));
-  return ok ? Number(m[1]) : null;
+  try { sig = fromB64url(m[3]); } catch { return null; }
+  const ok = await crypto.subtle.verify("HMAC", k, sig, enc.encode(`v2.${m[1]}.${m[2]}`));
+  if (!ok || Number(m[2]) * 1000 <= nowMs) return null;
+  return Number(m[1]);
 }
 
 export function bearer(request) {

@@ -68,7 +68,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!args.env) { console.error("STOPPED: say which data: --env local | preview | production"); process.exit(2); }
   const target = targets(args.env);
   // --party: the holiday party's tally, its own songs only (the vote the page shows while the party is on).
-  const tracks = (await d1(target, "SELECT id, slug, label, source_name FROM tracks WHERE active = 1")).filter((t) => !args.party || t.source_name.startsWith(PARTY_TRACK_PREFIX));
+  const tracks = (await d1(target, "SELECT id, slug, label, source_name, created_at FROM tracks WHERE active = 1")).filter((t) => !args.party || t.source_name.startsWith(PARTY_TRACK_PREFIX));
   // The party's votes count only after the 6-digit email code (Scooter, 18 Nov 2026), entered before
   // voting closed (19 Nov 2026: "make sure votes after the cutoff don't count"), as on the page.
   // The end is the team's saved one when they moved it on /team (party_window_changes), else the default.
@@ -92,12 +92,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`Written: ${dir}/entries.csv and entry-members.csv`);
     process.exit(0);
   }
-  const tally = computeTally(tracks, events, Object.fromEntries(commentRows.map((r) => [r.track_id, r.n])));
+  // The party's tie-break is its published rule: the tied track entered first wins (rules section 5).
+  const tally = computeTally(tracks, events, Object.fromEntries(commentRows.map((r) => [r.track_id, r.n])), { tieBreak: args.party ? "entered" : "reached" });
   fs.writeFileSync(path.join(dir, "tally.csv"), tallyCsv(tally));
   fs.writeFileSync(path.join(dir, "contacts.csv"), contactsCsv(voters), { mode: 0o600 });
   const top = tally[0];
   const tied = tally.filter((r) => r.likes === top.likes).length;
   console.log(`${args.env}: ${tally.length} track(s), ${events.length} like event(s), ${voters.length} voter(s) (${voters.filter((v) => v.flagged).length} flagged, ${voters.filter((v) => v.verified).length} verified by email code).`);
-  console.log(`Leader: ${top.label} with ${top.likes} like(s)${tied > 1 ? ` — ${tied} tracks tied; order is by the PROPOSED tie-break (first to reach the count)` : ""}.`);
+  console.log(`Leader: ${top.label} with ${top.likes} like(s)${tied > 1 ? ` — ${tied} tracks tied; order is by ${args.party ? "the rules' tie-break (the tied track entered first wins)" : "the PROPOSED tie-break (first to reach the count)"}` : ""}.`);
   console.log(`Written: ${dir}/tally.csv and contacts.csv${entries.length > 0 ? ", entries.csv and entry-members.csv" : ""}`);
 }

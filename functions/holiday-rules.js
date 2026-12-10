@@ -1,5 +1,5 @@
-// /holiday-rules: the DRAFT rules for the holiday contest are served only where the party is on
-// (preview), never in production until Scooter sends the final rules and says go live.
+// /holiday-rules: Scooter's final Official Rules for the holiday contest (9 Dec 2026), served only where
+// the party is on (preview), and in production only once Scooter says go live (HOLIDAY_EVENT).
 import { holidayOn } from "./_lib/party.js";
 
 export async function onRequest(context) {

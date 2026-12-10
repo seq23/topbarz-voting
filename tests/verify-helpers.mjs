@@ -6,7 +6,7 @@ export const RESEND_STUB = "https://resend.stub.test/emails";
 export const TEST_MAIL_KEY = "re_test_key_not_a_real_one";
 export const VERIFY_ENV = { EMAIL_VERIFICATION: "on", RESEND_API_KEY: TEST_MAIL_KEY, RESEND_ENDPOINT: RESEND_STUB };
 // What a voter token looks like, anywhere in an answer.
-export const TOKEN_RE = /v1\.[0-9]+\.[A-Za-z0-9_-]{43}/;
+export const TOKEN_RE = /v[12]\.[0-9]+(\.[0-9]+)?\.[A-Za-z0-9_-]{43}/; // the voter token, today v2 (with its end), and the old v1
 
 const dnsJson = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { "content-type": "application/dns-json" } });
 export const dns = {

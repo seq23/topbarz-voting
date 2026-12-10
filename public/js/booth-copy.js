@@ -22,7 +22,7 @@ export const COPY = {
   logNobody: "nobody on it yet",
   logEmpty: "Nothing uploaded today yet.",
   logFailed: "The log did not load.",
-  uploadTeamOnly: "Party uploads are for the signed-in team. Sign in on the team page, then try again.",
+  uploadTeamOnly: "Uploads are for the signed-in team. Sign in on the team page, then try again.",
   logTeamOnly: "This list is for the signed-in team. Each code still shows above as its upload finishes.",
   // The people (4 Oct 2026): how many entered the code on /track, and whether all opted in to the vote. Never a name.
   nobody: "nobody yet",

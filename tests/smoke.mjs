@@ -162,7 +162,13 @@ try {
   const ME = "artist@example.com";
   const enter = (code, email = ME, ip = `203.0.113.${addr++}`) => j(`/api/booth/tracks/${code}/enter`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ email }) });
   const look = (code, ip) => enter(code, ME, ip);
-  const sendFile = (name, bytes, type) => fetch(base + "/api/booth/tracks", { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-type": type, "content-length": String(bytes.length), "cf-connecting-ip": "203.0.113.9" }, body: bytes }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  // Uploads are the signed-in team's, party on or off (10 Dec 2026): the team member seeded above (id 1),
+  // signed with the smoke's own secret, as /team's verify would.
+  const crewToken = await signTeamToken({ VOTER_TOKEN_SECRET: "smoke-only-not-a-secret" }, 1, Math.floor(Date.now() / 1000));
+  const anonUpload = () => fetch(base + "/api/booth/tracks", { method: "POST", headers: { "x-file-name": "TEST.mp3", "content-type": "audio/mpeg", "content-length": "1", "cf-connecting-ip": "203.0.113.8" }, body: new Uint8Array([0x49]) }).then(async (r) => ({ status: r.status, text: await r.text() }));
+  const anonOff = await anonUpload();
+  ok(anonOff.status === 401 && /team_sign_in/.test(anonOff.text) && !/"code"/.test(anonOff.text), `party off: an anonymous upload is refused (${anonOff.status}) with no code`);
+  const sendFile = (name, bytes, type) => fetch(base + "/api/booth/tracks", { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-type": type, "content-length": String(bytes.length), "cf-connecting-ip": "203.0.113.9", authorization: `Bearer ${crewToken}` }, body: bytes }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
   // A small WAV made here: a RIFF header, then a second of silence.
   const wavBytes = Buffer.alloc(44 + 8000);
   wavBytes.write("RIFF", 0); wavBytes.writeUInt32LE(36 + 8000, 4); wavBytes.write("WAVEfmt ", 8); wavBytes.writeUInt32LE(16, 16); wavBytes.writeUInt16LE(1, 20); wavBytes.writeUInt16LE(1, 22);
@@ -223,8 +229,6 @@ try {
   const strangerLog = await fetch(base + "/api/booth/tracks", { headers: { "cf-connecting-ip": "203.0.113.29" } });
   const strangerText = await strangerLog.text();
   ok(strangerLog.status === 401 && /team_sign_in/.test(strangerText) && !strangerText.includes(up.body.code) && !strangerText.includes(lastCode), `GET /api/booth/tracks refuses a stranger (${strangerLog.status}) with no code in the answer`);
-  // The team member seeded above (id 1), signed with the smoke's own secret, as /team's verify would.
-  const crewToken = await signTeamToken({ VOTER_TOKEN_SECRET: "smoke-only-not-a-secret" }, 1, Math.floor(Date.now() / 1000));
   const crewLog = () => ({ headers: { authorization: `Bearer ${crewToken}` } });
   const logRes = await j("/api/booth/tracks", { headers: { authorization: `Bearer ${crewToken}`, "cf-connecting-ip": "203.0.113.30" } });
   ok(logRes.status === 200 && logRes.body.tracks.length === 1 + realUploads && logRes.body.tracks[0].code === lastCode && logRes.body.tracks.at(-1).code === up.body.code && logRes.body.tracks.every((t) => /^\d{12}$/.test(t.code) && t.opened === 1 && !("media_key" in t)), `GET /api/booth/tracks with a team token lists the ${1 + realUploads} uploads, newest first, each opened once, no key`);
@@ -318,7 +322,7 @@ try {
   ok((await j("/api/voters")).status === 405, "GET /api/voters is a 405");
 
   // The gate with email codes on: no token until the emailed code comes back.
-  const tokenIn = (r) => /v1\.\d+\.[A-Za-z0-9_-]{43}/.test(JSON.stringify(r.body));
+  const tokenIn = (r) => /v2\.\d+\.\d+\.[A-Za-z0-9_-]{43}/.test(JSON.stringify(r.body));
   const dead = await post("/api/voters", { name: "No Mail", email: "someone@no-mail.example", city: "Brooklyn" });
   ok(dead.status === 400 && dead.body.error === "undeliverable_email" && mailbox.length === 0, "a domain that cannot receive mail is refused, and nothing is sent");
   const asked = await post("/api/voters", { name: "Smoke Tester", email: "Smoke.Tester@Example.com ", city: "Brooklyn" });
@@ -331,7 +335,7 @@ try {
   const wrong = await post("/api/voters/verify", { email: "smoke.tester@example.com", code: code === "000000" ? "000001" : "000000" });
   ok(wrong.status === 400 && wrong.body.error === "wrong_code" && wrong.body.tries_left === 4 && !tokenIn(wrong), "POST /api/voters/verify refuses a wrong code and says the tries left");
   const gate = await post("/api/voters/verify", { email: "smoke.tester@example.com", code });
-  ok(gate.status === 200 && gate.body.verification === "verified" && /^v1\.\d+\./.test(gate.body.token) && gate.body.voter.first_name === "Smoke", "the right code returns a signed token and a first name");
+  ok(gate.status === 200 && gate.body.verification === "verified" && /^v2\.\d+\.\d+\./.test(gate.body.token) && gate.body.voter.first_name === "Smoke", "the right code returns a signed token and a first name");
   const token = gate.body.token;
   ok((await post("/api/likes", { track: "smoke" })).status === 401, "POST /api/likes without a token is a 401");
   const like = await post("/api/likes", { track: "smoke" }, token);
@@ -417,7 +421,7 @@ try {
   const s5 = await j("/api/state");
   ok(s5.body.voting_starts_at === "2020-01-01T00:00:00.000Z" && s5.body.open === true, "the smoke server's start is moved to the past by its binding, so the vote is open; /api/state carries both");
   const sendEntryFile = (name, bytes, type, ip = "203.0.113.200") => fetch(base + "/api/entries/upload", { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-type": type, "content-length": String(bytes.length), "cf-connecting-ip": ip }, body: bytes }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
-  const entryFields = { first_name: "Zora", last_name: "Entrant", city: "Atlanta", email: "smoke.entrant@example.com", phone: "(404) 555-0100", in_group: true, members: [{ first_name: "Pal", last_name: "Mate", email: "pal.mate@example.com" }], agree: true, website: "", over_21: true };
+  const entryFields = { first_name: "Zora", last_name: "Entrant", city: "Atlanta", email: "smoke.entrant@example.com", phone: "(404) 555-0100", in_group: true, members: [{ first_name: "Pal", last_name: "Mate", email: "pal.mate@example.com" }], agree: true, website: "", agree_terms: true };
   const sendEntry = (body, ip = "203.0.113.201") => j("/api/entries", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify(body) });
   const badType = await sendEntryFile("notes.pdf", Buffer.from("%PDF-1.4"), "application/pdf");
   ok(badType.status === 415 && badType.body.error === "not_audio", "POST /api/entries/upload refuses a PDF");
@@ -454,29 +458,34 @@ try {
   await stopServer();
   holiday = "on";
   await startServer();
-  for (const page of ["/join", "/team", "/join-qr", "/holiday-rules", "/img/partners/flow-music.png", "/img/partners/dick-and-janes.png", "/img/partners/blitz-and-bubbles.png"]) {
+  for (const page of ["/join", "/team", "/join-qr", "/holiday-rules", "/holiday-terms", "/img/partners/google-flow-music.png", "/img/partners/dick-and-janes.png", "/img/partners/blitz-and-bubbles.png"]) {
     const r = await fetch(base + page);
     await r.arrayBuffer();
     ok(r.status === 200 && /text\/html|image\/png/.test(r.headers.get("content-type") ?? ""), `${page} is served (${r.status})`);
   }
   ok((await j("/api/party")).body?.on === true, "GET /api/party says the party is on");
+  const anonOn = await anonUpload();
+  ok(anonOn.status === 401 && /team_sign_in/.test(anonOn.text), `party on: an anonymous upload is refused too (${anonOn.status})`);
+  for (const page of ["/rules", "/entry"]) { const r = await fetch(base + page, { redirect: "manual" }); await r.arrayBuffer(); ok(r.status === 302 && r.headers.get("location") === "/holiday-rules", `with the party on, ${page} (CultureCon's prize) sends people to /holiday-rules (${r.status})`); }
   // "Remove everything CultureCon" (Scooter, 17 Nov 2026) holds before any script runs: a link
   // preview reads the HTML only, so the server writes the party's words into it (functions/index.js).
   const dressed = await fetch(base + "/");
   const dressedText = await dressed.text();
   ok(dressed.status === 200 && !/culturecon|october 11/i.test(dressedText), `with the party on, GET / has no CultureCon and no October date anywhere, meta tags included${/culturecon/i.test(dressedText) ? ` (found: ${dressedText.match(/.{0,60}culturecon.{0,40}/i)[0]})` : ""}`);
-  ok(dressedText.includes('<meta property="og:title" content="Vote for your favorite Christmas jingle | Top Barz">') && /Dick (&amp;|&) Jane/.test(dressedText) && !/stand-in-mark|bar tab/.test(dressedText) && !/December 18/.test(dressedText) && dressedText.includes("JUMP IN THE BOOTH") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(dressedText) && dressedText.includes(`<strong id="tbz-ends">${formatEndsLine(Date.parse(SMOKE_ENDS_AT), "America/Los_Angeles")}</strong>`) && !/id="tbz-countdown-row"[^>]*hidden/.test(dressedText), "the link preview and the page carry the party's words, the prize (9 Dec 2026), the end (this server's, by its binding) in Pacific time and the countdown");
+  ok(dressedText.includes('<meta property="og:title" content="Vote for your favorite Christmas jingle | Top Barz">') && /Dick (&amp;|&) Jane/.test(dressedText) && !/stand-in-mark|bar tab/.test(dressedText) && !/December 18/.test(dressedText) && dressedText.includes("JUMP IN THE BOOTH") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(dressedText) && dressedText.includes(`<strong id="tbz-ends">${formatEndsLine(Date.parse(SMOKE_ENDS_AT), "America/Los_Angeles")}</strong>`) && !/id="tbz-countdown-row"[^>]*hidden/.test(dressedText), "the link preview and the page carry the party's words, the prize (Sequoia's ruling of 10 Dec 2026), the end (this server's, by its binding) in Pacific time and the countdown");
   ok((dressed.headers.get("content-security-policy") ?? "").includes("script-src 'self'"), "the dressed page keeps its content security policy");
-  ok(/aria-labelledby="tbz-rules-title"[\s\S]*?<\/ul><p class="foot-links"><a href="\/holiday-rules">[^<]+<\/a><\/p>/.test(dressedText), "the voting page links the contest's official rules under its rules (9 Dec 2026)");
+  ok(/aria-labelledby="tbz-rules-title"[\s\S]*?<\/ul><p class="foot-links"><a href="\/holiday-rules">[^<]+<\/a> <a href="\/holiday-terms">[^<]+<\/a><\/p>/.test(dressedText), "the voting page links the official rules and the guest recording terms under its rules");
+  const shortRules = (/aria-labelledby="tbz-rules-title"[\s\S]*?<\/ul>/.exec(dressedText) ?? [""])[0];
+  ok(shortRules.includes("potential winner") && !/most likes when voting closes wins|One like per track for each email/.test(shortRules), "the voting page's short rules are the official rules in brief, CultureCon's lines gone");
   const priv = await fetch(base + "/privacy");
   const privText = await priv.text();
-  ok(priv.status === 200 && !/culturecon/i.test(privText) && privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team"), "with the party on, /privacy is the party's DRAFT note (what /join collects, who sees it) with no CultureCon");
-  const g1 = await post("/api/party/join", { name: "Smoke Ava", phone: "555 010 2030", email: "ava@example.com", city: "Brooklyn", website: "", over_21: true });
+  ok(priv.status === 200 && !/culturecon/i.test(privText) && !privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team") && privText.includes('href="/holiday-terms"') && privText.includes("info@topbarz.xyz"), "with the party on, /privacy is the party's note (what /join collects, who sees it, the guest terms, the contact the rules name) with no CultureCon and no DRAFT");
+  const g1 = await post("/api/party/join", { name: "Smoke Ava", phone: "555 010 2030", email: "ava@example.com", city: "Brooklyn", website: "", agree_terms: true });
   ok(g1.status === 201 && g1.body.session.size === 1 && !("code" in g1.body.session) && !JSON.stringify({ ...g1.body, guest_key: "" }).includes("555"), "POST /api/party/join signs up one person: no code, no phone in the answer");
-  ok((await post("/api/party/join", { guests: [{ name: "Smoke Cy", phone: "555 010 6070", email: "cy@example.com", city: "Bronx" }, { name: "Smoke Di", phone: "555 010 8090", email: "di@example.com", city: "Bronx" }], website: "", over_21: true })).status === 400, "a group sign-up is refused: everyone signs up on their own");
+  ok((await post("/api/party/join", { guests: [{ name: "Smoke Cy", phone: "555 010 6070", email: "cy@example.com", city: "Bronx" }, { name: "Smoke Di", phone: "555 010 8090", email: "di@example.com", city: "Bronx" }], website: "", agree_terms: true })).status === 400, "a group sign-up is refused: everyone signs up on their own");
   ok((await post("/api/party/me", { guest_key: g1.body.guest_key })).body?.session?.status === "waiting", "POST /api/party/me reads it back");
-  await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", over_21: true });
-  const twice = await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", over_21: true });
+  await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", agree_terms: true });
+  const twice = await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", agree_terms: true });
   ok(twice.status === 409 && twice.body.error === "already_in_line" && /One place at a time/.test(twice.body.message), "the same email while in line is refused, in words");
   ok((await j("/api/party/team/line")).status === 401, "the team's line refuses anyone not signed in");
   for (const file of ["line.csv", "songs.csv"]) { const r = await j(`/api/party/team/export/${file}`); ok(r.status === 401 && !/555|@example/.test(JSON.stringify(r.body)), `GET /api/party/team/export/${file} refuses anyone not signed in, with no detail`); }

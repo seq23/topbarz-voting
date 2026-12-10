@@ -1,6 +1,7 @@
 // The booth: an engineer hands a finished recording back by a code (while the holiday party is on, TBZ + the
 // order number, TBZ1, TBZ2 …, Sequoia 9 Dec 2026; else 12 digits; 4 for a song from before 27 Nov 2026).
-//   POST /api/booth/tracks         the raw file (not multipart), streamed into R2 → { code, file_name, uploaded_at }
+//   POST /api/booth/tracks         the raw file (not multipart), streamed into R2 → { code, file_name, uploaded_at };
+//                                  the signed-in team only, party on or off (401 team_sign_in; 10 Dec 2026)
 //   GET  /api/booth/tracks         the log, newest first, at most 200 rows: the signed-in team only (a team token,
 //                                  functions/_lib/team.js requireMember; 401 team_sign_in for anyone else), because
 //                                  every row carries its song's code (27 Nov 2026)
@@ -53,10 +54,11 @@ const segments = (params) => (Array.isArray(params?.path) ? params.path : [param
 
 async function upload(context) {
   const { request, env } = context;
-  // While the party is on, only the signed-in team uploads (4 Dec 2026, the review's note C): an upload
-  // lands on the next take's people, so a stranger's POST could otherwise claim a take. Off-party, the
-  // booth stays open as before (audio only, rate-limited).
-  if (holidayOn(env)) await requireMember(request, env);
+  // Only the signed-in team uploads, party on or off (10 Dec 2026: an anonymous POST on production, party
+  // off, wrote a file to R2 and got a booth code back). On the party an upload also lands on the next
+  // take's people, so a stranger's POST could claim a take. A team token (functions/_lib/team.js, 30 days)
+  // or 401 team_sign_in, before anything is read, reserved or stored.
+  await requireMember(request, env);
   const fileName = cleanFileName(request.headers.get("x-file-name"));
   if (!fileName) throw new HttpError(400, "file_name_required", "Send the file's name in the x-file-name header.");
   const ext = audioExtension(fileName);
@@ -214,7 +216,7 @@ async function contestFor(env, code, email, now, song) {
 }
 // The song's entry is the whole song's (Scooter, 19 Nov 2026: "Any group member can enter or withdraw
 // it for everyone. Show who last changed it, and preserve its votes if it's withdrawn and entered
-// again."; preview only until he settles the waiver question). Anyone on the song (403 not_attached
+// again."; his final rules, sections 2 and 9, settle the waiver question). Anyone on the song (403 not_attached
 // otherwise: typing the code is not enough) who signed up at /join ticks Enter, agreeing to the
 // linked rules: who, when and which rules are kept on the booth row, the change is a row in
 // booth_contest_changes, and the song is in the vote. Anyone on it unticks: out for everyone, the

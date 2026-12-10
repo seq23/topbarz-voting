@@ -106,7 +106,7 @@ export function clockWords(iso, locale) {
 export function joinPayload(fields, website = "") {
   const t = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
   const f = fields ?? {};
-  const body = { name: t(f.name), phone: t(f.phone), email: t(f.email).toLowerCase(), city: t(f.city), instagram: t(f.instagram), over_21: f.over21 === true, website };
+  const body = { name: t(f.name), phone: t(f.phone), email: t(f.email).toLowerCase(), city: t(f.city), instagram: t(f.instagram), agree_terms: f.agree === true, website };
   return { body, problem: slotProblem(body) };
 }
 // One slot's first problem, or null.
@@ -115,7 +115,7 @@ export function slotProblem(g) {
   if (String(g.phone).replace(/\D/g, "").length < 7) return { field: "phone", key: "needPhone" };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(g.email)) return { field: "email", key: "needEmail" };
   if (!g.city) return { field: "city", key: "needCity" };
-  if (g.over_21 !== true) return { field: "over_21", key: "needAge" };
+  if (g.agree_terms !== true) return { field: "agree_terms", key: "needAgree" };
   return null;
 }
 

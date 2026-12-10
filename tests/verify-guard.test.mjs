@@ -121,8 +121,8 @@ test("GUARD: a gate token is made in one place, reached only by a correct code, 
   assert.ok(sources.length >= 14, `read ${sources.length} files`);
   // signVoterToken with a real voter id appears once (openSession); the other calls are the
   // "is there a secret" probe, signVoterToken(env, 1), whose result is thrown away.
-  const signs = sources.flatMap((p) => [...read(p).matchAll(/signVoterToken\(([^)]*)\)/g)].map((m) => `${p}: ${m[1]}`)).filter((s) => !/token\.js: env, voterId$/.test(s));
-  assert.deepEqual(signs.sort(), ["functions/api/voters.js: env, 1", "functions/api/voters.js: env, voter.id", "functions/api/voters/verify.js: env, 1"]);
+  const signs = sources.flatMap((p) => [...read(p).matchAll(/signVoterToken\(([^)]*)\)/g)].map((m) => `${p}: ${m[1]}`)).filter((s) => !/token\.js: env, voterId, expiresAtMs = sessionExpiresAtMs\(Date\.now\($/.test(s));
+  assert.deepEqual(signs.sort(), ["functions/api/voters.js: env, 1", "functions/api/voters.js: env, voter.id, expiresAtMs", "functions/api/voters/verify.js: env, 1"]);
   assert.ok(!/=\s*await signVoterToken\(env, 1\)|return\s+(await\s+)?signVoterToken\(env, 1\)/.test(read("functions/api/voters.js") + read("functions/api/voters/verify.js")), "the probe's token is never used");
   const sessions = sources.flatMap((p) => [...read(p).matchAll(/^.*\bopenSession\(.*$/gm)].map((m) => `${p}: ${m[0].trim()}`)).filter((s) => !/export async function openSession/.test(s));
   assert.deepEqual(sessions.sort(), [

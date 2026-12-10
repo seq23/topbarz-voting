@@ -23,7 +23,7 @@ import { LINE_POLL_MS, STATUS, TEAM_KEY, TEAM_TABS, UNDO_MS, clockWords, dashboa
 import { COPY } from "./team-copy.js";
 
 const els = Object.fromEntries([
-  "headline", "loading", "off", "off-title", "off-note", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
+  "headline", "loading", "off", "off-title", "off-note", "off-signed", "off-upload", "off-upload-link", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
   "board", "who", "signout", "next-label", "next", "after-label", "after", "line-note", "line", "waiting-title", "booth-title", "booth-intro", "booth-none", "booth", "upload-title", "upload-intro", "upload-none", "upload", "done-title", "done",
   "songs-title", "songs-intro", "songs-none", "songs",
   "export-title", "export-intro", "export-line", "export-songs", "export-msg",
@@ -31,17 +31,19 @@ const els = Object.fromEntries([
   "gifs-shown", "gifs-shown-label", "gifs-remove-all", "photos-title", "photos-intro", "photos-add", "photos-add-text", "photos-msg", "photos", "photos-none",
   "members-title", "members-intro", "members", "add-form", "add", "add-label", "add-go", "add-msg",
   "nav", "tab-dashboard", "tab-line", "tab-songs", "tab-gallery", "tab-more", "dash-title", "firstrun", "counts", "voting-now", "links-title", "links", "dir-title", "dir-find", "dir-find-label", "dir-note", "dir", "line-title", "line-help",
-  "window-title", "window-now", "window-form", "window-opens", "window-opens-label", "window-closes", "window-closes-label", "window-save", "window-default", "window-msg", "window-log",
+  "window-title", "window-rules", "window-now", "window-form", "window-opens", "window-opens-label", "window-closes", "window-closes-label", "window-save", "window-default", "window-msg", "window-log",
   "person", "person-title", "person-list", "person-close", "confirm", "confirm-title", "confirm-note", "confirm-yes", "confirm-no", "toast", "toast-text", "undo",
   "repoint", "repoint-title", "repoint-intro", "repoint-find", "repoint-find-label", "repoint-list", "repoint-note", "repoint-note-label", "repoint-msg", "repoint-save", "repoint-cancel",
 ].map((id) => [id.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), $(`tbz-team-${id}`)]));
 
 const app = { token: null, me: "", sessions: [], takes: [], timer: null, pending: null, undo: null, undoTimer: null, resendTimer: null, platform: detectPlatform(navigator), gifs: [], gifsShown: true, gifTimer: null, songs: [], guests: [], repoint: null, window: null, photos: [], tab: "dashboard", loaded: false };
-const ZONE = HOLIDAY.dates.zone;
+// The window in the zones the official rules use: it opens in Eastern time and closes in Pacific time.
+const OPENS_ZONE = HOLIDAY.dates.opensZone;
+const ZONE = HOLIDAY.dates.closesZone;
 
 // ── The words
 document.title = `${COPY.headline} | Top Barz`;
-const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", windowTitle: "windowTitle", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
+const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", windowTitle: "windowTitle", windowRules: "windowRules", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
 for (const [el, key] of Object.entries(words)) if (key) els[el].textContent = COPY[key];
 els.offTitle.textContent = HOLIDAY.off;
 els.offNote.textContent = HOLIDAY.offNote;
@@ -116,7 +118,7 @@ els.codeForm.addEventListener("submit", async (ev) => {
     app.me = data.member.email;
     keep(app.token, app.me);
     sayIn("");
-    openBoard();
+    if (app.partyOn) openBoard(); else showSignedOff();
   } catch (err) {
     sayIn(err?.message);
     els.code.focus();
@@ -594,19 +596,20 @@ els.addForm.addEventListener("submit", async (ev) => {
   els.addGo.disabled = false;
 });
 
-// ── The voting window, in Pacific time (Sequoia, 9 Dec 2026)
+// ── The voting window: the opening in Eastern time, the close in Pacific time (official rules, section 3)
 const when = (iso) => (iso ? formatEndsLine(Date.parse(iso), ZONE) : "");
+const whenOpens = (iso) => (iso ? formatEndsLine(Date.parse(iso), OPENS_ZONE) : "");
 function setWindow(w) {
   if (!w || typeof w !== "object") return;
   const first = !app.window;
   app.window = w;
-  els.windowNow.textContent = COPY.windowNow.replace("{opens}", when(w.starts_at)).replace("{closes}", when(w.ends_at));
+  els.windowNow.textContent = COPY.windowNow.replace("{opens}", whenOpens(w.starts_at)).replace("{closes}", when(w.ends_at));
   // The boxes are filled from the server once, and again after a save: never over what someone is typing.
   if (first || !els.windowForm.contains(document.activeElement)) {
-    els.windowOpens.value = msToZoneLocal(Date.parse(w.starts_at), ZONE);
+    els.windowOpens.value = msToZoneLocal(Date.parse(w.starts_at), OPENS_ZONE);
     els.windowCloses.value = msToZoneLocal(Date.parse(w.ends_at), ZONE);
   }
-  els.windowLog.replaceChildren(...(w.changes ?? []).map((c) => h("li", {}, h("span", { class: "log-meta", text: COPY.windowLog.replace("{time}", clockWords(c.at)).replace("{by}", c.by || COPY.someone).replace("{after}", COPY.windowNow.replace("{opens}", when(c.after.starts_at)).replace("{closes}", when(c.after.ends_at))) }))));
+  els.windowLog.replaceChildren(...(w.changes ?? []).map((c) => h("li", {}, h("span", { class: "log-meta", text: COPY.windowLog.replace("{time}", clockWords(c.at)).replace("{by}", c.by || COPY.someone).replace("{after}", COPY.windowNow.replace("{opens}", whenOpens(c.after.starts_at)).replace("{closes}", when(c.after.ends_at))) }))));
   drawVotingNow();
 }
 const sayWindow = (text) => { els.windowMsg.textContent = text; els.windowMsg.hidden = !text; };
@@ -629,17 +632,17 @@ function askWindow(startsMs, endsMs) {
   if (!Number.isFinite(startsMs)) { sayWindow(COPY.windowOpens); els.windowOpens.focus(); return; }
   if (!Number.isFinite(endsMs)) { sayWindow(COPY.windowCloses); els.windowCloses.focus(); return; }
   sayWindow("");
-  const title = COPY.confirmWindow.replace("{opens}", formatEndsLine(startsMs, ZONE)).replace("{closes}", formatEndsLine(endsMs, ZONE));
+  const title = COPY.confirmWindow.replace("{opens}", formatEndsLine(startsMs, OPENS_ZONE)).replace("{closes}", formatEndsLine(endsMs, ZONE));
   confirmThen(title, () => saveWindow(startsMs, endsMs), { tone: endsMs <= Date.now() ? "stop" : "go", note: endsMs <= Date.now() ? COPY.confirmWindowPast : "" });
 }
-els.windowForm.addEventListener("submit", (ev) => { ev.preventDefault(); askWindow(zoneLocalToMs(els.windowOpens.value, ZONE), zoneLocalToMs(els.windowCloses.value, ZONE)); });
+els.windowForm.addEventListener("submit", (ev) => { ev.preventDefault(); askWindow(zoneLocalToMs(els.windowOpens.value, OPENS_ZONE), zoneLocalToMs(els.windowCloses.value, ZONE)); });
 els.windowDefault.addEventListener("click", () => { const d = app.window?.default; if (d) askWindow(Date.parse(d.starts_at), Date.parse(d.ends_at)); });
 
 // ── The dashboard: live counts, whether voting is open, quick links and the directory
 function drawVotingNow() {
   const w = app.window;
   if (!w) { els.votingNow.textContent = COPY.votingUnknown; return; }
-  els.votingNow.textContent = w.closed ? COPY.votingClosedAt.replace("{when}", when(w.ends_at)) : w.open ? COPY.votingOpenUntil.replace("{when}", when(w.ends_at)) : COPY.votingOpensAt.replace("{when}", when(w.starts_at));
+  els.votingNow.textContent = w.closed ? COPY.votingClosedAt.replace("{when}", when(w.ends_at)) : w.open ? COPY.votingOpenUntil.replace("{when}", when(w.ends_at)) : COPY.votingOpensAt.replace("{when}", whenOpens(w.starts_at));
 }
 const LINKS = [
   ["linkLine", "#line"], ["linkUpload", "/upload"], ["linkSongs", "#songs"], ["linkGallery", "#gallery"], ["linkWindow", "#window"], ["linkDownloads", "#downloads"], ["linkTeam", "#team"],
@@ -690,9 +693,20 @@ async function openBoard() {
   searchGifs();
 }
 
-view("loading");
-if (!(await festive())) {
+// With the party off, the team still signs in, for booth uploads (10 Dec 2026); the dashboard stays the party's.
+function showSignedOff() {
   view("off");
+  els.offSigned.textContent = COPY.offSignedIn.replace("{email}", app.me);
+  els.offUploadLink.textContent = COPY.offUpload;
+  els.offSigned.hidden = false;
+  els.offUpload.hidden = false;
+}
+
+view("loading");
+app.partyOn = await festive();
+if (!app.partyOn) {
+  const kept = saved();
+  if (kept) { app.token = kept.token; app.me = kept.email ?? ""; showSignedOff(); } else { els.signinIntro.textContent = COPY.offSignIn; view("signin"); }
 } else {
   const kept = saved();
   if (kept) { app.token = kept.token; app.me = kept.email ?? ""; openBoard(); } else { view("signin"); }

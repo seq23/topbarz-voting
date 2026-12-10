@@ -306,9 +306,15 @@ export function voterRecord(response) {
   return { token, first_name: typeof first === "string" ? first.slice(0, 30) : "" };
 }
 
+// "v2.<voter id>.<expires, epoch seconds>.<signature>" (functions/_lib/token.js). The old never-ending
+// "v1." tokens are not voter tokens any more: the server refuses them, so the page forgets them.
 export function isVoterToken(token) {
-  return typeof token === "string" && /^v1\.[1-9][0-9]{0,14}\.[A-Za-z0-9_-]{43}$/.test(token);
+  return typeof token === "string" && /^v2\.[1-9][0-9]{0,14}\.[1-9][0-9]{0,11}\.[A-Za-z0-9_-]{43}$/.test(token);
 }
+// When a voter token ends, in ms (NaN for anything that is not one), and whether it is still on at `nowMs`.
+// The server decides (it refuses an ended token with 401); this only lets the page sign out on time.
+export const voterTokenEndsMs = (token) => (isVoterToken(token) ? Number(token.split(".")[2]) * 1000 : NaN);
+export const voterTokenLive = (token, nowMs) => voterTokenEndsMs(token) > nowMs;
 
 // ── The email code
 // What the field holds: digits only, six at most. So a pasted "123 456" or "123-456" is the code.

@@ -129,7 +129,7 @@ test("happy path: the gate emails a code and gives no token; the code gives the 
 
   const v = await check("HAPPY.path@example.com", ` ${sent.code.slice(0, 3)} ${sent.code.slice(3)} `);
   assert.equal(v.status, 200, v.text);
-  assert.deepEqual(Object.keys(v.body).sort(), ["liked", "returning", "token", "verification", "voter"]);
+  assert.deepEqual(Object.keys(v.body).sort(), ["expires_at", "liked", "returning", "token", "verification", "voter"]);
   assert.equal(v.body.verification, "verified");
   assert.equal(v.body.returning, false);
   assert.deepEqual(v.body.voter, { first_name: "Jane" });
@@ -313,7 +313,7 @@ test("the 50-a-day budget: the last email of the share goes out, then a NEW emai
 
   const res = await gate("budget.over@example.com");
   assert.equal(res.status, 200);
-  assert.deepEqual(Object.keys(res.body).sort(), ["liked", "reason", "returning", "token", "verification", "voter"]);
+  assert.deepEqual(Object.keys(res.body).sort(), ["expires_at", "liked", "reason", "returning", "token", "verification", "voter"]);
   assert.deepEqual([res.body.verification, res.body.reason, res.body.returning, res.body.liked], ["skipped", "mail_budget", false, []]);
   const r = await row("budget.over@example.com");
   assert.deepEqual([r.verified, r.unverified_reason], [0, "mail_budget"]);
@@ -471,7 +471,7 @@ test("switch off (or no mail key): the gate behaves exactly as before, and nothi
     const email = `legacy.${what}@no-such-domain-example.com`;
     const res = await gate(email, {}, off);
     assert.equal(res.status, 200, what);
-    assert.deepEqual(Object.keys(res.body).sort(), ["liked", "returning", "token", "voter"], `${what}: the answer it always gave`);
+    assert.deepEqual(Object.keys(res.body).sort(), ["expires_at", "liked", "returning", "token", "voter"], `${what}: the answer it always gave, with when the sign-in ends`);
     assert.deepEqual([res.body.voter, res.body.liked, res.body.returning], [{ first_name: "Jane" }, [], false]);
     const r = await row(email);
     assert.equal(await verifyVoterToken(env, res.body.token), r.id);

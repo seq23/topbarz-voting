@@ -10,9 +10,16 @@ export const COPY = {
   emailLabel: "Email",
   cityLabel: "City",
   instagramLabel: "Instagram (optional)",
-  // The contest's draft rules say entrants are 21 or older (9 Dec 2026): required, and kept with the sign-up.
-  ageLabel: "I am 21 or older",
-  needAge: "Tick the box to confirm you are 21 or older.",
+  // Scooter's final Guest Recording Terms (9 Dec 2026): the sign-up box reads, word for word, "I am 18 or
+  // older. I have read and agree to the Top Barz guest recording terms, including the recording,
+  // photo/video and marketing permissions described above." Required; when it was ticked, and which
+  // terms, are kept with the sign-up. The terms are linked just above the box (termsLead).
+  termsLead: "Read these before you record:",
+  termsLink: "Top Barz x Google Flow Music Guest Recording Terms",
+  agreeBefore: "I am 18 or older. I have read and agree to the ",
+  agreeLink: "Top Barz guest recording terms",
+  agreeAfter: ", including the recording, photo/video and marketing permissions described above.",
+  needAgree: "Tick the box to confirm you are 18 or older and agree to the guest recording terms.",
   send: "Get in line",
   sending: "Signing you up…",
   needName: "Enter your name.",

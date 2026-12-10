@@ -46,7 +46,7 @@ for (const page of ["/join", "/team", "/track", "/", "/upload", "/holiday-rules"
   if (r.status !== 200) fail(`${page} answered ${r.status}`);
   if (/lorem ipsum|\bTODO\b|coming soon|<title>[^<]*(error|not found)/i.test(r.text)) fail(`${page} carries placeholder or error text`);
 }
-for (const logo of ["flow-music", "dick-and-janes", "blitz-and-bubbles"]) {
+for (const logo of ["google-flow-music", "dick-and-janes", "blitz-and-bubbles"]) {
   const r = await fetch(`${base}/img/partners/${logo}.png`);
   if (r.status !== 200 || !/image\/png/.test(r.headers.get("content-type") ?? "")) fail(`the ${logo} logo answered ${r.status}`);
 }
@@ -126,18 +126,18 @@ const tag = `${Date.now().toString(36)}`;
 const person = (n, phone, city) => ({ name: `Test ${n} ${tag}`, phone, email: `first-run-${n.toLowerCase()}-${tag}@example.com`, city, instagram: "" });
 const guestA = person("Ava", "555 010 2030", "Brooklyn");
 const guestB = person("Bo", "555 010 4050", "Queens");
-const a = await req("/api/party/join", { method: "POST", body: { ...guestA, website: "", over_21: true } });
+const a = await req("/api/party/join", { method: "POST", body: { ...guestA, website: "", agree_terms: true } });
 if (a.status !== 201 || a.json?.session?.size !== 1) fail(`the sign-up: ${a.status} ${a.text.slice(0, 160)}`);
 if (/555|@example\.com|Brooklyn|Queens/.test(JSON.stringify({ ...a.json, guest_key: "" }))) fail("the sign-up answer carries a phone, an email or a city");
-const b = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "", over_21: true } });
+const b = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "", agree_terms: true } });
 if (b.status !== 201 || b.json?.session?.size !== 1) fail(`the second sign-up: ${b.status} ${b.text.slice(0, 160)}`);
-const group = await req("/api/party/join", { method: "POST", body: { guests: [guestA, guestB], website: "", over_21: true } });
+const group = await req("/api/party/join", { method: "POST", body: { guests: [guestA, guestB], website: "", agree_terms: true } });
 if (group.status !== 400) fail(`a group sign-up was not refused: ${group.status} ${group.text.slice(0, 120)}`);
 ok("two people signed up, each on their own (a group sign-up is refused), and the answers carry no phone or email");
 const reload = await req("/api/party/me", { method: "POST", body: { guest_key: a.json.guest_key } });
 if (reload.json?.session?.status !== "waiting") fail(`after a reload the sign-up reads ${reload.text.slice(0, 120)}`);
 ok(`a reload still shows the place, waiting, number ${reload.json.session.place}`);
-const twice = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "", over_21: true } });
+const twice = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "", agree_terms: true } });
 if (twice.status !== 409 || twice.json?.error !== "already_in_line") fail(`signing up again while in line answered ${twice.status} ${twice.text.slice(0, 120)}`);
 ok(`one place at a time, said out loud: "${twice.json.message}"`);
 

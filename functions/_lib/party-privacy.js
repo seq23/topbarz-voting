@@ -1,24 +1,25 @@
 // The privacy note while the holiday party is on (/privacy; functions/privacy.js writes it into the
-// page). Server-only, so it never weighs on the voting page's scripts. A DRAFT, like /holiday-rules:
-// Scooter's final rules pass covers it before go-live.
+// page). Server-only, so it never weighs on the voting page's scripts. Checked line by line against
+// Scooter's final Official Rules (section 8) and Guest Recording Terms (sections 3, 4 and 7), 10 Dec 2026.
 export const PARTY_PRIVACY = {
-  pageTitle: "Privacy note (DRAFT) | Top Barz",
-  description: "What the Top Barz Christmas party collects at sign-up and in the vote, why, and who sees it. Draft.",
+  pageTitle: "Privacy note | Top Barz",
+  description: "What the Top Barz Christmas party collects at sign-up and in the vote, why, and who sees it.",
   html: `<h1>Privacy note</h1>
-  <p class="draft-banner" role="note">DRAFT. This note is checked again with the final contest rules before the party goes live.</p>
   <p>This is the Top Barz Christmas party at Dick &amp; Jane's. Here is what we collect when you sign up for the booth and when you vote, and why.</p>
   <h2>When you sign up for the booth</h2>
   <ul>
     <li>Your name, phone number, email and city, and your Instagram if you give it. Everyone signs up on their own.</li>
+    <li>You tick one box: you are 18 or older and agree to the <a href="/holiday-terms">guest recording terms</a>. We keep when you ticked it and which terms were on the page.</li>
     <li>We use them to run the line, to text you when it is your turn, to put your song with the right people, to run the contest and to reach the winner.</li>
     <li>The signed-in Top Barz team sees your name, phone, email, city and Instagram on the line. A team member texts you from their own phone when it is your turn.</li>
     <li>Your phone and email are never shown on the site. Next to a song, people see first names only.</li>
-    <li>Your details stay in this site's own database. They are not sold, shared or added to any mailing list.</li>
+    <li>Your details stay in this site's own database. They are not sold. Signing up does not add you to Google Flow Music's, Dick &amp; Jane's or Blitz &amp; Bubbles' marketing lists. If you win, Top Barz arranges the prize with you and Blitz &amp; Bubbles.</li>
+    <li>In the booth, Google Flow Music and Top Barz may film, photograph and record your session, as the <a href="/holiday-terms">guest recording terms</a> say.</li>
   </ul>
   <h2>When you enter a song</h2>
   <ul>
     <li>We keep who ticked "Enter the contest" and when, and which version of the rules was on the page.</li>
-    <li>Someone who types a song's code can hear and download it. That does not put them on the song.</li>
+    <li>Once a song is in the contest, anyone can hear it on the voting page. Anyone on a song can also switch on Share, which gives it a link that anyone who has it can open, in the contest or not. Otherwise only the people on it can hear it, after entering the 6-digit code we email them. Typing a song's code never puts anyone on the song.</li>
   </ul>
   <h2>When you vote</h2>
   <ul>
@@ -34,6 +35,7 @@ export const PARTY_PRIVACY = {
     <li>GIFs come from GIPHY: a GIF search is sent to GIPHY, and a GIF loads from GIPHY's servers.</li>
   </ul>
   <h2>Questions, or want your details removed?</h2>
-  <p>Message <a href="https://www.instagram.com/topbarz.xyz" rel="noopener">@topbarz.xyz</a> on Instagram.</p>
+  <p>Email <a href="mailto:info@topbarz.xyz">info@topbarz.xyz</a>, or message <a href="https://www.instagram.com/topbarz.xyz" rel="noopener">@topbarz.xyz</a> on Instagram.</p>
+  <p>The contest's <a href="/holiday-rules">official rules</a> say how entries and votes are used (section 8).</p>
   <p><a class="btn btn-small" href="/">Back to the vote</a></p>`,
 };

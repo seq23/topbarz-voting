@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import * as booth from "../functions/api/booth/[[path]].js";
 import * as party from "../functions/api/party/[[path]].js";
 import * as state from "../functions/api/state.js";
@@ -35,7 +35,7 @@ const P = (p) => ({ path: p.split("/").filter(Boolean) });
 const post = (route, body, { ip = freshIp(), token, e = env } = {}) => call(party.onRequest, e, { method: "POST", path: `/api/party/${route}`, body, ip, token, params: P(route) });
 const get = (route, { token, e = env } = {}) => call(party.onRequest, e, { path: `/api/party/${route}`, token, params: P(route) });
 const slot = (name, email) => ({ name, phone: "(555) 010-2030", email, city: "Brooklyn", instagram: "" });
-const guest = (name, email, extra = {}) => post("join", { ...slot(name, email), website: "", over_21: true, ...extra });
+const guest = (name, email, extra = {}) => post("join", { ...slot(name, email), website: "", agree_terms: true, ...extra });
 // Everyone signs up on their own: [[name, email], …] → each one's sign-up.
 const signUps = async (people) => { for (const [n, e] of people) assert.equal((await guest(n, e)).status, 201, `${n} signs up`); };
 // Every booth call acts as a VERIFIED session for body.email (the code step done, helpers.songSession), as /track
@@ -46,8 +46,8 @@ const B = async (code, what, body, ip = freshIp(), e = env, { session = body?.em
 async function upload(name = "Holiday Jingle.mp3", headers = {}, e = env) {
   const bytes = new Uint8Array(1024).fill(7);
   const shown = e.HOLIDAY_EVENT === "on" && !("x-party-take" in headers) ? { "x-party-take": String((await station()).next?.key ?? "none") } : {};
-  // The booth page sends the signed-in team's token; a test that drops it passes authorization: "".
-  const team = e.HOLIDAY_EVENT === "on" && !("authorization" in headers) ? { authorization: `Bearer ${await teamToken()}` } : {};
+  // The booth page sends the signed-in team's token (party on or off); a test that drops it passes authorization: "".
+  const team = !("authorization" in headers) ? { authorization: `Bearer ${await teamToken()}` } : {};
   const h = new Headers({ "cf-connecting-ip": freshIp(), "x-file-name": name, "content-type": "audio/mpeg", "content-length": String(bytes.byteLength), ...shown, ...team, ...headers });
   const res = await booth.onRequest({ request: new Request("https://voting.test/api/booth/tracks", { method: "POST", headers: h, body: bytes }), env: e, params: { path: ["tracks"] }, waitUntil: () => {} });
   return { status: res.status, body: await res.json() };
@@ -80,7 +80,7 @@ const inVote = async (label) => (await stateNow()).tracks.some((t) => t.label ==
 test("rules: a sign-up is one person, with name, phone, email and city; Instagram is optional; a test or an old sign-up is flagged", () => {
   for (let i = 0; i < 300; i++) assert.ok(isSessionCode(randomSessionCode()));
   assert.ok(!/[IO0-9]/.test([...Array(300)].map(() => randomSessionCode()).join("")), "the place's own id has no look-alike characters");
-  const ok = parseSignUp({ name: " Jay  Smith ", phone: "+1 555 010 2030", email: "Jay@Example.com", city: "Brooklyn", instagram: "@jay.bars", over_21: true });
+  const ok = parseSignUp({ name: " Jay  Smith ", phone: "+1 555 010 2030", email: "Jay@Example.com", city: "Brooklyn", instagram: "@jay.bars", agree_terms: true });
   assert.deepEqual(ok.value, { guests: [{ name: "Jay Smith", phone: "+15550102030", email: "jay@example.com", city: "Brooklyn", instagram: "@jay.bars" }] });
   const base = { name: "A", phone: "5550102030", email: "a@b.co", city: "X" };
   for (const [field, body] of [["name", { name: "" }], ["phone", { phone: "call me" }], ["email", { email: "nope" }], ["city", { city: " " }], ["instagram", { instagram: "not a handle!" }], ["website", { website: "bot" }]]) {
@@ -88,8 +88,8 @@ test("rules: a sign-up is one person, with name, phone, email and city; Instagra
   }
   // No group setup on the guest side (Scooter, 18 Nov 2026): a list of several people is refused.
   assert.equal(parseSignUp({ guests: [base, { ...base, email: "b@b.co" }] }).error, "one_person");
-  assert.deepEqual(parseSignUp({ guests: [base], over_21: true }).value.guests.map((g) => g.email), ["a@b.co"], "a list of one is that one person");
-  assert.equal(parseSignUp({ guests: [base] }).field, "over_21", "and the 21+ tick is required (9 Dec 2026)");
+  assert.deepEqual(parseSignUp({ guests: [base], agree_terms: true }).value.guests.map((g) => g.email), ["a@b.co"], "a list of one is that one person");
+  assert.equal(parseSignUp({ guests: [base] }).field, "agree_terms", "and the 18+ and terms tick is required (Scooter's final terms)");
   assert.equal(cleanInstagram("https://instagram.com/jay_b/"), "@jay_b");
   assert.equal(groupLabel(["Jay"]), "Jay");
   assert.equal(groupLabel(["Jay", "Mo"]), "Jay & Mo");
@@ -103,11 +103,13 @@ test("rules: a sign-up is one person, with name, phone, email and city; Instagra
   assert.deepEqual(guestFlags({ name: "Testa Rossa", email: "testa@gmail.com", joined_at: now }, now).length, 1, "a name that only starts with the letters is a real name… unless its address is test-like");
 });
 
-test("the switch: off (production until go-live), every party route answers 404 party_off and state is unchanged", async () => {
+test("the switch: off, every party route answers 404 party_off (team sign-in excepted, for booth uploads) and state is unchanged", async () => {
   const offEnv = { ...env, HOLIDAY_EVENT: "off" };
   assert.deepEqual((await get("", { e: offEnv })).body, { on: false });
   assert.deepEqual((await get("")).body, { on: true });
-  for (const r of ["join", "me", "rejoin", "move", "team/code", "team/verify"]) assert.equal((await post(r, {}, { e: offEnv })).body.error, "party_off", r);
+  for (const r of ["join", "me", "rejoin", "move", "team/members", "team/window"]) assert.equal((await post(r, {}, { e: offEnv })).body.error, "party_off", r);
+  // Team sign-in is open with the party off (10 Dec 2026: booth uploads need it); it answers, never party_off.
+  for (const r of ["team/code", "team/verify"]) assert.notEqual((await post(r, {}, { e: offEnv })).body.error, "party_off", r);
   assert.equal((await get("team/line", { e: offEnv })).body.error, "party_off");
   assert.deepEqual((await call(booth.onRequest, offEnv, { path: "/api/booth/sessions", params: { path: ["sessions"] } })).body, { on: false, next: null, queued: 0, in_booth: [] });
   _resetStateMemo();
@@ -117,7 +119,7 @@ test("the switch: off (production until go-live), every party route answers 404 
   assert.equal((await buildState(withRealEnd(offEnv))).voting_ends_at, "2026-10-12T06:59:00.000Z", "production's end is the constant, as before");
   const toml = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
   const [prod, preview] = toml.split("[env.preview.vars]");
-  assert.match(prod, /\nHOLIDAY_EVENT = "off"\n/, "production is off");
+  assert.match(prod, /\nHOLIDAY_EVENT = "on"\n/, "production is on: the go-live PR, merged only on Scooter's yes (the switch-off behaviour above still holds whenever it is set back to off)");
   assert.match(preview, /\nHOLIDAY_EVENT = "on"\n/, "preview is on");
 });
 
@@ -167,7 +169,7 @@ test("sign-up, one person each: one active place per email, refused with where t
   await move("jay@example.com", "booth", "upload", token);
   await move("jay@example.com", "upload", "done", token);
   // Someone else who knows the email cannot rename the person or change the phone the team texts (engineering check #21).
-  const stranger = await post("join", { guests: [{ ...slot("Mallory Fake", "jay@example.com"), phone: "5559999999" }], website: "", over_21: true });
+  const stranger = await post("join", { guests: [{ ...slot("Mallory Fake", "jay@example.com"), phone: "5559999999" }], website: "", agree_terms: true });
   assert.equal(stranger.status, 201, stranger.text);
   assert.equal(stranger.body.you.first_name, "Jay", "answered with the stored name, not the typed one");
   assert.deepEqual(Object.values(await env.DB.prepare("SELECT name, phone FROM party_guests WHERE email = 'jay@example.com'").first()), ["Jay Smith", "5550102030"]);
@@ -503,7 +505,7 @@ test("the song is everyone's on it (Scooter, 19 Nov 2026): each of them has the 
   assert.equal(c1.vote_url, `/#${voteTrack.slug}`, "View Contest opens the voting page at this song");
   assert.ok(await inVote("Sleigh Bars"), "it shows in the vote, with no script run");
   const rec = await env.DB.prepare("SELECT contest_entered_by, contest_rules_version FROM booth_tracks WHERE code = ?1").bind(songCode).first();
-  assert.deepEqual([rec.contest_entered_by, rec.contest_rules_version], ["jay.h@gmail.com", "holiday-2026-draft-4"], "who entered and which rules are kept");
+  assert.deepEqual([rec.contest_entered_by, rec.contest_rules_version], ["jay.h@gmail.com", "holiday-2026-final-1"], "who entered and which rules are kept");
   // Mo sees the same line on their phone, and can withdraw it for everyone.
   const moSees = (await B(songCode, "contest-status", { email: "mo.i@gmail.com" })).body.contest;
   assert.deepEqual([moSees.entered, moSees.changed.by, moSees.you.can_manage], [true, "Jay", true]);
@@ -524,7 +526,7 @@ test("the song is everyone's on it (Scooter, 19 Nov 2026): each of them has the 
   await B(songCode, "contest", { email: "jay.h@gmail.com", enter: true, agree: true });
   const log = (await env.DB.prepare("SELECT c.email, c.entered, c.rules_version FROM booth_contest_changes c JOIN booth_tracks b ON b.id = c.track_id WHERE b.code = ?1 ORDER BY c.id").bind(songCode).all()).results;
   assert.deepEqual(log.map((r) => [r.email, r.entered]), [["jay.h@gmail.com", 1], ["mo.i@gmail.com", 0], ["kim.f@gmail.com", 1]]);
-  assert.deepEqual(log.map((r) => r.rules_version), ["holiday-2026-draft-4", null, "holiday-2026-draft-4"], "an entry keeps the rules it agreed to");
+  assert.deepEqual(log.map((r) => r.rules_version), ["holiday-2026-final-1", null, "holiday-2026-final-1"], "an entry keeps the rules it agreed to");
   const listed = (await get("team/songs", { token })).body.songs.find((x) => x.code === songCode);
   assert.deepEqual([listed.changed.action, listed.changed.by], ["entered", "Kim"], "the team sees who last changed it");
   // Someone not on the song cannot enter it, withdraw it or change it.
@@ -619,15 +621,15 @@ test("after voting ends nothing moves: the box and the title answer 403 voting_c
   assert.equal((await B(code, "title", { email: "late@gmail.com", title: "x" }, freshIp(), closedEnv)).body.error, "voting_closed");
 });
 
-test("the window (Sequoia, 9 Dec 2026): voting opens 12 PM PT 13 Dec and closes 11:59 PM PT 17 Dec; nothing after it counts; a vote counts only after the 6-digit code", async () => {
+test("the window (Scooter's final rules, section 3): voting opens 12:00 PM ET 13 Dec and closes 11:59 PM PT 17 Dec; nothing after it counts; a vote counts only after the 6-digit code", async () => {
   const { buildState } = await import("../functions/_lib/state.js");
   const before = Date.parse("2026-12-17T12:00:00Z");
   const s = await buildState(withRealEnd(env), before);
   assert.deepEqual([s.voting_ends_at, s.closed, s.open], ["2026-12-18T07:59:00.000Z", false, true], "the end is 11:59 PM PST on 17 Dec, and it is open before it");
   const { PARTY_VOTING_ENDS_AT, PARTY_VOTING_STARTS_AT, votingPhase } = await import("../functions/_lib/config.js");
-  assert.deepEqual([PARTY_VOTING_STARTS_AT, PARTY_VOTING_ENDS_AT], ["2026-12-13T20:00:00Z", "2026-12-18T07:59:00Z"], "12:00 PM PST 13 Dec to 11:59 PM PST 17 Dec");
-  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T19:59:59Z"), null, null).notOpen, true, "a second before noon Pacific on 13 Dec: not open yet");
-  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T20:00:00Z"), null, null).notOpen, false, "at noon Pacific: open");
+  assert.deepEqual([PARTY_VOTING_STARTS_AT, PARTY_VOTING_ENDS_AT], ["2026-12-13T17:00:00Z", "2026-12-18T07:59:00Z"], "12:00 PM EST 13 Dec to 11:59 PM PST 17 Dec");
+  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T16:59:59Z"), null, null).notOpen, true, "a second before noon Eastern on 13 Dec: not open yet");
+  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T17:00:00Z"), null, null).notOpen, false, "at noon Eastern: open");
   assert.equal(votingPhase(withRealEnd(env), Date.parse("2026-12-18T07:58:59Z"), null, null).closed, false, "a second before: open");
   assert.equal(votingPhase(withRealEnd(env), Date.parse("2026-12-18T07:59:00Z"), null, null).closed, true, "at 11:59 PM PT: closed");
   assert.equal((await buildState(withRealEnd(env), Date.parse("2026-12-18T08:00:00Z"))).closed, true, "/api/state says closed after it");
@@ -1016,7 +1018,7 @@ test("a song from before 27 Nov 2026 (its key booth/<code>-<hex>) goes into the 
   assert.ok(!JSON.stringify(await stateNow()).includes(oldKey));
 });
 
-test("party uploads are the signed-in team's: a stranger's POST claims no take and stores nothing; off-party the booth stays open", async () => {
+test("uploads are the signed-in team's: a stranger's POST claims no take and stores nothing; off-party too (10 Dec 2026)", async () => {
   await clearStation();
   const before = (await env.DB.prepare("SELECT COUNT(*) AS n FROM booth_tracks").first()).n;
   for (const auth of ["", "Bearer not-a-token"]) {
@@ -1028,7 +1030,8 @@ test("party uploads are the signed-in team's: a stranger's POST claims no take a
   const ok = await upload("Team Take.mp3");
   assert.equal(ok.status, 200, "the signed-in team uploads");
   const off = await upload("Open Booth.mp3", { authorization: "" }, { ...env, HOLIDAY_EVENT: "off" });
-  assert.equal(off.status, 200, "off-party, the booth upload needs no sign-in, as before");
+  assert.deepEqual([off.status, off.body.error], [401, "team_sign_in"], "off-party, a stranger's upload is refused too (10 Dec 2026)");
+  assert.equal((await upload("Team Booth.mp3", {}, { ...env, HOLIDAY_EVENT: "off" })).status, 200, "off-party, the signed-in team still uploads");
   const { uploadFailure } = await import("../public/js/booth-rules.js");
   const { COPY } = await import("../public/js/booth-copy.js");
   assert.equal(uploadFailure(COPY, { code: "team_sign_in", status: 401 }), COPY.uploadTeamOnly, "the page says to sign in, in its own words");
@@ -1040,7 +1043,7 @@ test("the voting window on /team (\"make that something scooter or one of his te
   const { buildState } = await import("../functions/_lib/state.js");
   const shown = await get("team/window", { token });
   assert.equal(shown.status, 200);
-  assert.deepEqual(shown.body.default, { starts_at: "2026-12-13T20:00:00Z", ends_at: "2026-12-18T07:59:00Z" }, "the default is 12 PM PT 13 Dec to 11:59 PM PT 17 Dec");
+  assert.deepEqual(shown.body.default, { starts_at: "2026-12-13T17:00:00Z", ends_at: "2026-12-18T07:59:00Z" }, "the default is 12 PM ET 13 Dec to 11:59 PM PT 17 Dec");
   assert.equal((await get("team/window")).status, 401, "signed out: refused");
   assert.equal((await post("team/window", { starts_at: "2026-12-13T20:00:00Z", ends_at: "2026-12-19T07:59:00Z" })).status, 401, "a stranger cannot move it");
   assert.equal((await post("team/window", { starts_at: "2026-12-13T20:00:00Z", ends_at: "2026-12-13T19:00:00Z" }, { token })).body.error, "bad_window", "closing before it opens is refused");
@@ -1143,7 +1146,7 @@ test("song owner's code: a typed email changes nothing and hears nothing private
   }
   assert.equal((await artAs(code, null)).status, 401, "art without a session");
   // 2. A forged token, and a real voter who never entered a code (let in while mail was down): refused.
-  const forged = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: "v1.1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", body: { email: "ana.k@gmail.com", title: "Forged" }, params: { path: ["tracks", code, "title"] } });
+  const forged = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: "v2.1.4102444800.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", body: { email: "ana.k@gmail.com", title: "Forged" }, params: { path: ["tracks", code, "title"] } });
   assert.deepEqual([forged.status, forged.body.error], [401, "verify_email"], "a forged token");
   await songSession(env, "ana.k@gmail.com");
   const skipped = await env.DB.prepare("UPDATE voters SET verified = 0, unverified_reason = 'mail_error' WHERE email = 'ana.k@gmail.com' RETURNING id").first();
@@ -1180,6 +1183,24 @@ test("song owner's code: a typed email changes nothing and hears nothing private
   assert.equal((await asAna("contest", { email: "eve.m@gmail.com", enter: false })).body.contest.entered, false, "withdraw");
   const logged = (await env.DB.prepare("SELECT c.email FROM booth_contest_changes c JOIN booth_tracks b ON b.id = c.track_id WHERE b.code = ?1 ORDER BY c.id").bind(code).all()).results.map((r) => r.email);
   assert.deepEqual(logged, ["ana.k@gmail.com", "ana.k@gmail.com"], "both changes are logged as Ana, the verified email");
+});
+// A borrowed phone (review note 3 on #28, 9 Dec 2026): the owner's session ends after 12 hours (functions/_lib/token.js).
+test("song owner's code: the session ends after 12 hours, and the same change then asks for the code again", async () => {
+  const token = await teamToken();
+  const code = await takeSong([["Ivy Lane", "ivy.l@gmail.com"]], "Expiry Jingle.mp3", token);
+  const start = Date.now();
+  mock.timers.enable({ apis: ["Date"], now: start });
+  try {
+    const session = await songSession(env, "ivy.l@gmail.com");
+    const title = (t) => call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: session, body: { email: "ivy.l@gmail.com", title: t }, params: { path: ["tracks", code, "title"] } });
+    mock.timers.setTime(start + 12 * 3600 * 1000 - 1000);
+    const live = await title("Still mine");
+    assert.deepEqual([live.status, live.body.title], [200, "Still mine"], `a second before the end the session works: ${live.text}`);
+    mock.timers.setTime(start + 12 * 3600 * 1000);
+    const ended = await title("Borrowed phone");
+    assert.deepEqual([ended.status, ended.body.error], [401, "verify_email"], "at 12 hours the session is no proof of the mailbox");
+  } finally { mock.timers.reset(); }
+  assert.equal((await env.DB.prepare("SELECT title FROM booth_tracks WHERE code = ?1").bind(code).first()).title, "Still mine", "the ended session changed nothing");
 });
 test("song owner's code: mail down or codes off is a refusal, never a session; the preview's permanent demo singer alone needs none, and never in production; a party song off-party still needs the code", async () => {
   const token = await teamToken();
@@ -1224,22 +1245,52 @@ test("song owner's code: mail down or codes off is a refusal, never a session; t
   assert.deepEqual([changed.status, changed.body.error], [401, "verify_email"], "off-party: no change without the code");
   assert.equal((await B(code, "public", { email: "cal.d@gmail.com", public: true }, freshIp(), offEnv)).status, 200, "and with it, the change goes through");
 });
-test("21+ (9 Dec 2026, the contest's draft rules): /join refuses a sign-up without the tick and writes nothing; the tick is kept with the sign-up; a one-tap rejoin never invents one", async () => {
+test("18+ and the guest terms (Scooter's final Guest Recording Terms, 9 Dec 2026): /join refuses a sign-up without the one tick and writes nothing; the tick, its time and which terms are kept with the sign-up; a one-tap rejoin never invents one", async () => {
   const email = "age.check@gmail.com";
   const count = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM party_guests WHERE email = ?1").bind(email).first()).n;
-  for (const over of [undefined, false, "true", 1]) {
-    const r = await guest("Age Check", email, { over_21: over });
-    assert.deepEqual([r.status, r.body.error, r.body.field], [400, "age_required", "over_21"], `over_21: ${JSON.stringify(over)}`);
+  for (const tick of [undefined, false, "true", 1]) {
+    const r = await guest("Age Check", email, { agree_terms: tick });
+    assert.deepEqual([r.status, r.body.error, r.body.field], [400, "terms_required", "agree_terms"], `agree_terms: ${JSON.stringify(tick)}`);
   }
+  // The draft's 21+ tick alone is not the terms: refused.
+  const old = await post("join", { ...slot("Age Check", email), website: "", over_21: true });
+  assert.deepEqual([old.status, old.body.error], [400, "terms_required"], "the old 21+ box alone is refused");
   assert.equal(await count(), 0, "nothing written without the tick");
   const t0 = Date.now();
   const ok = await guest("Age Check", email);
   assert.equal(ok.status, 201, ok.text);
-  const row = await env.DB.prepare("SELECT id, session_id, age_21_at FROM party_guests WHERE email = ?1").bind(email).first();
-  assert.ok(row.age_21_at >= t0 && row.age_21_at <= Date.now(), "when they ticked it is stored with the sign-up");
+  const { TERMS_VERSION } = await import("../functions/_lib/party.js");
+  const row = await env.DB.prepare("SELECT id, session_id, terms_at, terms_version, age_21_at FROM party_guests WHERE email = ?1").bind(email).first();
+  assert.ok(row.terms_at >= t0 && row.terms_at <= Date.now(), "when they ticked it is stored with the sign-up");
+  assert.equal(row.terms_version, TERMS_VERSION, "and which terms were on the page");
+  assert.equal(row.age_21_at, null, "the draft's 21+ column is never written again");
   // Done, and a sign-up from before the tick existed (no time): Get back in line keeps it empty.
-  await env.DB.batch([env.DB.prepare("UPDATE party_sessions SET status = 'out', done_at = ?2 WHERE id = ?1").bind(row.session_id, Date.now()), env.DB.prepare("UPDATE party_guests SET age_21_at = NULL WHERE id = ?1").bind(row.id)]);
+  await env.DB.batch([env.DB.prepare("UPDATE party_sessions SET status = 'out', done_at = ?2 WHERE id = ?1").bind(row.session_id, Date.now()), env.DB.prepare("UPDATE party_guests SET terms_at = NULL, terms_version = NULL WHERE id = ?1").bind(row.id)]);
   const back = await post("rejoin", { guest_key: ok.body.guest_key });
   assert.ok(back.status < 300, back.text);
-  assert.equal((await env.DB.prepare("SELECT age_21_at FROM party_guests WHERE id = ?1").bind(row.id).first()).age_21_at, null, "a rejoin with no tick records none");
+  const after = await env.DB.prepare("SELECT terms_at, terms_version FROM party_guests WHERE id = ?1").bind(row.id).first();
+  assert.deepEqual([after.terms_at, after.terms_version], [null, null], "a rejoin with no tick records none");
+});
+
+// 10 Dec 2026: booth uploads need the signed-in team at every event, so team sign-in works with the party
+// off; the party's other routes stay off.
+test("party off: a team member signs in by emailed code and uploads at the booth; a non-member gets no code; the party's routes stay off", async () => {
+  const off = { ...env, HOLIDAY_EVENT: "off" };
+  await teamToken("engineer.off@example.com");
+  const before = mailbox.length;
+  const stranger = await post("team/code", { email: "stranger.off@example.com" }, { e: off });
+  assert.deepEqual([stranger.body.error, mailbox.length], ["not_team", before], "a non-member: no code, no email");
+  const sent = await post("team/code", { email: "engineer.off@example.com" }, { e: off });
+  assert.equal(sent.status, 200, sent.text);
+  const mail = mailbox.at(-1);
+  assert.deepEqual(mail.to, ["engineer.off@example.com"]);
+  const code = /(\d{6})/.exec(mail.subject)[1];
+  const ok = await post("team/verify", { email: "engineer.off@example.com", code }, { e: off });
+  assert.equal(ok.status, 200, ok.text);
+  assert.match(ok.body.token, /^t1\./);
+  const up = await upload("Off Night Take.mp3", { authorization: `Bearer ${ok.body.token}` }, off);
+  assert.equal(up.status, 200, `party off, the signed-in engineer uploads: ${JSON.stringify(up.body)}`);
+  assert.ok(/^\d{12}$/.test(up.body.code), "an off-party booth code");
+  for (const route of ["join", "team/members"]) assert.equal((await post(route, {}, { e: off, token: ok.body.token })).body.error, "party_off", `${route} stays the party's`);
+  assert.equal((await get("team/line", { token: ok.body.token, e: off })).body.error, "party_off", "the dashboard's line stays the party's");
 });

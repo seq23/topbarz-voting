@@ -19,7 +19,7 @@
 // listen page itself. The buttons are small and square: Download Song, Share Song, View Contest.
 import { api } from "./api.js";
 import { $, h } from "./dom.js";
-import { boothShareMessage, detectPlatform, listenLink, safeMediaUrl, smsHref } from "./logic.js";
+import { boothShareMessage, detectPlatform, listenLink, safeMediaUrl, smsHref, voterTokenLive } from "./logic.js";
 import { CODE_INPUT_MAX, artworkFor, cleanEmail, cleanPeople, cleanTrack, codeFrom, codeFromSearch, isCode, safeArtUrl, shareRoute, squareCrop, voteWords } from "./booth-rules.js";
 import { createControls, createPlayer } from "./player.js";
 import { COPY } from "./track-copy.js";
@@ -106,7 +106,8 @@ const SESSION_KEY = "tbz.booth.session";
 function sessionFor(email) {
   try {
     const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null");
-    return s && typeof s.token === "string" && cleanEmail(s.email) === email ? s.token : undefined;
+    // An ended session (12 hours, functions/_lib/token.js) is never sent: the code step shows again.
+    return s && voterTokenLive(s.token, Date.now()) && cleanEmail(s.email) === email ? s.token : undefined;
   } catch { return undefined; }
 }
 function rememberSession(email, token) {

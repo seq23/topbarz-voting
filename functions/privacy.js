@@ -1,6 +1,6 @@
 // /privacy. While the holiday party is on (preview until Scooter says go live), the note carries the
 // party's words: what /join collects (phone and Instagram included), that the signed-in team sees it
-// to text people, and that it never leaves this site. It is marked DRAFT like /holiday-rules. Not one
+// to text people, and what the final rules and guest terms say about it. Not one
 // "CultureCon" is left in it (tests/smoke.mjs). Off (production), the page is served untouched.
 import { holidayOn } from "./_lib/party.js";
 import { PARTY_PRIVACY } from "./_lib/party-privacy.js";

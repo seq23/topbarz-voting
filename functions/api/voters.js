@@ -13,10 +13,10 @@
 // ({ …token…, verification: "skipped", reason }). An email that IS verified never gets a token
 // without a correct code: that answers 503 code_unavailable, so typing someone else's email can
 // never act as them.
-import { LIMITS, NAME_MAX_CHARS, VERIFICATION, verificationStatus } from "../_lib/config.js";
+import { END_SETTING_SQL, LIMITS, NAME_MAX_CHARS, VERIFICATION, verificationStatus, votingEndsAtMs } from "../_lib/config.js";
 import { HttpError, ipHash, json, readJson, route } from "../_lib/http.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../_lib/ratelimit.js";
-import { signVoterToken } from "../_lib/token.js";
+import { sessionExpiresAtMs, signVoterToken } from "../_lib/token.js";
 import { cleanText, firstName, parseEmail } from "../_lib/validate.js";
 import { domainReceivesMail, maybePruneVerification, newCode, releaseSendSlot, sendCode, storeCode, takeSendSlot } from "../_lib/verify.js";
 
@@ -41,10 +41,15 @@ ON CONFLICT (email_key) DO UPDATE SET
   unverified_reason = CASE WHEN ${PENDING} THEN excluded.unverified_reason ELSE voters.unverified_reason END
 RETURNING id, name, email, created_at, verified, unverified_reason`;
 
-// THE place a gate answer gets its token (here and in voters/verify.js).
+// THE place a gate answer gets its token (here and in voters/verify.js). It ends after
+// VOTER_SESSION.hours or at the end of voting, whichever is first (token.js, sessionExpiresAtMs);
+// `expires_at` tells the page when, so it signs out on time.
 export async function openSession(env, voter, returning) {
-  const liked = (await env.DB.prepare(LIKED_SLUGS_SQL).bind(voter.id).all()).results.map((r) => r.slug);
-  return { token: await signVoterToken(env, voter.id), voter: { first_name: firstName(voter.name) }, liked, returning };
+  const nowMs = Date.now();
+  const [likedRes, endSetting] = await Promise.all([env.DB.prepare(LIKED_SLUGS_SQL).bind(voter.id).all(), env.DB.prepare(END_SETTING_SQL).first()]);
+  const liked = likedRes.results.map((r) => r.slug);
+  const expiresAtMs = sessionExpiresAtMs(nowMs, votingEndsAtMs(env, endSetting));
+  return { token: await signVoterToken(env, voter.id, expiresAtMs), voter: { first_name: firstName(voter.name) }, liked, returning, expires_at: new Date(Math.floor(expiresAtMs / 1000) * 1000).toISOString() };
 }
 
 export const onRequest = route({

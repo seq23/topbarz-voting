@@ -20,8 +20,11 @@ export const partyTrackClause = (env, alias = "t") => (holidayOn(env) ? ` AND ${
 
 // Which rules a guest agreed to when they ticked "Enter the contest". A new text of the rules is a
 // new version, so each tick records the words that were on the page.
-export const RULES_VERSION = "holiday-2026-draft-4";
+export const RULES_VERSION = "holiday-2026-final-1"; // Scooter's final Official Rules, 9 Dec 2026
 export const RULES_PATH = "/holiday-rules";
+// Which Guest Recording Terms a guest agreed to on /join (Scooter's final terms, 9 Dec 2026).
+export const TERMS_VERSION = "holiday-2026-terms-final-1";
+export const TERMS_PATH = "/holiday-terms";
 
 export const PARTY_NAME_MAX = 80;
 export const PARTY_CITY_MAX = 80;
@@ -88,8 +91,9 @@ export function parseSignUp(body) {
   if (Array.isArray(b.guests) && b.guests.length !== 1) return refuse("guests", "one_person", "Each person signs up on their own phone, with their own details.");
   const one = parseGuest(Array.isArray(b.guests) ? b.guests[0] : b);
   if (!one.ok) return { ...one, slot: 0 };
-  // The contest's draft rules: entrants are 21 or older (9 Dec 2026). The box is required; only true counts.
-  if (b.over_21 !== true) return refuse("over_21", "age_required", "Tick the box to confirm you are 21 or older.", { slot: 0 });
+  // Scooter's final Guest Recording Terms (9 Dec 2026): one box, "I am 18 or older. I have read and agree
+  // to the Top Barz guest recording terms ...". Required; only true counts.
+  if (b.agree_terms !== true) return refuse("agree_terms", "terms_required", "Tick the box to confirm you are 18 or older and agree to the guest recording terms.", { slot: 0 });
   return { ok: true, value: { guests: [one.value] } };
 }
 
@@ -171,9 +175,9 @@ export const NEW_SESSION_SQL = "INSERT OR IGNORE INTO party_sessions (code, crea
 export const GUEST_NAME_CITY_SQL = "SELECT name, city FROM party_guests WHERE email = ?1";
 export const GUEST_BY_EMAIL_SQL = "SELECT g.id, g.session_id, g.name, g.phone, g.city, g.instagram, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.email = ?1";
 export const GUEST_BY_KEY_SQL = "SELECT g.id, g.name, g.session_id, s.code, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.guest_key = ?1";
-export const INSERT_GUEST_SQL = "INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash, age_21_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8) RETURNING id";
+export const INSERT_GUEST_SQL = `INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash, terms_at, terms_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, '${TERMS_VERSION}') RETURNING id`;
 // Back in line: the same row, in the new session, with what they typed this time and a new key.
-export const REJOIN_GUEST_SQL = "UPDATE party_guests SET session_id = ?2, name = ?3, phone = ?4, city = ?5, instagram = ?6, guest_key = ?7, joined_at = ?8, ip_hash = ?9, age_21_at = COALESCE(?10, age_21_at) WHERE id = ?1"; // ?10: the tick's time on /join; null on a one-tap rejoin (no tick given, the old one kept)
+export const REJOIN_GUEST_SQL = `UPDATE party_guests SET session_id = ?2, name = ?3, phone = ?4, city = ?5, instagram = ?6, guest_key = ?7, joined_at = ?8, ip_hash = ?9, terms_at = COALESCE(?10, terms_at), terms_version = CASE WHEN ?10 IS NULL THEN terms_version ELSE '${TERMS_VERSION}' END WHERE id = ?1`; // ?10: the tick's time on /join; null on a one-tap rejoin (no tick given, the old one kept)
 export const VISIT_SQL = "INSERT INTO party_visits (guest_id, session_id, joined_at) VALUES (?1, ?2, ?3)";
 // The whole line, small enough to read at once at a bar (sessions with their guests).
 export const LINE_SESSIONS_SQL = "SELECT id, code, status, done_at, created_at, status_at, texted_at, take_id FROM party_sessions WHERE id IN (SELECT DISTINCT session_id FROM party_guests)";

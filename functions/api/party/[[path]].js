@@ -13,8 +13,8 @@
 //   POST /api/party/rejoin           { guest_key } → 201 { guest_key, you, session }   "Get back in line": one tap, the same
 //                                    person and details, once their last place is done (409 already_in_line otherwise)
 // The team (a team token from the emailed code; functions/_lib/team.js):
-//   POST /api/party/team/code        { email } → { sent, email, resend_in_seconds }   only an email on the team list
-//   POST /api/party/team/verify      { email, code } → { token, member: { email } }
+//   POST /api/party/team/code        { email } → { sent, email, resend_in_seconds }   only an email on the team list; party on or off
+//   POST /api/party/team/verify      { email, code } → { token, member: { email } }   party on or off (booth uploads need it)
 //   GET  /api/party/team/line        → { now, sessions: [{ id, status, place, take_id, …, guests: [{ id, name, phone, email, city, instagram, joined_at, flags }] }], takes: [{ id, closed, uploaded }] }
 //   POST /api/party/team/sessions/<id>/status  { status, from } → { session }   one person: waiting | booth (green:
 //                                    onto the recording someone is still in the booth for, else a new one: no question,
@@ -488,13 +488,16 @@ export const onRequest = route({
   },
   async POST(context) {
     const parts = segments(context.params);
+    // Team sign-in works party on or off (10 Dec 2026): booth uploads need the signed-in team at every
+    // event (functions/api/booth/[[path]].js), so the engineer must be able to sign in with the switch
+    // off. Only an email already on the team list gets a code. Everything else here is the party's.
+    if (parts.length === 2 && parts[0] === "team" && parts[1] === "code") return teamCode(context);
+    if (parts.length === 2 && parts[0] === "team" && parts[1] === "verify") return teamVerify(context);
     if (!holidayOn(context.env)) off();
     if (parts.length === 1 && parts[0] === "join") return join(context);
     if (parts.length === 1 && parts[0] === "me") return me(context);
     if (parts.length === 1 && parts[0] === "rejoin") return rejoin(context);
     if (parts[0] !== "team") return fail(404, "not_found", "No such API route.");
-    if (parts.length === 2 && parts[1] === "code") return teamCode(context);
-    if (parts.length === 2 && parts[1] === "verify") return teamVerify(context);
     const m = await member(context);
     if (parts.length === 4 && parts[1] === "sessions" && idOf(parts[2]) && parts[3] === "status") return setStatus(context, idOf(parts[2]), m);
     if (parts.length === 4 && parts[1] === "sessions" && idOf(parts[2]) && parts[3] === "texted") return texted(context, idOf(parts[2]));

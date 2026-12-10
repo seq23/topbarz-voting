@@ -45,7 +45,11 @@ const wav = (n = 2048) => new Uint8Array(Array.from({ length: n }, (_, i) => (i 
 
 // A raw-body upload, as the page sends it (not JSON, so not helpers.call).
 async function upload(env, { name = "Test - Brian.wav", type = "audio/wav", bytes = wav(), length = bytes?.byteLength, ip = freshIp(), method = "POST", headers = {} } = {}) {
+  // The page sends the signed-in team's token (uploads are the team's, party on or off, 10 Dec 2026);
+  // a test that drops it passes authorization: "".
+  if (!("authorization" in headers)) { if (!teamTokens.has(env)) teamTokens.set(env, await boothTeamToken(env)); headers = { ...headers, authorization: `Bearer ${teamTokens.get(env)}` }; }
   const h = new Headers({ "cf-connecting-ip": ip, ...headers });
+  if (!h.get("authorization")) h.delete("authorization");
   if (name !== null) h.set("x-file-name", name);
   if (type !== null) h.set("content-type", type);
   if (length !== null && length !== undefined) h.set("content-length", String(length));
@@ -452,7 +456,7 @@ test("GET /api/booth/tracks is the log: newest first, at most 200 rows, 60 reads
     assert.deepEqual(counted.body.tracks.slice(0, 3).map((t) => [t.code, t.people, t.everyone_in, t.opened]), [["0204", 2, false, 2], ["0203", 1, true, 3], ["0202", 0, false, 1]], "two attached and out; one attached and in; nobody (the opens: the seeded i % 3 plus one per entry)");
     assert.ok(!/@|example|vote_opt_in|"opted"|attached|email/.test(counted.text), "no email, no name and no per-person state in the log");
     assert.equal(counted.body.tracks.length, BOOTH_LOG_ROWS, "the join does not multiply rows");
-    assert.equal((await call(booth.onRequest, env, { method: "POST", path: "/api/booth/tracks", params: { path: ["tracks"] }, body: { code: "0001" }, headers: { "x-file-name": "a.wav" } })).status, 415, "JSON is not a file");
+    assert.equal((await call(booth.onRequest, env, { method: "POST", path: "/api/booth/tracks", params: { path: ["tracks"] }, body: { code: "0001" }, token: await boothTeamToken(env), headers: { "x-file-name": "a.wav" } })).status, 415, "JSON is not a file (from the signed-in team)");
     const ip = freshIp();
     assert.equal(await acceptedBeforeLimit(() => log(fresh.env, ip), LIMITS.boothLogPerIp.max), 60);
     assert.deepEqual(LIMITS.boothLogPerIp, { window: 60, max: 60 });
@@ -1469,4 +1473,23 @@ test("the docs say how the booth works: RUNBOOK's booth section, the three route
   assert.match(claude, /\*\*A booth track reaches the vote only through `npm run promote-booth`, and only with everyone's opt-in\*\*/, "the repo rule, in CLAUDE.md");
   assert.ok(/scripts\/promote-booth\.mjs` refuses his booth file/.test(claude) && /functions\/_lib\/exclusions\.js/.test(claude), "and the Scooter Taylor bullet knows the second door");
   assert.ok(/tbz\.booth\.email/.test(claude) && /403 `not_attached`/.test(claude) && /exports\/booth-people\.csv/.test(claude));
+});
+
+// 10 Dec 2026: on production, party off, an anonymous POST with an x-file-name header wrote a file to R2
+// and got a booth code back. Uploads are the signed-in team's, party on or off.
+test("an upload from someone not signed in is refused (401 team_sign_in), party off and party on, and stores nothing; a signed-in member's goes through", async () => {
+  const count = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM booth_tracks").first()).n;
+  const objects = async () => (await env.MEDIA.list({ prefix: "booth/" })).objects.length;
+  for (const party of ["off", "on"]) {
+    const e = { ...env, HOLIDAY_EVENT: party };
+    const [rows, objs] = [await count(), await objects()];
+    for (const authorization of ["", "Bearer not-a-token", `Bearer t1.1.${Math.floor(Date.now() / 1000) + 3600}.${"A".repeat(43)}`]) {
+      const r = await upload(e, { name: "TEST.mp3", type: "audio/mpeg", headers: { authorization } });
+      assert.deepEqual([r.status, r.body?.error, "code" in (r.body ?? {})], [401, "team_sign_in", false], `party ${party}, authorization ${JSON.stringify(authorization.slice(0, 12))}`);
+    }
+    assert.deepEqual([await count(), await objects()], [rows, objs], `party ${party}: no row and no file`);
+  }
+  const ok = await upload({ ...env, HOLIDAY_EVENT: "off" });
+  assert.equal(ok.status, 200, `party off, signed-in member: ${ok.text}`);
+  assert.match(src("functions/api/booth/[[path]].js"), /async function upload\(context\) \{\n  const \{ request, env \} = context;\n(  \/\/.*\n)+  await requireMember\(request, env\);\n/, "the check comes first, before the body is read");
 });

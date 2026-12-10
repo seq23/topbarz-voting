@@ -10,7 +10,7 @@ import { createGate } from "./gate.js";
 import {
   byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, formatCountdown, formatCount, formatEndsLine, holdFrom,
   LIKE_WAIT_MS, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, plural,
-  rulesEndLine, safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, voterRecord,
+  rulesEndLine, safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
 } from "./logic.js";
 import { createControls, createPlayer } from "./player.js";
 
@@ -530,7 +530,7 @@ function setClosed(closed) {
 }
 
 // The rules' last line follows the window: it never promises an end that has passed.
-const endsWords = () => formatEndsLine(app.endMs, app.holiday ? HOLIDAY.dates.zone : undefined);
+const endsWords = () => formatEndsLine(app.endMs, app.holiday ? HOLIDAY.dates.closesZone : undefined);
 function renderRuleEnds() {
   if (Number.isFinite(app.endMs)) els.ruleEnds.textContent = rulesEndLine(app.closed, endsWords());
 }
@@ -585,7 +585,7 @@ function applyState(state, generatedAt) {
   els.offNote.hidden = app.gateOn;
   const notOpen = state.open === false && state.closed !== true;
   // While the party is on, the note says when voting opens, from the window the team set.
-  if (app.holiday && notOpen) els.notOpenNote.textContent = notOpenWords(formatEndsLine(Date.parse(state.voting_starts_at), HOLIDAY.dates.zone), { listen: true });
+  if (app.holiday && notOpen) els.notOpenNote.textContent = notOpenWords(formatEndsLine(Date.parse(state.voting_starts_at), HOLIDAY.dates.opensZone), { listen: true });
   els.notOpenNote.hidden = !notOpen;
   if (notOpen !== app.notOpen) {
     app.notOpen = notOpen;
@@ -626,6 +626,9 @@ async function poll() {
     applyState(data, Number.isFinite(generatedAt) ? generatedAt : now() ?? 0);
     if (wasFailing) setStatus("back");
     else if (els.status.dataset.kind === "offline" || els.status.dataset.kind === "slow") setStatus(null);
+    // The sign-in has ended (12 hours, or the end of voting): sign this phone out now, not at the next tap.
+    const at = now();
+    if (app.voter && at !== null && !voterTokenLive(app.voter.token, at)) { signOut(); setStatus("out"); }
     if (app.voter && !app.meLoaded) loadMe();
   } catch (err) {
     app.failures += 1;

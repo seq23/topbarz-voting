@@ -19,14 +19,25 @@ import { HOLIDAY, notOpenWords } from "../public/js/party-copy.js";
 import { ROOT } from "./helpers.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+// A paper's words as a reader sees them: the article's text without its own footer links, with the
+// HTML entities and typographic quotes made plain, every run of space one space.
+const plain = (t) => t.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[●\u200b]/g, " ").replace(/\s+/g, " ").trim();
+function paperText(rel) {
+  const html = read(rel);
+  const article = html.slice(html.indexOf('<article class="rules">'), html.indexOf("</article>")).replace(/<p class="foot-links">[\s\S]*?<\/p>/, "");
+  // A link inside a sentence is part of the sentence (no space); every other tag is a break.
+  return plain(article.replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?a\b[^>]*>/g, "").replace(/<[^>]+>/g, " "));
+}
+
 
 test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone, no codes, no group setup; every field checked; back in line with one tap once their song is up", () => {
-  const ok = { name: " Jay ", phone: "555 010 2030", email: " Jay@Example.com ", city: "Brooklyn", instagram: "", over21: true };
+  const ok = { name: " Jay ", phone: "555 010 2030", email: " Jay@Example.com ", city: "Brooklyn", instagram: "", agree: true };
   const one = joinPayload(ok);
   assert.equal(one.problem, null);
-  assert.deepEqual(one.body, { name: "Jay", phone: "555 010 2030", email: "jay@example.com", city: "Brooklyn", instagram: "", over_21: true, website: "" });
-  // The 21+ box (9 Dec 2026): unticked, or anything but a real tick, stops the form on that box.
-  for (const [field, patch] of [["name", { name: "" }], ["phone", { phone: "12" }], ["email", { email: "jay" }], ["city", { city: "" }], ["over_21", { over21: false }], ["over_21", { over21: "on" }]]) {
+  assert.deepEqual(one.body, { name: "Jay", phone: "555 010 2030", email: "jay@example.com", city: "Brooklyn", instagram: "", agree_terms: true, website: "" });
+  // The terms box (Scooter's final Guest Recording Terms, 9 Dec 2026: 18 or older, and the terms):
+  // unticked, or anything but a real tick, stops the form on that box.
+  for (const [field, patch] of [["name", { name: "" }], ["phone", { phone: "12" }], ["email", { email: "jay" }], ["city", { city: "" }], ["agree_terms", { agree: false }], ["agree_terms", { agree: "on" }]]) {
     const { problem } = joinPayload({ ...ok, ...patch });
     assert.equal(problem.field, field);
     assert.ok(JOIN[problem.key], `${problem.key} has words`);
@@ -34,8 +45,16 @@ test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone,
   assert.equal(joinPayload(ok, "bot.example").body.website, "bot.example", "the honeypot goes to the server");
   const join = read("public/js/join.js");
   const html = read("public/join.html");
-  assert.match(html, /<input type="checkbox" id="tbz-join-age" required[^>]*><label for="tbz-join-age" id="tbz-join-age-label"><\/label>/, "the 21+ box is on the form with its label");
-  assert.match(join, /over21: els\.age\.checked/, "and its tick is what the form sends");
+  assert.match(html, /<input type="checkbox" id="tbz-join-agree" required[^>]*><label for="tbz-join-agree" id="tbz-join-agree-label"><\/label>/, "the terms box is on the form with its label");
+  assert.match(join, /agree: els\.agree\.checked/, "and its tick is what the form sends");
+  // The box's words are the terms' own sign-up text, word for word, with the terms one tap away.
+  assert.equal(JOIN.agreeBefore + JOIN.agreeLink + JOIN.agreeAfter, "I am 18 or older. I have read and agree to the Top Barz guest recording terms, including the recording, photo/video and marketing permissions described above.");
+  assert.ok(read("public/holiday-terms.html").includes(`“${JOIN.agreeBefore + JOIN.agreeLink + JOIN.agreeAfter}”`), "the same words the terms page quotes");
+  assert.match(join, /const termsLink = \(text\) => h\("a", \{ href: "\/holiday-terms", target: "_blank", rel: "noopener", text \}\);/, "the terms open in a new tab, the form keeps what was typed");
+  assert.match(join, /\$\("tbz-join-agree-label"\)\.replaceChildren\(COPY\.agreeBefore, termsLink\(COPY\.agreeLink\), COPY\.agreeAfter\);/);
+  assert.match(join, /els\.termsLead\.replaceChildren\(`\$\{COPY\.termsLead\} `, termsLink\(COPY\.termsLink\)\);/, "and are linked above the box");
+  assert.ok(!/21 or older|over_21|over21/.test(join + html + JSON.stringify(JOIN) + read("public/js/party-rules.js")), "the draft's 21+ is gone from the sign-up");
+  for (const href of ["/holiday-rules", "/holiday-terms", "/privacy"]) assert.ok(html.includes(`<a href="${href}">`), `the sign-up's footer links ${href}`);
   assert.ok(!/session_code|group code|\?group=|tbz-join-code|tbz-join-move|tbz-join-size|Pass the phone/i.test(join + html + JSON.stringify(JOIN)), "no group codes and no group setup anywhere on the sign-up");
   for (const [f, ac] of [["name", "name"], ["phone", "tel"], ["email", "email"], ["city", "address-level2"]]) assert.match(html, new RegExp(`id="tbz-join-${f}"[^>]*autocomplete="${ac}"`), `${f}: the person's own phone fills in their own details`);
   // After a session ends, one tap puts the same person back in line, and the page says so.
@@ -86,7 +105,8 @@ test("the group's place, the team's four lanes and the two at the top of the lin
   assert.deepEqual(directory(dir, "S@X").map((x) => x.id), [2], "part of an email, any case");
   assert.deepEqual(directory(dir, "55").map((x) => x.id), [], "two digits are too few to search phones");
   assert.equal(directory(dir, "").length, 2, "an empty search lists everyone");
-  // The voting window is typed in Pacific time (Sequoia, 9 Dec 2026: "11:59pm PT on dec 17").
+  // The voting window is typed as the official rules say it: the opening in Eastern time, the close in Pacific time.
+  assert.equal(new Date(zoneLocalToMs("2026-12-13T12:00", "America/New_York")).toISOString(), "2026-12-13T17:00:00.000Z", "12 PM EST is 17:00 UTC");
   const PT = "America/Los_Angeles";
   assert.equal(new Date(zoneLocalToMs("2026-12-13T12:00", PT)).toISOString(), "2026-12-13T20:00:00.000Z", "12 PM PST is 20:00 UTC");
   assert.equal(new Date(zoneLocalToMs("2026-12-17T23:59", PT)).toISOString(), "2026-12-18T07:59:00.000Z", "11:59 PM PST on 17 Dec is 07:59 UTC on 18 Dec");
@@ -216,8 +236,8 @@ test("the team's page: every change asks first and can be undone; no swipe can c
   assert.match(read("public/team.html"), /<meta name="robots" content="noindex">/);
 });
 
-test("the partners: white marks made from the files Scooter sent, named with \"&\", one row under the Top Barz logo, each sized by weight within 20 to 46 px; the prize is the Dick & Jane's brunch; the rules page is a DRAFT, 21 and over, preview only", async () => {
-  assert.deepEqual(HOLIDAY.partners.map((p) => p.name), ["Flow Music", "Dick & Jane's", "Blitz & Bubbles"]);
+test("the partners: white marks made from the files Scooter sent, named with \"&\", one row under the Top Barz logo, each sized by weight within 20 to 46 px; the prize and the papers are Scooter's final ones; preview only", async () => {
+  assert.deepEqual(HOLIDAY.partners.map((p) => p.name), ["Google Flow Music", "Dick & Jane's", "Blitz & Bubbles"], "each mark's alt text is its name");
   for (const p of HOLIDAY.partners) {
     assert.ok(p.desktop >= 20 && p.desktop <= 46 && p.mobile >= 20 && p.mobile <= 46, `${p.name}: ${p.mobile}/${p.desktop} px`);
     assert.ok(fs.existsSync(path.join(ROOT, "public", p.src)), p.src);
@@ -254,18 +274,55 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
   assert.match(css, /\.logo img \{ width: 116px; \}/, "the Top Barz logo keeps its size (116 px wide, about 102 px tall)");
   assert.ok(!/culturecon/i.test(JSON.stringify(HOLIDAY)), "no CultureCon in the party's words");
   assert.match(HOLIDAY.home.lede, /JUMP IN THE BOOTH/);
-  assert.equal(HOLIDAY.prize, "Prize: a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles.", "the prize (Sequoia, 9 Dec 2026: \"prize is discounted brunch at dick & jane courtesy of Blitz & Bubbles\")");
+  // The site's prize line: Sequoia's first email's words ("prize is discounted brunch at dick & jane courtesy
+  // of Blitz & Bubbles"; her ruling of 10 Dec 2026), the same as Scooter's terms, section 6.
+  assert.equal(HOLIDAY.prize, "Prize: a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles.");
+  // The papers are left as he wrote them: the next Blitz & Bubbles event IS at Dick & Jane's (her ruling of 10 Dec).
+  assert.ok(paperText("public/holiday-terms.html").includes("a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles"), "his terms: the same prize");
+  assert.ok(paperText("public/holiday-rules.html").includes("The prize is a discounted brunch at the next Blitz & Bubbles event"), "his rules: the prize as he wrote it");
+  assert.ok(paperText("public/holiday-rules.html").includes("will announce the winner by Monday, December 21, 2026."), "the winner is announced by Mon 21 Dec (her ruling)");
+  assert.ok(!/December 17, 2026\./.test(paperText("public/holiday-rules.html").replace("closes Thursday, December 17, 2026, at 11:59 p.m.", "")), "no announcement on the closing day left");
   assert.ok(!/bar tab/i.test(JSON.stringify(HOLIDAY)), "no promised prize anywhere");
   assert.match(festive, /prize\.textContent = HOLIDAY\.prize;/, "the page writes it in place of CultureCon's prize");
   assert.match(read("functions/index.js"), /\.on\('section\[aria-labelledby="tbz-prize-title"\] p', text\(HOLIDAY\.prize\)\)/, "and so does the server, before any script runs");
   assert.ok(!/Dick and Jane|Blitz and Bubbles/.test(JSON.stringify(HOLIDAY) + read("public/holiday-rules.html") + read("functions/_lib/party-privacy.js")), "the names are written with \"&\"");
-  const rules = read("public/holiday-rules.html");
-  assert.match(rules, /<meta name="robots" content="noindex">/);
-  assert.match(rules, /<p class="draft-banner" role="note">DRAFT\./);
-  assert.match(rules, /21 years of age or older/);
-  assert.match(rules, /No purchase is necessary/);
-  assert.match(rules, /\[Open: whether the participant who enters a song agrees for everyone on it/, "the waiver question is marked open in the draft");
+  for (const page of ["public/holiday-rules.html", "public/holiday-terms.html"]) {
+    assert.match(read(page), /<meta name="robots" content="noindex">/, page);
+    assert.ok(!/DRAFT|\[Open:/i.test(read(page)), `${page}: no draft words left`);
+  }
+  assert.match(read("functions/holiday-terms.js"), /if \(holidayOn\(context\.env\)\) return context\.next\(\);/, "the terms too");
+  // CultureCon's own rules and entry page (another prize) send people to the holiday rules while the party is on.
+  for (const f of ["functions/rules.js", "functions/entry.js"]) {
+    assert.match(read(f), /if \(!holidayOn\(context\.env\)\) return context\.next\(\);\n  return new Response\(null, \{ status: 302, headers: \{ location: "\/holiday-rules"/, `${f}: off as before; on, to /holiday-rules`);
+  }
   assert.match(read("functions/holiday-rules.js"), /if \(holidayOn\(context\.env\)\) return context\.next\(\);/, "served only where the party is on");
+});
+
+test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are on the site word for word", () => {
+  // The two changes to his rules, both in section 5, Sequoia's rulings of 10 Dec 2026: the winner
+  // announcement date ("make the winner announcement Mon Dec 21") and the tie-break sentence ("yes add the
+  // tie-break line"). Every other word is his.
+  const ruling = (rel, t) => {
+    if (!rel.endsWith("official-rules.txt")) return t;
+    const parts = t.split("announce the winner by Thursday, December 17, 2026.");
+    assert.equal(parts.length, 2, "his rules name the announcement date once (section 5)");
+    const tie = "No unpublished tie-break or replacement-winner rule will be introduced after voting begins.";
+    assert.equal(t.split(tie).length, 2, "his section 5 sentence the tie-break follows");
+    return parts.join("announce the winner by Monday, December 21, 2026.").replace(tie, `${tie} If two or more eligible tracks tie for the most valid votes, the tied track that was entered first wins.`);
+  };
+  for (const [page, source] of [["public/holiday-rules.html", "docs/holiday-papers/official-rules.txt"], ["public/holiday-terms.html", "docs/holiday-papers/guest-recording-terms.txt"]]) {
+    const want = ruling(source, plain(read(source)));
+    const got = paperText(page);
+    if (got !== want) {
+      let i = 0;
+      while (i < want.length && got[i] === want[i]) i++;
+      assert.fail(`${page} differs from ${source} at character ${i}: page "${got.slice(i, i + 60)}" vs his "${want.slice(i, i + 60)}"`);
+    }
+  }
+  // What the site says elsewhere agrees with them: 18 or older, the window, the prize.
+  const rules = paperText("public/holiday-rules.html");
+  assert.ok(rules.includes("Entrants must be 18 or older."));
+  assert.ok(rules.includes("Voting opens Sunday, December 13, 2026, at 12:00 p.m. Eastern Time and closes Thursday, December 17, 2026, at 11:59 p.m. Pacific Time."));
 });
 
 test("the QR sign encodes exactly the sign-up address, and the committed SVG is what the generator makes", async () => {
@@ -310,22 +367,80 @@ test("the gallery: the team's GIFs replace the photos while there are any, with 
   assert.match(read("public/css/site.css"), /\.strip\.is-drifting/);
 });
 
-test("the party's dates: Sunday, December 13 (18 Nov 2026); voting opens 12 PM PT 13 Dec and closes 11:59 PM PT 17 Dec (Sequoia, 9 Dec 2026), shown with the countdown", async () => {
-  assert.deepEqual(HOLIDAY.dates, { party: "Sunday, December 13", zone: "America/Los_Angeles" });
+test("the party's dates: Sunday, December 13 (18 Nov 2026); voting opens 12:00 PM Eastern 13 Dec and closes 11:59 PM Pacific 17 Dec (Scooter's final rules, section 3), each said in its own zone, shown with the countdown", async () => {
+  assert.deepEqual(HOLIDAY.dates, { party: "Sunday, December 13", opensZone: "America/New_York", closesZone: "America/Los_Angeles" });
   const all = JSON.stringify(HOLIDAY) + read("public/holiday-rules.html") + read("functions/index.js") + read("public/js/app.js") + read("public/js/festive.js");
   assert.ok(!/December 18|Dec(ember)?\.? 18|2026-12-1[89]/.test(all), "the December 18 placeholder is gone everywhere");
   assert.ok(HOLIDAY.home.lede.includes(HOLIDAY.dates.party), "the party's day is on the voting page");
   assert.equal(notOpenWords("Sunday, December 13 at 12:00 PM PST"), "Voting opens Sunday, December 13 at 12:00 PM PST.", "before voting opens, the page names the real start, which the team can move");
-  const rules = read("public/holiday-rules.html");
-  assert.ok(rules.includes("Sunday, December 13, 2026"), "the rules draft carries the party day");
-  assert.ok(rules.includes("Voting opens Sunday, December 13, 2026 at 12:00 PM Pacific Time and closes Thursday, December 17, 2026 at 11:59 PM Pacific Time"), "and the window");
-  assert.ok(!/\[Open: the date and exact time voting ends/.test(rules), "the end is no longer marked open");
-  const { PARTY_VOTING_ENDS_AT } = await import("../functions/_lib/config.js");
+  const { PARTY_VOTING_STARTS_AT, PARTY_VOTING_ENDS_AT } = await import("../functions/_lib/config.js");
   const { formatEndsLine } = await import("../public/js/logic.js");
-  assert.equal(formatEndsLine(Date.parse(PARTY_VOTING_ENDS_AT), HOLIDAY.dates.zone), "Thursday, December 17 at 11:59 PM PST", "the moment in code is 11:59 PM Pacific on the 17th");
+  assert.equal(formatEndsLine(Date.parse(PARTY_VOTING_STARTS_AT), HOLIDAY.dates.opensZone), "Sunday, December 13 at 12:00 PM EST", "the moment in code is 12:00 PM Eastern on the 13th");
+  assert.equal(formatEndsLine(Date.parse(PARTY_VOTING_ENDS_AT), HOLIDAY.dates.closesZone), "Thursday, December 17 at 11:59 PM PST", "and 11:59 PM Pacific on the 17th");
   const app = read("public/js/app.js");
-  assert.match(app, /const endsWords = \(\) => formatEndsLine\(app\.endMs, app\.holiday \? HOLIDAY\.dates\.zone : undefined\);/, "the page says it in Pacific time while the party is on");
+  assert.match(app, /const endsWords = \(\) => formatEndsLine\(app\.endMs, app\.holiday \? HOLIDAY\.dates\.closesZone : undefined\);/, "the page says the close in Pacific time while the party is on");
+  assert.match(app, /notOpenWords\(formatEndsLine\(Date\.parse\(state\.voting_starts_at\), HOLIDAY\.dates\.opensZone\)/, "and the opening in Eastern time");
+  assert.match(read("functions/index.js"), /const opens = Number\.isFinite\(startsAt\) \? formatEndsLine\(startsAt, HOLIDAY\.dates\.opensZone\)/, "so does the server, before any script runs");
+  for (const api of ["functions/api/likes.js", "functions/api/comments.js"]) assert.match(read(api), /notOpenWords\(formatEndsLine\(phase\.startsAt, HOLIDAY\.dates\.opensZone\)/, `${api}: a too-early like or comment is told the opening in Eastern time`);
   const index = read("functions/index.js");
   assert.match(index, /\.on\("#tbz-ends", text\(ends\)\)/, "the server writes the end line before any script runs");
   assert.match(index, /\.on\("#tbz-countdown-row", ends \? \{\} : hide\)/, "and keeps the countdown row");
+});
+
+test("the papers are one tap from every guest page while the party is on; the team types the window in the rules' zones; the privacy note agrees with the final papers", async () => {
+  assert.deepEqual(HOLIDAY.papers.map((p) => p.href), ["/holiday-rules", "/holiday-terms"]);
+  const festive = read("public/js/festive.js");
+  // dressUp adds them to the footer's links on any guest page that does not link the rules already.
+  assert.match(festive, /export function dressUp\(\) \{[\s\S]*?footLinks\(\);[\s\S]*?\n\}/, "dressing a page up adds the papers to its footer");
+  assert.match(festive, /if \(!links \|\| doc\.querySelector\('\.foot a\[href="\/holiday-rules"\]'\)\) return;/, "never twice");
+  assert.match(festive, /links\.append\(\.\.\.HOLIDAY\.papers\.map\(/);
+  for (const page of ["track.html", "listen.html"]) assert.match(read(`public/${page}`), /<footer class="foot">[\s\S]*<p class="foot-links">/, `${page} has the footer links the papers join`);
+  for (const page of ["track.js", "listen.js"]) assert.match(read(`public/js/${page}`), /festive\(\)/, `${page} dresses its page up while the party is on`);
+  // The team's window form: the opening in Eastern time, the close in Pacific time.
+  const team = read("public/js/team.js");
+  assert.match(team, /const OPENS_ZONE = HOLIDAY\.dates\.opensZone;/);
+  assert.match(team, /els\.windowOpens\.value = msToZoneLocal\(Date\.parse\(w\.starts_at\), OPENS_ZONE\);/);
+  assert.match(team, /askWindow\(zoneLocalToMs\(els\.windowOpens\.value, OPENS_ZONE\), zoneLocalToMs\(els\.windowCloses\.value, ZONE\)\)/);
+  assert.match(TEAM.windowOpens, /Eastern/);
+  assert.match(TEAM.windowCloses, /Pacific/);
+  assert.match(TEAM.windowRules, /12:00 PM Eastern[\s\S]*11:59 PM Pacific/, "the team is told the rules fix the window");
+  // The privacy note: final, and true to the rules (section 8) and the terms (sections 3, 4, 7).
+  const { PARTY_PRIVACY } = await import("../functions/_lib/party-privacy.js");
+  const note = PARTY_PRIVACY.html + PARTY_PRIVACY.pageTitle;
+  assert.ok(!/DRAFT/i.test(note), "no draft banner");
+  assert.ok(!/not sold, shared/.test(note), "never 'not shared': the winner's prize is arranged with Blitz & Bubbles");
+  assert.match(note, /film, photograph and record your session/, "the booth's filming, as the terms say");
+  assert.match(note, /href="\/holiday-terms"/);
+  assert.match(note, /info@topbarz\.xyz/, "the contact the rules name");
+  assert.match(note, /18 or older/);
+  // Share and the entry are separate choices (rules section 2): the note never says a song stays private until entered.
+  assert.match(note, /switch on Share, which gives it a link that anyone who has it can open, in the contest or not/, "a shared song is heard by anyone with its link");
+});
+
+test("the tie-break the rules publish (section 5, Sequoia's ruling of 10 Dec 2026): of tracks tied for the most valid votes, the one entered first wins; the party's export uses it", async () => {
+  const { computeTally } = await import("../functions/_lib/tally.js");
+  // B was entered first (its vote track row is older) but A reached 2 likes first.
+  const tracks = [
+    { id: 2, slug: "a", label: "A", created_at: "2026-12-13T20:00:00.000Z" },
+    { id: 1, slug: "b", label: "B", created_at: "2026-12-13T19:00:00.000Z" },
+    { id: 3, slug: "c", label: "C", created_at: "2026-12-13T18:00:00.000Z" },
+  ];
+  const ev = (id, track_id) => ({ id, track_id, action: "like", created_at: `2026-12-14T00:00:${String(id).padStart(2, "0")}.000Z` });
+  const events = [ev(1, 2), ev(2, 2), ev(3, 1), ev(4, 1), ev(5, 3)];
+  assert.deepEqual(computeTally(tracks, events, {}, { tieBreak: "entered" }).map((r) => r.slug), ["b", "a", "c"], "tied on 2: B, entered first, wins; fewer votes never win");
+  assert.deepEqual(computeTally(tracks, events).map((r) => r.slug), ["a", "b", "c"], "the old CultureCon order (first to reach the count) is unchanged");
+  const tieTracks = [{ id: 7, slug: "x", label: "X", created_at: "2026-12-13T19:00:00.000Z" }, { id: 5, slug: "y", label: "Y", created_at: "2026-12-13T19:00:00.000Z" }];
+  assert.deepEqual(computeTally(tieTracks, [ev(1, 7), ev(2, 5)], {}, { tieBreak: "entered" }).map((r) => r.slug), ["y", "x"], "the same second: the lower id was made first");
+  const exp = read("scripts/export.mjs");
+  assert.match(exp, /\{ tieBreak: args\.party \? "entered" : "reached" \}/, "npm run export -- --party ranks by the published rule");
+  assert.match(exp, /SELECT id, slug, label, source_name, created_at FROM tracks WHERE active = 1/);
+  assert.ok(paperText("public/holiday-rules.html").includes("If two or more eligible tracks tie for the most valid votes, the tied track that was entered first wins."));
+});
+
+test("/team with the party off: the sign-in shows (for booth uploads), and a signed-in member is pointed to /upload, never the party dashboard", () => {
+  const team = read("public/js/team.js");
+  assert.match(team, /if \(!app\.partyOn\) \{\n  const kept = saved\(\);\n  if \(kept\) \{ [^\n]*showSignedOff\(\); \} else \{ els\.signinIntro\.textContent = COPY\.offSignIn; view\("signin"\); \}/, "off: sign in, or already signed in");
+  assert.match(team, /if \(app\.partyOn\) openBoard\(\); else showSignedOff\(\);/, "after the code: the dashboard only while the party is on");
+  assert.match(read("public/team.html"), /<a class="btn btn-small" href="\/upload" id="tbz-team-off-upload-link"><\/a>/);
+  for (const k of ["offSignIn", "offSignedIn", "offUpload"]) assert.ok(TEAM[k], k);
 });

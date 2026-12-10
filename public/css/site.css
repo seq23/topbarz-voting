@@ -527,7 +527,7 @@ dialog::backdrop { background: var(--color-backdrop); }
    generous gaps (tighter on a phone), softened a little. The Top Barz logo keeps its size. */
 .partners { display: grid; justify-items: center; gap: var(--space-3); margin: calc(-1 * var(--space-4)) 0 var(--space-6); }
 .partners-with { font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-ink-2); }
-.partners-row { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; gap: 28px; }
+.partners-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 28px; max-width: 100%; }
 .partners-row li { display: flex; align-items: center; height: 46px; }
 .partners-row img { display: block; height: var(--h-phone); width: auto; opacity: 0.9; }
 .stand-in { border: 2px dashed var(--color-warm); color: var(--color-warm); padding-inline: var(--space-1); }
@@ -609,7 +609,7 @@ dialog::backdrop { background: var(--color-backdrop); }
   .top { padding-top: var(--space-10); padding-bottom: var(--space-8); }
   .logo { margin-bottom: var(--space-10); }
   .logo img { width: 116px; }
-  .partners-row { gap: 56px; }
+  .partners-row { gap: 16px 56px; }
   .partners-row img { height: var(--h); }
   .print-logo { width: 116px; }
   .slogan { max-width: none; }

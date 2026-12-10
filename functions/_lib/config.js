@@ -42,6 +42,9 @@ export const LIMITS = {
   teamVerifyPerIp: { window: 600, max: 40 },
   teamPerMember: { window: 60, max: 240 },
 };
+// How long a voter's sign-in lasts (functions/_lib/token.js): an event night. A phone handed to a
+// friend or left on the bar stops voting as its owner after this, or at the end of voting if sooner.
+export const VOTER_SESSION = { hours: 12 };
 export const COMMENT_MAX_CHARS = 500;
 export const NAME_MAX_CHARS = 80;
 export const STATE_CACHE_SECONDS = 5;
@@ -82,15 +85,16 @@ function parseTime(value) {
   return Number.isFinite(ms) ? ms : null;
 }
 
-// The holiday party's window (Sequoia, 9 Dec 2026: "voting opens 12pm dec 13 and end at 11:59pm PT
-// on dec 17 -----make that something scooter or one of his team can change in the back end").
-// 12:00 PM PST (UTC-8) on 13 Dec = 20:00 UTC; 11:59 PM PST on 17 Dec = 07:59 UTC on 18 Dec. These are
+// The holiday party's window, as Scooter's final official rules fix it (section 3, his email of 9 Dec
+// 2026: "Voting opens 12:00pm ET on Dec 13 and closes 11:59pm PT on Dec 17"): 12:00 PM EST (UTC-5)
+// on 13 Dec = 17:00 UTC; 11:59 PM PST (UTC-8) on 17 Dec = 07:59 UTC on 18 Dec. These are
 // the DEFAULT: the window the team saves on /team (the `settings` rows party_voting_starts_at and
 // party_voting_ends_at, every change kept in party_window_changes) wins over them, in preview and in
 // production alike, while the party is on. While the party is on the server refuses likes, comments
 // and contest moves outside the window, and a vote counts only if its voter entered the 6-digit code
-// before the end (countedLikesClause). The page shows it in Pacific time (HOLIDAY.dates.zone).
-export const PARTY_VOTING_STARTS_AT = "2026-12-13T20:00:00Z";
+// before the end (countedLikesClause). The pages say the opening in Eastern time and the close in
+// Pacific time (HOLIDAY.dates.opensZone / closesZone), as the rules do.
+export const PARTY_VOTING_STARTS_AT = "2026-12-13T17:00:00Z";
 export const PARTY_VOTING_ENDS_AT = "2026-12-18T07:59:00Z";
 export const PARTY_START_KEY = "party_voting_starts_at";
 export const PARTY_END_KEY = "party_voting_ends_at";

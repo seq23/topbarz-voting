@@ -299,13 +299,16 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
 });
 
 test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are on the site word for word", () => {
-  // The one change to his rules: the winner announcement date (section 5), Sequoia's ruling of 10 Dec 2026
-  // ("make the winner announcement Mon Dec 21"). Every other word is his.
+  // The two changes to his rules, both in section 5, Sequoia's rulings of 10 Dec 2026: the winner
+  // announcement date ("make the winner announcement Mon Dec 21") and the tie-break sentence ("yes add the
+  // tie-break line"). Every other word is his.
   const ruling = (rel, t) => {
     if (!rel.endsWith("official-rules.txt")) return t;
     const parts = t.split("announce the winner by Thursday, December 17, 2026.");
     assert.equal(parts.length, 2, "his rules name the announcement date once (section 5)");
-    return parts.join("announce the winner by Monday, December 21, 2026.");
+    const tie = "No unpublished tie-break or replacement-winner rule will be introduced after voting begins.";
+    assert.equal(t.split(tie).length, 2, "his section 5 sentence the tie-break follows");
+    return parts.join("announce the winner by Monday, December 21, 2026.").replace(tie, `${tie} If two or more eligible tracks tie for the most valid votes, the tied track that was entered first wins.`);
   };
   for (const [page, source] of [["public/holiday-rules.html", "docs/holiday-papers/official-rules.txt"], ["public/holiday-terms.html", "docs/holiday-papers/guest-recording-terms.txt"]]) {
     const want = ruling(source, plain(read(source)));
@@ -412,4 +415,24 @@ test("the papers are one tap from every guest page while the party is on; the te
   assert.match(note, /18 or older/);
   // Share and the entry are separate choices (rules section 2): the note never says a song stays private until entered.
   assert.match(note, /switch on Share, which gives it a link that anyone who has it can open, in the contest or not/, "a shared song is heard by anyone with its link");
+});
+
+test("the tie-break the rules publish (section 5, Sequoia's ruling of 10 Dec 2026): of tracks tied for the most valid votes, the one entered first wins; the party's export uses it", async () => {
+  const { computeTally } = await import("../functions/_lib/tally.js");
+  // B was entered first (its vote track row is older) but A reached 2 likes first.
+  const tracks = [
+    { id: 2, slug: "a", label: "A", created_at: "2026-12-13T20:00:00.000Z" },
+    { id: 1, slug: "b", label: "B", created_at: "2026-12-13T19:00:00.000Z" },
+    { id: 3, slug: "c", label: "C", created_at: "2026-12-13T18:00:00.000Z" },
+  ];
+  const ev = (id, track_id) => ({ id, track_id, action: "like", created_at: `2026-12-14T00:00:${String(id).padStart(2, "0")}.000Z` });
+  const events = [ev(1, 2), ev(2, 2), ev(3, 1), ev(4, 1), ev(5, 3)];
+  assert.deepEqual(computeTally(tracks, events, {}, { tieBreak: "entered" }).map((r) => r.slug), ["b", "a", "c"], "tied on 2: B, entered first, wins; fewer votes never win");
+  assert.deepEqual(computeTally(tracks, events).map((r) => r.slug), ["a", "b", "c"], "the old CultureCon order (first to reach the count) is unchanged");
+  const tieTracks = [{ id: 7, slug: "x", label: "X", created_at: "2026-12-13T19:00:00.000Z" }, { id: 5, slug: "y", label: "Y", created_at: "2026-12-13T19:00:00.000Z" }];
+  assert.deepEqual(computeTally(tieTracks, [ev(1, 7), ev(2, 5)], {}, { tieBreak: "entered" }).map((r) => r.slug), ["y", "x"], "the same second: the lower id was made first");
+  const exp = read("scripts/export.mjs");
+  assert.match(exp, /\{ tieBreak: args\.party \? "entered" : "reached" \}/, "npm run export -- --party ranks by the published rule");
+  assert.match(exp, /SELECT id, slug, label, source_name, created_at FROM tracks WHERE active = 1/);
+  assert.ok(paperText("public/holiday-rules.html").includes("If two or more eligible tracks tie for the most valid votes, the tied track that was entered first wins."));
 });

@@ -7,7 +7,12 @@
 // count, after any un-likes) is reported too, in case the confirmed rule reads that way.
 // `likes_verified` is the part of `likes` that came from voters who entered an email code (an
 // event carries `verified` = its voter's); it sits beside `likes` and never changes the order.
-export function computeTally(tracks, events, commentCounts = {}) {
+// The holiday party's published rule (rules section 5, Sequoia's ruling of 10 Dec 2026): "If two or
+// more eligible tracks tie for the most valid votes, the tied track that was entered first wins."
+// With { tieBreak: "entered" } (`npm run export -- --party`), tied tracks are ordered by when the song
+// was first entered: its vote track row is made at the first entry and kept through any withdrawal
+// (functions/_lib/contest.js syncEntry), so `created_at`, then `id`, is that order.
+export function computeTally(tracks, events, commentCounts = {}, { tieBreak = "reached" } = {}) {
   const byTrack = new Map(tracks.map((t) => [t.id, { ...t, likes: 0, likes_verified: 0, history: [] }]));
   for (const e of [...events].sort((a, b) => a.id - b.id)) {
     const t = byTrack.get(e.track_id);
@@ -23,15 +28,17 @@ export function computeTally(tracks, events, commentCounts = {}) {
       first_reached_at: t.likes > 0 ? reached[0]?.at ?? null : null,
       last_reached_at: t.likes > 0 ? reached[reached.length - 1]?.at ?? null : null,
       _firstId: t.likes > 0 ? reached[0]?.id ?? Infinity : Infinity,
+      _entered: [String(t.created_at ?? ""), Number(t.id) || 0],
     };
   });
-  rows.sort((a, b) => b.likes - a.likes || a._firstId - b._firstId || a.slug.localeCompare(b.slug));
+  const entered = (a, b) => (a._entered[0] < b._entered[0] ? -1 : a._entered[0] > b._entered[0] ? 1 : a._entered[1] - b._entered[1]);
+  rows.sort((a, b) => b.likes - a.likes || (tieBreak === "entered" ? entered(a, b) : a._firstId - b._firstId) || a.slug.localeCompare(b.slug));
   let rank = 0;
   return rows.map((r, i) => {
     const tiedWithPrev = i > 0 && rows[i - 1].likes === r.likes;
     const tiedWithNext = i < rows.length - 1 && rows[i + 1].likes === r.likes;
     rank = i + 1;
-    const { _firstId, ...rest } = r;
+    const { _firstId, _entered, ...rest } = r;
     return { rank, ...rest, tie_break_order: tiedWithPrev || tiedWithNext ? rows.filter((x, j) => j <= i && x.likes === r.likes).length : "" };
   });
 }

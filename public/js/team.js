@@ -23,7 +23,7 @@ import { LINE_POLL_MS, STATUS, TEAM_KEY, TEAM_TABS, UNDO_MS, clockWords, dashboa
 import { COPY } from "./team-copy.js";
 
 const els = Object.fromEntries([
-  "headline", "loading", "off", "off-title", "off-note", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
+  "headline", "loading", "off", "off-title", "off-note", "off-signed", "off-upload", "off-upload-link", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
   "board", "who", "signout", "next-label", "next", "after-label", "after", "line-note", "line", "waiting-title", "booth-title", "booth-intro", "booth-none", "booth", "upload-title", "upload-intro", "upload-none", "upload", "done-title", "done",
   "songs-title", "songs-intro", "songs-none", "songs",
   "export-title", "export-intro", "export-line", "export-songs", "export-msg",
@@ -118,7 +118,7 @@ els.codeForm.addEventListener("submit", async (ev) => {
     app.me = data.member.email;
     keep(app.token, app.me);
     sayIn("");
-    openBoard();
+    if (app.partyOn) openBoard(); else showSignedOff();
   } catch (err) {
     sayIn(err?.message);
     els.code.focus();
@@ -693,9 +693,20 @@ async function openBoard() {
   searchGifs();
 }
 
-view("loading");
-if (!(await festive())) {
+// With the party off, the team still signs in, for booth uploads (10 Dec 2026); the dashboard stays the party's.
+function showSignedOff() {
   view("off");
+  els.offSigned.textContent = COPY.offSignedIn.replace("{email}", app.me);
+  els.offUploadLink.textContent = COPY.offUpload;
+  els.offSigned.hidden = false;
+  els.offUpload.hidden = false;
+}
+
+view("loading");
+app.partyOn = await festive();
+if (!app.partyOn) {
+  const kept = saved();
+  if (kept) { app.token = kept.token; app.me = kept.email ?? ""; showSignedOff(); } else { els.signinIntro.textContent = COPY.offSignIn; view("signin"); }
 } else {
   const kept = saved();
   if (kept) { app.token = kept.token; app.me = kept.email ?? ""; openBoard(); } else { view("signin"); }

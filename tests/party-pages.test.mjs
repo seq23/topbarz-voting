@@ -436,3 +436,11 @@ test("the tie-break the rules publish (section 5, Sequoia's ruling of 10 Dec 202
   assert.match(exp, /SELECT id, slug, label, source_name, created_at FROM tracks WHERE active = 1/);
   assert.ok(paperText("public/holiday-rules.html").includes("If two or more eligible tracks tie for the most valid votes, the tied track that was entered first wins."));
 });
+
+test("/team with the party off: the sign-in shows (for booth uploads), and a signed-in member is pointed to /upload, never the party dashboard", () => {
+  const team = read("public/js/team.js");
+  assert.match(team, /if \(!app\.partyOn\) \{\n  const kept = saved\(\);\n  if \(kept\) \{ [^\n]*showSignedOff\(\); \} else \{ els\.signinIntro\.textContent = COPY\.offSignIn; view\("signin"\); \}/, "off: sign in, or already signed in");
+  assert.match(team, /if \(app\.partyOn\) openBoard\(\); else showSignedOff\(\);/, "after the code: the dashboard only while the party is on");
+  assert.match(read("public/team.html"), /<a class="btn btn-small" href="\/upload" id="tbz-team-off-upload-link"><\/a>/);
+  for (const k of ["offSignIn", "offSignedIn", "offUpload"]) assert.ok(TEAM[k], k);
+});

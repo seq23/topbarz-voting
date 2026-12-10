@@ -103,11 +103,13 @@ test("rules: a sign-up is one person, with name, phone, email and city; Instagra
   assert.deepEqual(guestFlags({ name: "Testa Rossa", email: "testa@gmail.com", joined_at: now }, now).length, 1, "a name that only starts with the letters is a real name… unless its address is test-like");
 });
 
-test("the switch: off (production until go-live), every party route answers 404 party_off and state is unchanged", async () => {
+test("the switch: off, every party route answers 404 party_off (team sign-in excepted, for booth uploads) and state is unchanged", async () => {
   const offEnv = { ...env, HOLIDAY_EVENT: "off" };
   assert.deepEqual((await get("", { e: offEnv })).body, { on: false });
   assert.deepEqual((await get("")).body, { on: true });
-  for (const r of ["join", "me", "rejoin", "move", "team/code", "team/verify"]) assert.equal((await post(r, {}, { e: offEnv })).body.error, "party_off", r);
+  for (const r of ["join", "me", "rejoin", "move", "team/members", "team/window"]) assert.equal((await post(r, {}, { e: offEnv })).body.error, "party_off", r);
+  // Team sign-in is open with the party off (10 Dec 2026: booth uploads need it); it answers, never party_off.
+  for (const r of ["team/code", "team/verify"]) assert.notEqual((await post(r, {}, { e: offEnv })).body.error, "party_off", r);
   assert.equal((await get("team/line", { e: offEnv })).body.error, "party_off");
   assert.deepEqual((await call(booth.onRequest, offEnv, { path: "/api/booth/sessions", params: { path: ["sessions"] } })).body, { on: false, next: null, queued: 0, in_booth: [] });
   _resetStateMemo();
@@ -1268,4 +1270,27 @@ test("18+ and the guest terms (Scooter's final Guest Recording Terms, 9 Dec 2026
   assert.ok(back.status < 300, back.text);
   const after = await env.DB.prepare("SELECT terms_at, terms_version FROM party_guests WHERE id = ?1").bind(row.id).first();
   assert.deepEqual([after.terms_at, after.terms_version], [null, null], "a rejoin with no tick records none");
+});
+
+// 10 Dec 2026: booth uploads need the signed-in team at every event, so team sign-in works with the party
+// off; the party's other routes stay off.
+test("party off: a team member signs in by emailed code and uploads at the booth; a non-member gets no code; the party's routes stay off", async () => {
+  const off = { ...env, HOLIDAY_EVENT: "off" };
+  await teamToken("engineer.off@example.com");
+  const before = mailbox.length;
+  const stranger = await post("team/code", { email: "stranger.off@example.com" }, { e: off });
+  assert.deepEqual([stranger.body.error, mailbox.length], ["not_team", before], "a non-member: no code, no email");
+  const sent = await post("team/code", { email: "engineer.off@example.com" }, { e: off });
+  assert.equal(sent.status, 200, sent.text);
+  const mail = mailbox.at(-1);
+  assert.deepEqual(mail.to, ["engineer.off@example.com"]);
+  const code = /(\d{6})/.exec(mail.subject)[1];
+  const ok = await post("team/verify", { email: "engineer.off@example.com", code }, { e: off });
+  assert.equal(ok.status, 200, ok.text);
+  assert.match(ok.body.token, /^t1\./);
+  const up = await upload("Off Night Take.mp3", { authorization: `Bearer ${ok.body.token}` }, off);
+  assert.equal(up.status, 200, `party off, the signed-in engineer uploads: ${JSON.stringify(up.body)}`);
+  assert.ok(/^\d{12}$/.test(up.body.code), "an off-party booth code");
+  for (const route of ["join", "team/members"]) assert.equal((await post(route, {}, { e: off, token: ok.body.token })).body.error, "party_off", `${route} stays the party's`);
+  assert.equal((await get("team/line", { token: ok.body.token, e: off })).body.error, "party_off", "the dashboard's line stays the party's");
 });

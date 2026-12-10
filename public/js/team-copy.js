@@ -192,6 +192,10 @@ export const COPY = {
   poweredBy: "Powered by GIPHY",
   // The voting window (Sequoia, 9 Dec 2026: "make that something scooter or one of his team can change in
   // the back end"), in the zones of Scooter's final official rules: opens 12:00 PM Eastern, closes 11:59 PM Pacific.
+  // With the party off (10 Dec 2026): the team still signs in, to upload at the booth; the dashboard is the party's.
+  offSignIn: "No party is on right now. Team: sign in here to upload at the booth.",
+  offSignedIn: "Signed in as {email}. You can upload at the booth now.",
+  offUpload: "Open the upload page",
   windowTitle: "Voting window",
   windowRules: "The official rules set this window: Sunday, December 13 at 12:00 PM Eastern to Thursday, December 17 at 11:59 PM Pacific. Change it only if Scooter changes the rules.",
   windowNow: "Opens {opens}. Closes {closes}.",

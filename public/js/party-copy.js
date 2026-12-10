@@ -1,8 +1,7 @@
 // The holiday party's shared words (Scooter, 17 Nov 2026, his revision list of 18 Nov: "Event names
 // use "&": Dick & Jane's and Blitz & Bubbles"). Scooter's final Official Rules and Guest Recording
-// Terms (sent 9 Dec 2026, 9:28 PM CT) win over every earlier note: "Prize is a discounted
-// brunch at the next Blitz & Bubbles event. Voting opens 12:00pm ET on Dec 13 and closes 11:59pm PT on
-// Dec 17". The partner logos are white marks on the black (scripts/make-partner-logos.mjs; Google Flow
+// Terms (sent 9 Dec 2026, 9:28 PM CT) win over every earlier note: "Voting opens 12:00pm ET on
+// Dec 13 and closes 11:59pm PT on Dec 17". The prize is Sequoia's ruling of 10 Dec 2026 (below). The partner logos are white marks on the black (scripts/make-partner-logos.mjs; Google Flow
 // Music's is the white lockup sent with the rules), sized by visual weight, in one row under "in
 // partnership with".
 export const HOLIDAY = {
@@ -16,8 +15,10 @@ export const HOLIDAY = {
     opensZone: "America/New_York",
     closesZone: "America/Los_Angeles",
   },
-  // The prize line: the official rules' words (sections 1 and 6).
-  prize: "Prize: a discounted brunch at the next Blitz & Bubbles event.",
+  // The prize line: Sequoia's ruling of 10 Dec 2026 ("the prize is brunch at Dick & Jane's ... whatever my
+  // initial email says"); her first email (9 Dec 2026): "prize is discounted brunch at dick & jane courtesy
+  // of Blitz & Bubbles". The same words are in Scooter's guest terms (section 6) and, by her ruling, the rules.
+  prize: "Prize: a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles.",
   // The contest's two papers, linked from every guest page's footer while the party is on.
   papers: [
     { href: "/holiday-rules", text: "Official contest rules" },

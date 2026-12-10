@@ -274,10 +274,11 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
   assert.match(css, /\.logo img \{ width: 116px; \}/, "the Top Barz logo keeps its size (116 px wide, about 102 px tall)");
   assert.ok(!/culturecon/i.test(JSON.stringify(HOLIDAY)), "no CultureCon in the party's words");
   assert.match(HOLIDAY.home.lede, /JUMP IN THE BOOTH/);
-  // The prize, in the official rules' words (sections 1 and 6; Scooter, 9 Dec 2026: "Prize is a
-  // discounted brunch at the next Blitz & Bubbles event").
-  assert.equal(HOLIDAY.prize, "Prize: a discounted brunch at the next Blitz & Bubbles event.");
-  assert.ok(paperText("public/holiday-rules.html").includes("The prize is a discounted brunch at the next Blitz & Bubbles event"), "the same prize the rules give");
+  // The prize: Sequoia's ruling of 10 Dec 2026, her first email's words ("prize is discounted brunch at
+  // dick & jane courtesy of Blitz & Bubbles"); the rules page and Scooter's terms say the same.
+  assert.equal(HOLIDAY.prize, "Prize: a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles.");
+  for (const page of ["public/holiday-rules.html", "public/holiday-terms.html"]) assert.ok(paperText(page).includes("a discounted brunch at Dick & Jane's, courtesy of Blitz & Bubbles"), `${page}: the same prize`);
+  assert.ok(!/next Blitz & Bubbles event/.test(JSON.stringify(HOLIDAY) + paperText("public/holiday-rules.html")), "the 'next Blitz & Bubbles event' wording is gone");
   assert.ok(!/bar tab/i.test(JSON.stringify(HOLIDAY)), "no promised prize anywhere");
   assert.match(festive, /prize\.textContent = HOLIDAY\.prize;/, "the page writes it in place of CultureCon's prize");
   assert.match(read("functions/index.js"), /\.on\('section\[aria-labelledby="tbz-prize-title"\] p', text\(HOLIDAY\.prize\)\)/, "and so does the server, before any script runs");
@@ -295,8 +296,17 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
 });
 
 test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are on the site word for word", () => {
+  // The one change to his rules: the prize (sections 1 and 6) in Sequoia's words, her ruling of 10 Dec 2026
+  // ("whatever my initial email says": "discounted brunch at dick & jane courtesy of Blitz & Bubbles").
+  // Every other word is his.
+  const ruling = (rel, t) => {
+    if (!rel.endsWith("official-rules.txt")) return t;
+    const parts = t.split("at the next Blitz & Bubbles event");
+    assert.equal(parts.length, 3, "his rules name the prize twice (sections 1 and 6)");
+    return parts.join("at Dick & Jane's, courtesy of Blitz & Bubbles");
+  };
   for (const [page, source] of [["public/holiday-rules.html", "docs/holiday-papers/official-rules.txt"], ["public/holiday-terms.html", "docs/holiday-papers/guest-recording-terms.txt"]]) {
-    const want = plain(read(source));
+    const want = ruling(source, plain(read(source)));
     const got = paperText(page);
     if (got !== want) {
       let i = 0;

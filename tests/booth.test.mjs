@@ -794,7 +794,8 @@ test("the copy of each page is one object with exactly these keys, and the page'
   assert.match(track, /const EMAIL_KEY = "tbz\.booth\.email";/);
   assert.ok(!/tbz\.booth\.code|setItem\([^)]*code/i.test(track), "the code is never kept");
   const shown = [...track.matchAll(/\.textContent = [^;]*email[^;]*;/gi)].map((m) => m[0]);
-  assert.deepEqual(shown, [".textContent = COPY.emailLabel;", '.textContent = t ? COPY.you.replace("{email}", t.you.email) : "";', '.textContent = (t.locked ? COPY.verifyLocked : COPY.verifyOpen).replace("{email}", t.you.email);', '.textContent = COPY.verifySent.replace("{email}", track.you.email).replace("{minutes}", String(minutes));'], "the box's label, and the only email ever written to the page: this device's own (you.email), also where the song owner's code goes");
+  assert.deepEqual(shown, [".textContent = COPY.emailLabel;", '.textContent = proven ? COPY.you.replace("{email}", t.you.email) : "";', '.textContent = (t.locked ? COPY.verifyLocked : COPY.verifyOpen).replace("{email}", t.you.email);', '.textContent = COPY.verifySent.replace("{email}", track.you.email).replace("{minutes}", String(minutes));'], "the box's label, and the only email ever written to the page: this device's own (you.email), also where the song owner's code goes");
+  assert.match(track, /const proven = t && \(t\.you\.verified \|\| !\(t\.locked \|\| t\.contest\)\);/, "\"You are in as …\" only for a proven email (or an older song off-party): never before the song owner's code (9 Dec 2026)");
   assert.ok(!/you\.email/.test(src("public/js/booth.js") + src("public/js/listen.js")));
   assert.ok(!/@/.test(src("public/js/booth-copy.js") + src("public/js/track-copy.js") + src("public/js/listen-copy.js")), "no address in the copy");
 });

@@ -163,7 +163,7 @@ test("the song on /track (Scooter, 18 and 19 Nov 2026): everyone with the code s
   assert.match(js, /const flipContest = \(\) => sendContest\(els\.contestBox\.checked \? \{ enter: true, agree: true \} : \{ enter: false \}, els\.contestBox\);/, "a tick sends the rules agreement");
   assert.ok(!/group_confirmed|confirmBox/.test(js));
   assert.match(js, /for \(const el of \[els\.publicRow, els\.publicNote, els\.publicGroup, els\.voteRow, els\.voteNote\]\) el\.hidden = Boolean\(c\);/, "while the party is on, no Make public switch and no vote switch");
-  assert.match(js, /els\.listenOnly\.hidden = !c \|\| performer;/, "a listener is told they can hear and download");
+  assert.match(js, /els\.listenOnly\.hidden = !c \|\| performer \|\| Boolean\(app\.track\?\.locked\) \|\| !app\.track\?\.you\.verified;/, "a verified listener of a song they can hear is told they can hear and download; never on a locked song or before the code (9 Dec 2026)");
   assert.ok(!/guest_key|GUEST_KEY|ownKey/.test(js), "the entry does not need the sign-up phone's key");
   assert.match(js, /app\.contestTimer = setTimeout\(refreshContest, LINE_POLL_MS\);/, "and the status refreshes by itself");
 });

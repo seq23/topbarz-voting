@@ -180,7 +180,9 @@ function drawShare() {
 // the group stands, as numbers.
 function drawPeople() {
   const t = app.track;
-  els.you.textContent = t ? COPY.you.replace("{email}", t.you.email) : "";
+  // "You are in as …" only once that is true: a typed email on a party song is not in until its code (9 Dec 2026).
+  const proven = t && (t.you.verified || !(t.locked || t.contest));
+  els.you.textContent = proven ? COPY.you.replace("{email}", t.you.email) : "";
   els.voteBtn.setAttribute("aria-checked", t?.you.vote_opt_in ? "true" : "false");
   els.voteNote.textContent = t ? voteWords(COPY, t) : "";
 }
@@ -402,7 +404,8 @@ function drawContest() {
   els.artRow.hidden = Boolean(c) && !manages;
   els.access.hidden = !c;
   els.access.textContent = c ? accessLine(COPY, c.access) : "";
-  els.listenOnly.hidden = !c || performer;
+  // "You can hear and download this song" only when it is true: never on a locked song, never before the code step.
+  els.listenOnly.hidden = !c || performer || Boolean(app.track?.locked) || !app.track?.you.verified;
   els.listenOnly.textContent = COPY.listenOnly;
   els.onSong.textContent = manages ? COPY.youreOn : "";
   els.onSong.hidden = !manages;

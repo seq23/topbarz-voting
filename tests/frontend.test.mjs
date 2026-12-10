@@ -1285,3 +1285,15 @@ test("weight: no libraries, and the whole page is small", () => {
   assert.ok(size("img/logo.png") < 30_000);
   for (const file of [...HTML, ...JS]) assert.ok(!/\bcdn\.|unpkg|jsdelivr|googleapis|gstatic|jquery|\breact\b/i.test(read(file)), `${file}: no library, no CDN`);
 });
+
+// A page script that does not parse leaves its page on "Loading…" with no test noticing (10 Dec 2026:
+// /join's label list had one bracket too many). Every shipped script must parse as the browser loads it.
+test("every shipped page script parses as a module", async () => {
+  const { execFileSync } = await import("node:child_process");
+  assert.ok(JS.length >= 20, `read ${JS.length} scripts`);
+  for (const file of JS) {
+    let err = "";
+    try { execFileSync(process.execPath, ["--input-type=module", "--check"], { input: read(file), stdio: ["pipe", "pipe", "pipe"] }); } catch (e) { err = String(e.stderr ?? e.message).split("\n").find((l) => /Error/.test(l)) ?? "does not parse"; }
+    assert.equal(err, "", `${file}: ${err}`);
+  }
+});

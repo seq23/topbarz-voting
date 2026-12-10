@@ -32,7 +32,7 @@ els.offNote.textContent = HOLIDAY.offNote;
 els.headline.textContent = COPY.headline;
 els.lede.textContent = COPY.intro;
 els.slotTitle.textContent = COPY.slotTitle;
-for (const [id, key] of [["tbz-join-name-label", "nameLabel"], ["tbz-join-phone-label", "phoneLabel"], ["tbz-join-email-label", "emailLabel"], ["tbz-join-city-label", "cityLabel"], ["tbz-join-instagram-label", "instagramLabel"]]]) $(id).textContent = COPY[key];
+for (const [id, key] of [["tbz-join-name-label", "nameLabel"], ["tbz-join-phone-label", "phoneLabel"], ["tbz-join-email-label", "emailLabel"], ["tbz-join-city-label", "cityLabel"], ["tbz-join-instagram-label", "instagramLabel"]]) $(id).textContent = COPY[key];
 // The terms, one tap away and opened in a new tab so the form keeps what was typed.
 const termsLink = (text) => h("a", { href: "/holiday-terms", target: "_blank", rel: "noopener", text });
 els.termsLead.replaceChildren(`${COPY.termsLead} `, termsLink(COPY.termsLink));

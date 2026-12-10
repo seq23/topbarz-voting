@@ -588,8 +588,8 @@ dialog::backdrop { background: var(--color-backdrop); }
 .board-section { display: grid; gap: var(--space-3); margin-top: var(--space-8); padding-top: var(--space-4); border-top: 1px solid var(--color-rule); }
 /* One column (9 Dec 2026, shot 41): the email whole, then when the invite went, then the buttons, so on a
    390 px phone "Send invite again" and the invited time are never squeezed beside a long email. */
-.member-row { grid-template-columns: minmax(0, 1fr); }
-.member-row .log-meta, .member-row .line-actions { grid-column: 1 / -1; }
+.log li.member-row { grid-template-columns: minmax(0, 1fr); } /* beats .log li (its two columns squeezed the row) */
+.member-row .log-file, .member-row .log-meta, .member-row .line-actions { grid-column: 1 / -1; min-width: 0; }
 .details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: var(--space-4) 0; }
 .details dt { color: var(--color-ink-2); font-size: var(--text-sm); }
 .details dd { margin: 0; overflow-wrap: anywhere; }

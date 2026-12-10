@@ -35,7 +35,7 @@ const P = (p) => ({ path: p.split("/").filter(Boolean) });
 const post = (route, body, { ip = freshIp(), token, e = env } = {}) => call(party.onRequest, e, { method: "POST", path: `/api/party/${route}`, body, ip, token, params: P(route) });
 const get = (route, { token, e = env } = {}) => call(party.onRequest, e, { path: `/api/party/${route}`, token, params: P(route) });
 const slot = (name, email) => ({ name, phone: "(555) 010-2030", email, city: "Brooklyn", instagram: "" });
-const guest = (name, email, extra = {}) => post("join", { ...slot(name, email), website: "", over_21: true, ...extra });
+const guest = (name, email, extra = {}) => post("join", { ...slot(name, email), website: "", agree_terms: true, ...extra });
 // Everyone signs up on their own: [[name, email], …] → each one's sign-up.
 const signUps = async (people) => { for (const [n, e] of people) assert.equal((await guest(n, e)).status, 201, `${n} signs up`); };
 // Every booth call acts as a VERIFIED session for body.email (the code step done, helpers.songSession), as /track
@@ -80,7 +80,7 @@ const inVote = async (label) => (await stateNow()).tracks.some((t) => t.label ==
 test("rules: a sign-up is one person, with name, phone, email and city; Instagram is optional; a test or an old sign-up is flagged", () => {
   for (let i = 0; i < 300; i++) assert.ok(isSessionCode(randomSessionCode()));
   assert.ok(!/[IO0-9]/.test([...Array(300)].map(() => randomSessionCode()).join("")), "the place's own id has no look-alike characters");
-  const ok = parseSignUp({ name: " Jay  Smith ", phone: "+1 555 010 2030", email: "Jay@Example.com", city: "Brooklyn", instagram: "@jay.bars", over_21: true });
+  const ok = parseSignUp({ name: " Jay  Smith ", phone: "+1 555 010 2030", email: "Jay@Example.com", city: "Brooklyn", instagram: "@jay.bars", agree_terms: true });
   assert.deepEqual(ok.value, { guests: [{ name: "Jay Smith", phone: "+15550102030", email: "jay@example.com", city: "Brooklyn", instagram: "@jay.bars" }] });
   const base = { name: "A", phone: "5550102030", email: "a@b.co", city: "X" };
   for (const [field, body] of [["name", { name: "" }], ["phone", { phone: "call me" }], ["email", { email: "nope" }], ["city", { city: " " }], ["instagram", { instagram: "not a handle!" }], ["website", { website: "bot" }]]) {
@@ -88,8 +88,8 @@ test("rules: a sign-up is one person, with name, phone, email and city; Instagra
   }
   // No group setup on the guest side (Scooter, 18 Nov 2026): a list of several people is refused.
   assert.equal(parseSignUp({ guests: [base, { ...base, email: "b@b.co" }] }).error, "one_person");
-  assert.deepEqual(parseSignUp({ guests: [base], over_21: true }).value.guests.map((g) => g.email), ["a@b.co"], "a list of one is that one person");
-  assert.equal(parseSignUp({ guests: [base] }).field, "over_21", "and the 21+ tick is required (9 Dec 2026)");
+  assert.deepEqual(parseSignUp({ guests: [base], agree_terms: true }).value.guests.map((g) => g.email), ["a@b.co"], "a list of one is that one person");
+  assert.equal(parseSignUp({ guests: [base] }).field, "agree_terms", "and the 18+ and terms tick is required (Scooter's final terms)");
   assert.equal(cleanInstagram("https://instagram.com/jay_b/"), "@jay_b");
   assert.equal(groupLabel(["Jay"]), "Jay");
   assert.equal(groupLabel(["Jay", "Mo"]), "Jay & Mo");
@@ -167,7 +167,7 @@ test("sign-up, one person each: one active place per email, refused with where t
   await move("jay@example.com", "booth", "upload", token);
   await move("jay@example.com", "upload", "done", token);
   // Someone else who knows the email cannot rename the person or change the phone the team texts (engineering check #21).
-  const stranger = await post("join", { guests: [{ ...slot("Mallory Fake", "jay@example.com"), phone: "5559999999" }], website: "", over_21: true });
+  const stranger = await post("join", { guests: [{ ...slot("Mallory Fake", "jay@example.com"), phone: "5559999999" }], website: "", agree_terms: true });
   assert.equal(stranger.status, 201, stranger.text);
   assert.equal(stranger.body.you.first_name, "Jay", "answered with the stored name, not the typed one");
   assert.deepEqual(Object.values(await env.DB.prepare("SELECT name, phone FROM party_guests WHERE email = 'jay@example.com'").first()), ["Jay Smith", "5550102030"]);
@@ -503,7 +503,7 @@ test("the song is everyone's on it (Scooter, 19 Nov 2026): each of them has the 
   assert.equal(c1.vote_url, `/#${voteTrack.slug}`, "View Contest opens the voting page at this song");
   assert.ok(await inVote("Sleigh Bars"), "it shows in the vote, with no script run");
   const rec = await env.DB.prepare("SELECT contest_entered_by, contest_rules_version FROM booth_tracks WHERE code = ?1").bind(songCode).first();
-  assert.deepEqual([rec.contest_entered_by, rec.contest_rules_version], ["jay.h@gmail.com", "holiday-2026-draft-4"], "who entered and which rules are kept");
+  assert.deepEqual([rec.contest_entered_by, rec.contest_rules_version], ["jay.h@gmail.com", "holiday-2026-final-1"], "who entered and which rules are kept");
   // Mo sees the same line on their phone, and can withdraw it for everyone.
   const moSees = (await B(songCode, "contest-status", { email: "mo.i@gmail.com" })).body.contest;
   assert.deepEqual([moSees.entered, moSees.changed.by, moSees.you.can_manage], [true, "Jay", true]);
@@ -524,7 +524,7 @@ test("the song is everyone's on it (Scooter, 19 Nov 2026): each of them has the 
   await B(songCode, "contest", { email: "jay.h@gmail.com", enter: true, agree: true });
   const log = (await env.DB.prepare("SELECT c.email, c.entered, c.rules_version FROM booth_contest_changes c JOIN booth_tracks b ON b.id = c.track_id WHERE b.code = ?1 ORDER BY c.id").bind(songCode).all()).results;
   assert.deepEqual(log.map((r) => [r.email, r.entered]), [["jay.h@gmail.com", 1], ["mo.i@gmail.com", 0], ["kim.f@gmail.com", 1]]);
-  assert.deepEqual(log.map((r) => r.rules_version), ["holiday-2026-draft-4", null, "holiday-2026-draft-4"], "an entry keeps the rules it agreed to");
+  assert.deepEqual(log.map((r) => r.rules_version), ["holiday-2026-final-1", null, "holiday-2026-final-1"], "an entry keeps the rules it agreed to");
   const listed = (await get("team/songs", { token })).body.songs.find((x) => x.code === songCode);
   assert.deepEqual([listed.changed.action, listed.changed.by], ["entered", "Kim"], "the team sees who last changed it");
   // Someone not on the song cannot enter it, withdraw it or change it.
@@ -619,15 +619,15 @@ test("after voting ends nothing moves: the box and the title answer 403 voting_c
   assert.equal((await B(code, "title", { email: "late@gmail.com", title: "x" }, freshIp(), closedEnv)).body.error, "voting_closed");
 });
 
-test("the window (Sequoia, 9 Dec 2026): voting opens 12 PM PT 13 Dec and closes 11:59 PM PT 17 Dec; nothing after it counts; a vote counts only after the 6-digit code", async () => {
+test("the window (Scooter's final rules, section 3): voting opens 12:00 PM ET 13 Dec and closes 11:59 PM PT 17 Dec; nothing after it counts; a vote counts only after the 6-digit code", async () => {
   const { buildState } = await import("../functions/_lib/state.js");
   const before = Date.parse("2026-12-17T12:00:00Z");
   const s = await buildState(withRealEnd(env), before);
   assert.deepEqual([s.voting_ends_at, s.closed, s.open], ["2026-12-18T07:59:00.000Z", false, true], "the end is 11:59 PM PST on 17 Dec, and it is open before it");
   const { PARTY_VOTING_ENDS_AT, PARTY_VOTING_STARTS_AT, votingPhase } = await import("../functions/_lib/config.js");
-  assert.deepEqual([PARTY_VOTING_STARTS_AT, PARTY_VOTING_ENDS_AT], ["2026-12-13T20:00:00Z", "2026-12-18T07:59:00Z"], "12:00 PM PST 13 Dec to 11:59 PM PST 17 Dec");
-  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T19:59:59Z"), null, null).notOpen, true, "a second before noon Pacific on 13 Dec: not open yet");
-  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T20:00:00Z"), null, null).notOpen, false, "at noon Pacific: open");
+  assert.deepEqual([PARTY_VOTING_STARTS_AT, PARTY_VOTING_ENDS_AT], ["2026-12-13T17:00:00Z", "2026-12-18T07:59:00Z"], "12:00 PM EST 13 Dec to 11:59 PM PST 17 Dec");
+  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T16:59:59Z"), null, null).notOpen, true, "a second before noon Eastern on 13 Dec: not open yet");
+  assert.equal(votingPhase((({ VOTING_STARTS_AT: _s, ...e }) => e)(withRealEnd(env)), Date.parse("2026-12-13T17:00:00Z"), null, null).notOpen, false, "at noon Eastern: open");
   assert.equal(votingPhase(withRealEnd(env), Date.parse("2026-12-18T07:58:59Z"), null, null).closed, false, "a second before: open");
   assert.equal(votingPhase(withRealEnd(env), Date.parse("2026-12-18T07:59:00Z"), null, null).closed, true, "at 11:59 PM PT: closed");
   assert.equal((await buildState(withRealEnd(env), Date.parse("2026-12-18T08:00:00Z"))).closed, true, "/api/state says closed after it");
@@ -1040,7 +1040,7 @@ test("the voting window on /team (\"make that something scooter or one of his te
   const { buildState } = await import("../functions/_lib/state.js");
   const shown = await get("team/window", { token });
   assert.equal(shown.status, 200);
-  assert.deepEqual(shown.body.default, { starts_at: "2026-12-13T20:00:00Z", ends_at: "2026-12-18T07:59:00Z" }, "the default is 12 PM PT 13 Dec to 11:59 PM PT 17 Dec");
+  assert.deepEqual(shown.body.default, { starts_at: "2026-12-13T17:00:00Z", ends_at: "2026-12-18T07:59:00Z" }, "the default is 12 PM ET 13 Dec to 11:59 PM PT 17 Dec");
   assert.equal((await get("team/window")).status, 401, "signed out: refused");
   assert.equal((await post("team/window", { starts_at: "2026-12-13T20:00:00Z", ends_at: "2026-12-19T07:59:00Z" })).status, 401, "a stranger cannot move it");
   assert.equal((await post("team/window", { starts_at: "2026-12-13T20:00:00Z", ends_at: "2026-12-13T19:00:00Z" }, { token })).body.error, "bad_window", "closing before it opens is refused");
@@ -1242,22 +1242,29 @@ test("song owner's code: mail down or codes off is a refusal, never a session; t
   assert.deepEqual([changed.status, changed.body.error], [401, "verify_email"], "off-party: no change without the code");
   assert.equal((await B(code, "public", { email: "cal.d@gmail.com", public: true }, freshIp(), offEnv)).status, 200, "and with it, the change goes through");
 });
-test("21+ (9 Dec 2026, the contest's draft rules): /join refuses a sign-up without the tick and writes nothing; the tick is kept with the sign-up; a one-tap rejoin never invents one", async () => {
+test("18+ and the guest terms (Scooter's final Guest Recording Terms, 9 Dec 2026): /join refuses a sign-up without the one tick and writes nothing; the tick, its time and which terms are kept with the sign-up; a one-tap rejoin never invents one", async () => {
   const email = "age.check@gmail.com";
   const count = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM party_guests WHERE email = ?1").bind(email).first()).n;
-  for (const over of [undefined, false, "true", 1]) {
-    const r = await guest("Age Check", email, { over_21: over });
-    assert.deepEqual([r.status, r.body.error, r.body.field], [400, "age_required", "over_21"], `over_21: ${JSON.stringify(over)}`);
+  for (const tick of [undefined, false, "true", 1]) {
+    const r = await guest("Age Check", email, { agree_terms: tick });
+    assert.deepEqual([r.status, r.body.error, r.body.field], [400, "terms_required", "agree_terms"], `agree_terms: ${JSON.stringify(tick)}`);
   }
+  // The draft's 21+ tick alone is not the terms: refused.
+  const old = await post("join", { ...slot("Age Check", email), website: "", over_21: true });
+  assert.deepEqual([old.status, old.body.error], [400, "terms_required"], "the old 21+ box alone is refused");
   assert.equal(await count(), 0, "nothing written without the tick");
   const t0 = Date.now();
   const ok = await guest("Age Check", email);
   assert.equal(ok.status, 201, ok.text);
-  const row = await env.DB.prepare("SELECT id, session_id, age_21_at FROM party_guests WHERE email = ?1").bind(email).first();
-  assert.ok(row.age_21_at >= t0 && row.age_21_at <= Date.now(), "when they ticked it is stored with the sign-up");
+  const { TERMS_VERSION } = await import("../functions/_lib/party.js");
+  const row = await env.DB.prepare("SELECT id, session_id, terms_at, terms_version, age_21_at FROM party_guests WHERE email = ?1").bind(email).first();
+  assert.ok(row.terms_at >= t0 && row.terms_at <= Date.now(), "when they ticked it is stored with the sign-up");
+  assert.equal(row.terms_version, TERMS_VERSION, "and which terms were on the page");
+  assert.equal(row.age_21_at, null, "the draft's 21+ column is never written again");
   // Done, and a sign-up from before the tick existed (no time): Get back in line keeps it empty.
-  await env.DB.batch([env.DB.prepare("UPDATE party_sessions SET status = 'out', done_at = ?2 WHERE id = ?1").bind(row.session_id, Date.now()), env.DB.prepare("UPDATE party_guests SET age_21_at = NULL WHERE id = ?1").bind(row.id)]);
+  await env.DB.batch([env.DB.prepare("UPDATE party_sessions SET status = 'out', done_at = ?2 WHERE id = ?1").bind(row.session_id, Date.now()), env.DB.prepare("UPDATE party_guests SET terms_at = NULL, terms_version = NULL WHERE id = ?1").bind(row.id)]);
   const back = await post("rejoin", { guest_key: ok.body.guest_key });
   assert.ok(back.status < 300, back.text);
-  assert.equal((await env.DB.prepare("SELECT age_21_at FROM party_guests WHERE id = ?1").bind(row.id).first()).age_21_at, null, "a rejoin with no tick records none");
+  const after = await env.DB.prepare("SELECT terms_at, terms_version FROM party_guests WHERE id = ?1").bind(row.id).first();
+  assert.deepEqual([after.terms_at, after.terms_version], [null, null], "a rejoin with no tick records none");
 });

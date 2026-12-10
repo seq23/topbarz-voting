@@ -53,6 +53,14 @@ function dressHome() {
   for (const el of document.querySelectorAll(".foot-mark")) el.textContent = H.footMark;
 }
 
+// The contest's papers, one tap from every guest page's footer while the party is on (Scooter's final
+// rules and terms, 9 Dec 2026). A page that already links them (/join, the voting page) is left as it is.
+export function footLinks(doc = document) {
+  const links = doc.querySelector(".foot .foot-links");
+  if (!links || doc.querySelector('.foot a[href="/holiday-rules"]')) return;
+  links.append(...HOLIDAY.papers.map((p) => h("a", { href: p.href, text: p.text })));
+}
+
 export function dressUp() {
   document.documentElement.classList.add("is-holiday");
   const top = document.querySelector(".top");
@@ -60,6 +68,7 @@ export function dressUp() {
   const bulbs = Array.from({ length: 24 }, (_, i) => h("span", { class: `bulb bulb-${i % 4}` }));
   top.prepend(h("div", { class: "lights", "aria-hidden": "true" }, bulbs));
   top.querySelector(".logo")?.after(partnerRow());
+  footLinks();
   dressHome();
 }
 

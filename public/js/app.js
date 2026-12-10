@@ -530,7 +530,7 @@ function setClosed(closed) {
 }
 
 // The rules' last line follows the window: it never promises an end that has passed.
-const endsWords = () => formatEndsLine(app.endMs, app.holiday ? HOLIDAY.dates.zone : undefined);
+const endsWords = () => formatEndsLine(app.endMs, app.holiday ? HOLIDAY.dates.closesZone : undefined);
 function renderRuleEnds() {
   if (Number.isFinite(app.endMs)) els.ruleEnds.textContent = rulesEndLine(app.closed, endsWords());
 }
@@ -585,7 +585,7 @@ function applyState(state, generatedAt) {
   els.offNote.hidden = app.gateOn;
   const notOpen = state.open === false && state.closed !== true;
   // While the party is on, the note says when voting opens, from the window the team set.
-  if (app.holiday && notOpen) els.notOpenNote.textContent = notOpenWords(formatEndsLine(Date.parse(state.voting_starts_at), HOLIDAY.dates.zone), { listen: true });
+  if (app.holiday && notOpen) els.notOpenNote.textContent = notOpenWords(formatEndsLine(Date.parse(state.voting_starts_at), HOLIDAY.dates.opensZone), { listen: true });
   els.notOpenNote.hidden = !notOpen;
   if (notOpen !== app.notOpen) {
     app.notOpen = notOpen;

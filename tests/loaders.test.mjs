@@ -175,7 +175,7 @@ const BRAND_IMAGES = {
   "public/img/og.png": [1200, 630],
   "public/img/partners/blitz-and-bubbles.png": [782, 270],
   "public/img/partners/dick-and-janes.png": [578, 270],
-  "public/img/partners/flow-music.png": [601, 270],
+  "public/img/partners/google-flow-music.png": [914, 96],
 };
 
 test("voter data, secrets and loader work files cannot be committed; the only media in the repo are the brand images (the Top Barz four and the partner marks)", async () => {

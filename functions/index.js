@@ -1,8 +1,8 @@
 // GET / — the voting page. While the holiday party is on (HOLIDAY_EVENT, preview until Scooter says
 // go live), the HTML itself carries the party's words: the title, the description and every link
 // preview tag (link previews run no script), the gallery labels, the lede, the empty and not-open
-// notes (with the opening time), the foot mark, the end of voting in Pacific time and the prize (Sequoia,
-// 9 Dec 2026), both ends read from the team's window (/team) as /api/state reads them (the vote box's
+// notes (with the opening time, in Eastern time), the foot mark, the end of voting in Pacific time, the
+// short rules and the prize (Scooter's final official rules, 9 Dec 2026), both ends read from the team's window (/team) as /api/state reads them (the vote box's
 // lighter words are public/js/gate.js's own). Not one "CultureCon" is left
 // in what the server sends (tests/party.test.mjs). Off (production), the page is served untouched.
 // The words come from public/js/party-copy.js, the same object the page's own script uses.
@@ -11,6 +11,7 @@ import { holidayOn } from "./_lib/party.js";
 import { HOLIDAY, notOpenWords } from "../public/js/party-copy.js";
 import { formatEndsLine, rulesEndLine } from "../public/js/logic.js";
 
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const text = (value) => ({ element(el) { el.setInnerContent(value); } });
 const attr = (name, value) => ({ element(el) { el.setAttribute(name, value); } });
 const hide = { element(el) { el.setAttribute("hidden", ""); } };
@@ -18,8 +19,8 @@ const blank = { element(el) { el.setAttribute("hidden", ""); el.setInnerContent(
 
 export function dressVotingPage(response, { startsAt = NaN, endsAt = NaN } = {}) {
   const H = HOLIDAY.home;
-  const ends = Number.isFinite(endsAt) ? formatEndsLine(endsAt, HOLIDAY.dates.zone) : "";
-  const opens = Number.isFinite(startsAt) ? formatEndsLine(startsAt, HOLIDAY.dates.zone) : "";
+  const ends = Number.isFinite(endsAt) ? formatEndsLine(endsAt, HOLIDAY.dates.closesZone) : "";
+  const opens = Number.isFinite(startsAt) ? formatEndsLine(startsAt, HOLIDAY.dates.opensZone) : "";
   return new HTMLRewriter()
     .on("html", { element(el) { el.setAttribute("class", "is-holiday"); el.setAttribute("data-dressed", "server"); } })
     .on("title", text(H.pageTitle))
@@ -44,9 +45,11 @@ export function dressVotingPage(response, { startsAt = NaN, endsAt = NaN } = {})
     .on("#tbz-notopen-note", text(notOpenWords(opens, { listen: true })))
     .on("#tbz-empty p:nth-of-type(2)", text(H.emptyNote))
     .on('section[aria-labelledby="tbz-prize-title"] p', text(HOLIDAY.prize))
-    // The contest's official rules, one tap from where people vote (the voting page linked only
-    // the privacy note; the rules were reachable from /track alone).
-    .on('section[aria-labelledby="tbz-rules-title"] ul', { element(el) { el.after(`<p class="foot-links"><a href="/holiday-rules">${H.rulesLink}</a></p>`, { html: true }); } })
+    // The short rules are the official rules in brief (CultureCon's lines are replaced, never left
+    // beside them), and the official rules and the guest terms are one tap from where people vote.
+    .on('section[aria-labelledby="tbz-rules-title"] li:not(#tbz-rule-ends)', { element(el) { el.remove(); } })
+    .on("#tbz-rule-ends", { element(el) { el.before(H.rules.map((r) => `<li>${esc(r)}</li>`).join(""), { html: true }); } })
+    .on('section[aria-labelledby="tbz-rules-title"] ul', { element(el) { el.after(`<p class="foot-links">${HOLIDAY.papers.map((p) => `<a href="${p.href}">${esc(p.text)}</a>`).join(" ")}</p>`, { html: true }); } })
     .on(".foot-mark", text(H.footMark))
     .transform(response);
 }

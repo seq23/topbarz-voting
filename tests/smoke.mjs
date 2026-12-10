@@ -417,7 +417,7 @@ try {
   const s5 = await j("/api/state");
   ok(s5.body.voting_starts_at === "2020-01-01T00:00:00.000Z" && s5.body.open === true, "the smoke server's start is moved to the past by its binding, so the vote is open; /api/state carries both");
   const sendEntryFile = (name, bytes, type, ip = "203.0.113.200") => fetch(base + "/api/entries/upload", { method: "POST", headers: { "x-file-name": encodeURIComponent(name), "content-type": type, "content-length": String(bytes.length), "cf-connecting-ip": ip }, body: bytes }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
-  const entryFields = { first_name: "Zora", last_name: "Entrant", city: "Atlanta", email: "smoke.entrant@example.com", phone: "(404) 555-0100", in_group: true, members: [{ first_name: "Pal", last_name: "Mate", email: "pal.mate@example.com" }], agree: true, website: "", over_21: true };
+  const entryFields = { first_name: "Zora", last_name: "Entrant", city: "Atlanta", email: "smoke.entrant@example.com", phone: "(404) 555-0100", in_group: true, members: [{ first_name: "Pal", last_name: "Mate", email: "pal.mate@example.com" }], agree: true, website: "", agree_terms: true };
   const sendEntry = (body, ip = "203.0.113.201") => j("/api/entries", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify(body) });
   const badType = await sendEntryFile("notes.pdf", Buffer.from("%PDF-1.4"), "application/pdf");
   ok(badType.status === 415 && badType.body.error === "not_audio", "POST /api/entries/upload refuses a PDF");
@@ -454,7 +454,7 @@ try {
   await stopServer();
   holiday = "on";
   await startServer();
-  for (const page of ["/join", "/team", "/join-qr", "/holiday-rules", "/img/partners/flow-music.png", "/img/partners/dick-and-janes.png", "/img/partners/blitz-and-bubbles.png"]) {
+  for (const page of ["/join", "/team", "/join-qr", "/holiday-rules", "/holiday-terms", "/img/partners/google-flow-music.png", "/img/partners/dick-and-janes.png", "/img/partners/blitz-and-bubbles.png"]) {
     const r = await fetch(base + page);
     await r.arrayBuffer();
     ok(r.status === 200 && /text\/html|image\/png/.test(r.headers.get("content-type") ?? ""), `${page} is served (${r.status})`);
@@ -465,18 +465,20 @@ try {
   const dressed = await fetch(base + "/");
   const dressedText = await dressed.text();
   ok(dressed.status === 200 && !/culturecon|october 11/i.test(dressedText), `with the party on, GET / has no CultureCon and no October date anywhere, meta tags included${/culturecon/i.test(dressedText) ? ` (found: ${dressedText.match(/.{0,60}culturecon.{0,40}/i)[0]})` : ""}`);
-  ok(dressedText.includes('<meta property="og:title" content="Vote for your favorite Christmas jingle | Top Barz">') && /Dick (&amp;|&) Jane/.test(dressedText) && !/stand-in-mark|bar tab/.test(dressedText) && !/December 18/.test(dressedText) && dressedText.includes("JUMP IN THE BOOTH") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(dressedText) && dressedText.includes(`<strong id="tbz-ends">${formatEndsLine(Date.parse(SMOKE_ENDS_AT), "America/Los_Angeles")}</strong>`) && !/id="tbz-countdown-row"[^>]*hidden/.test(dressedText), "the link preview and the page carry the party's words, the prize (9 Dec 2026), the end (this server's, by its binding) in Pacific time and the countdown");
+  ok(dressedText.includes('<meta property="og:title" content="Vote for your favorite Christmas jingle | Top Barz">') && /Dick (&amp;|&) Jane/.test(dressedText) && !/stand-in-mark|bar tab/.test(dressedText) && !/December 18/.test(dressedText) && dressedText.includes("JUMP IN THE BOOTH") && /Prize: a discounted brunch at the next Blitz (&amp;|&) Bubbles event\./.test(dressedText) && dressedText.includes(`<strong id="tbz-ends">${formatEndsLine(Date.parse(SMOKE_ENDS_AT), "America/Los_Angeles")}</strong>`) && !/id="tbz-countdown-row"[^>]*hidden/.test(dressedText), "the link preview and the page carry the party's words, the prize (Scooter's final rules), the end (this server's, by its binding) in Pacific time and the countdown");
   ok((dressed.headers.get("content-security-policy") ?? "").includes("script-src 'self'"), "the dressed page keeps its content security policy");
-  ok(/aria-labelledby="tbz-rules-title"[\s\S]*?<\/ul><p class="foot-links"><a href="\/holiday-rules">[^<]+<\/a><\/p>/.test(dressedText), "the voting page links the contest's official rules under its rules (9 Dec 2026)");
+  ok(/aria-labelledby="tbz-rules-title"[\s\S]*?<\/ul><p class="foot-links"><a href="\/holiday-rules">[^<]+<\/a> <a href="\/holiday-terms">[^<]+<\/a><\/p>/.test(dressedText), "the voting page links the official rules and the guest recording terms under its rules");
+  const shortRules = (/aria-labelledby="tbz-rules-title"[\s\S]*?<\/ul>/.exec(dressedText) ?? [""])[0];
+  ok(shortRules.includes("potential winner") && !/most likes when voting closes wins|One like per track for each email/.test(shortRules), "the voting page's short rules are the official rules in brief, CultureCon's lines gone");
   const priv = await fetch(base + "/privacy");
   const privText = await priv.text();
-  ok(priv.status === 200 && !/culturecon/i.test(privText) && privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team"), "with the party on, /privacy is the party's DRAFT note (what /join collects, who sees it) with no CultureCon");
-  const g1 = await post("/api/party/join", { name: "Smoke Ava", phone: "555 010 2030", email: "ava@example.com", city: "Brooklyn", website: "", over_21: true });
+  ok(priv.status === 200 && !/culturecon/i.test(privText) && !privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team") && privText.includes('href="/holiday-terms"') && privText.includes("info@topbarz.xyz"), "with the party on, /privacy is the party's note (what /join collects, who sees it, the guest terms, the contact the rules name) with no CultureCon and no DRAFT");
+  const g1 = await post("/api/party/join", { name: "Smoke Ava", phone: "555 010 2030", email: "ava@example.com", city: "Brooklyn", website: "", agree_terms: true });
   ok(g1.status === 201 && g1.body.session.size === 1 && !("code" in g1.body.session) && !JSON.stringify({ ...g1.body, guest_key: "" }).includes("555"), "POST /api/party/join signs up one person: no code, no phone in the answer");
-  ok((await post("/api/party/join", { guests: [{ name: "Smoke Cy", phone: "555 010 6070", email: "cy@example.com", city: "Bronx" }, { name: "Smoke Di", phone: "555 010 8090", email: "di@example.com", city: "Bronx" }], website: "", over_21: true })).status === 400, "a group sign-up is refused: everyone signs up on their own");
+  ok((await post("/api/party/join", { guests: [{ name: "Smoke Cy", phone: "555 010 6070", email: "cy@example.com", city: "Bronx" }, { name: "Smoke Di", phone: "555 010 8090", email: "di@example.com", city: "Bronx" }], website: "", agree_terms: true })).status === 400, "a group sign-up is refused: everyone signs up on their own");
   ok((await post("/api/party/me", { guest_key: g1.body.guest_key })).body?.session?.status === "waiting", "POST /api/party/me reads it back");
-  await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", over_21: true });
-  const twice = await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", over_21: true });
+  await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", agree_terms: true });
+  const twice = await post("/api/party/join", { name: "Smoke Bo", phone: "555 010 4050", email: "bo@example.com", city: "Queens", website: "", agree_terms: true });
   ok(twice.status === 409 && twice.body.error === "already_in_line" && /One place at a time/.test(twice.body.message), "the same email while in line is refused, in words");
   ok((await j("/api/party/team/line")).status === 401, "the team's line refuses anyone not signed in");
   for (const file of ["line.csv", "songs.csv"]) { const r = await j(`/api/party/team/export/${file}`); ok(r.status === 401 && !/555|@example/.test(JSON.stringify(r.body)), `GET /api/party/team/export/${file} refuses anyone not signed in, with no detail`); }

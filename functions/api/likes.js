@@ -44,7 +44,7 @@ export const onRequest = route({
     ]);
     const phase = votingPhase(env, now, startRes.results[0] ?? null, settingRes.results[0] ?? null);
     if (phase.closed) throw new HttpError(403, "voting_closed", "Voting has closed.");
-    if (phase.notOpen) throw new HttpError(403, "voting_not_open", holidayOn(env) ? notOpenWords(formatEndsLine(phase.startsAt, HOLIDAY.dates.zone)) : "Voting opens Sunday, October 11, at 10 AM ET.");
+    if (phase.notOpen) throw new HttpError(403, "voting_not_open", holidayOn(env) ? notOpenWords(formatEndsLine(phase.startsAt, HOLIDAY.dates.opensZone)) : "Voting opens Sunday, October 11, at 10 AM ET.");
     if (!voterRes.results[0]) throw new HttpError(401, "invalid_token", "Sign in again to continue.");
     assertUnderLimit(ipLimit, LIMITS.likesPerIp, "likes");
     assertUnderLimit(voterLimit, LIMITS.likesPerVoter, "likes");

@@ -940,7 +940,7 @@ test("closed: nothing on the page still promises a future end, and a like that a
   assert.match(app, /els\.ruleEnds\.textContent = rulesEndLine\(app\.closed, endsWords\(\)\)/);
   // The line is the server's end time (in Eastern while the holiday party is on). With no end set
   // (/api/state answers voting_ends_at null) there is no end line, no countdown and no end in the rules.
-  assert.match(app, /const endsWords = \(\) => formatEndsLine\(app\.endMs, app\.holiday \? HOLIDAY\.dates\.zone : undefined\);/);
+  assert.match(app, /const endsWords = \(\) => formatEndsLine\(app\.endMs, app\.holiday \? HOLIDAY\.dates\.closesZone : undefined\);/);
   assert.equal(formatEndsLine(Date.parse("2026-11-28T04:59:00Z"), "America/New_York"), "Friday, November 27 at 11:59 PM EST");
   assert.equal(formatEndsLine(Date.parse("2026-10-12T06:59:00Z")), "Sunday, October 11 at 11:59 PM PDT", "CultureCon's line is unchanged");
   assert.match(app, /app\.noEnd = state\.voting_ends_at === null;/);
@@ -1058,7 +1058,10 @@ test("copy: Top Barz, JUMP IN THE BOOTH, 11:59 PM PDT, for them and their friend
     // The brand name in words is always "Top Barz". (topbarz.xyz and topbarz-voting are addresses.)
     const words = text.replace(/topbarz\.xyz|topbarz-voting/g, "");
     for (const m of words.matchAll(/top[\s_-]*barz/gi)) assert.equal(m[0], "Top Barz", `${file}: "${m[0]}" should be "Top Barz"`);
-    for (const m of text.matchAll(/jump\s+in\s+the\s+booth/gi)) assert.equal(m[0], "JUMP IN THE BOOTH", `${file}: the slogan is capitals`);
+    // The one exception: the event's own name as Scooter's final rules and terms write it, word for
+    // word, inside those two papers ("Top Barz: Jump in The Booth" holiday party).
+    const own = /^holiday-(rules|terms)\.html$/.test(file) ? text.replaceAll("“Top Barz: Jump in The Booth”", "") : text;
+    for (const m of own.matchAll(/jump\s+in\s+the\s+booth/gi)) assert.equal(m[0], "JUMP IN THE BOOTH", `${file}: the slogan is capitals`);
     // No address of a real person. The only ones are the form's placeholder and the winners' address Scooter named (9 Oct 2026).
     for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/g)) assert.ok(["you@example.com", "info@topbarz.xyz"].includes(m[0]), `${file}: an email address is on the page: ${m[0]}`);
   }
@@ -1270,7 +1273,8 @@ test("weight: no libraries, and the whole page is small", () => {
   assert.ok(size("select.html") < 8_000);
   assert.ok(size("upload.html") < 8_000);
   assert.ok(size("track.html") < 8_000);
-  for (const page of ["join.html", "join-qr.html", "holiday-rules.html"]) assert.ok(size(page) < 8_000, page);
+  for (const page of ["join.html", "join-qr.html"]) assert.ok(size(page) < 8_000, page);
+  // holiday-rules.html and holiday-terms.html are Scooter's final papers word for word: their length is his, never capped here.
   assert.ok(size("team.html") < 15_000, `team.html is ${size("team.html")} bytes (13,1xx on 9 Dec 2026 with the dashboard, directory, window, photos and invites; 8,8xx on 18 Nov 2026 with the booth lane and the Change who's on it dialog)`);
   assert.ok(size("img/join-qr.svg") < 20_000);
   assert.ok(size("listen.html") < 8_000);

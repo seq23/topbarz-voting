@@ -117,7 +117,7 @@ test("the switch: off (production until go-live), every party route answers 404 
   assert.equal((await buildState(withRealEnd(offEnv))).voting_ends_at, "2026-10-12T06:59:00.000Z", "production's end is the constant, as before");
   const toml = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
   const [prod, preview] = toml.split("[env.preview.vars]");
-  assert.match(prod, /\nHOLIDAY_EVENT = "off"\n/, "production is off");
+  assert.match(prod, /\nHOLIDAY_EVENT = "on"\n/, "production is on: the go-live PR, merged only on Scooter's yes (the switch-off behaviour above still holds whenever it is set back to off)");
   assert.match(preview, /\nHOLIDAY_EVENT = "on"\n/, "preview is on");
 });
 

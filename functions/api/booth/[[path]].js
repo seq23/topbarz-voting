@@ -214,7 +214,7 @@ async function contestFor(env, code, email, now, song) {
 }
 // The song's entry is the whole song's (Scooter, 19 Nov 2026: "Any group member can enter or withdraw
 // it for everyone. Show who last changed it, and preserve its votes if it's withdrawn and entered
-// again."; preview only until he settles the waiver question). Anyone on the song (403 not_attached
+// again."; his final rules, sections 2 and 9, settle the waiver question). Anyone on the song (403 not_attached
 // otherwise: typing the code is not enough) who signed up at /join ticks Enter, agreeing to the
 // linked rules: who, when and which rules are kept on the booth row, the change is a row in
 // booth_contest_changes, and the song is in the vote. Anyone on it unticks: out for everyone, the

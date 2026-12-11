@@ -1133,30 +1133,35 @@ test("team invitations (\"they should get an email invitation\"): adding a teamm
 // and hearing a song that is not in the contest, needs the 6-digit code emailed to an address on the song.
 const artAs = (code, token) => booth.onRequest({ request: new Request(`https://voting.test/api/booth/tracks/${code}/art`, { method: "POST", headers: { "cf-connecting-ip": freshIp(), "content-type": "image/png", "content-length": "8", "x-email": "ana.k@gmail.com", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }), env, params: { path: ["tracks", code, "art"] }, waitUntil: () => {} });
 const verifyCode = (email, code) => call(voterVerify.onRequest, env, { method: "POST", path: "/api/voters/verify", ip: freshIp(), body: { email, code } });
-test("song owner's code: a typed email changes nothing and hears nothing private; each change refuses an unverified, a forged or a code-less session; the emailed code is the way in and the log names the verified email", async () => {
+// Scooter's ask (11 Dec 2026): the code plus an email that is ON the song opens it at once, with no second emailed code.
+test("song owner's code: the code with an email on the song hears, downloads and holds the controls; an email not on it hears nothing and changes nothing; a session is the email it proved; the log names the song's email", async () => {
   const token = await teamToken();
   const code = await takeSong([["Ana Kay", "ana.k@gmail.com"]], "Owner Jingle.mp3", token);
   const none = { session: null };
-  // 1. Only the typed email of the song's own person: refused, whatever the body says.
-  const found = await B(code, "enter", { email: "ana.k@gmail.com" }, freshIp(), env, none);
-  assert.deepEqual([found.status, found.body.audio_url, found.body.download_url, found.body.locked, found.body.you.verified, found.body.contest.you.performer, found.body.contest.you.can_manage], [200, null, null, true, false, false, false], "found, but no audio, no download and no controls without the code");
-  for (const [what, body] of [["contest", { email: "ana.k@gmail.com", enter: true, agree: true }], ["contest", { email: "ana.k@gmail.com", enter: false }], ["title", { email: "ana.k@gmail.com", title: "Stolen" }], ["public", { email: "ana.k@gmail.com", public: true }], ["contest-status", { email: "ana.k@gmail.com" }], ["vote", { email: "ana.k@gmail.com", opt_in: true }]]) {
+  // 1. The code with Ana's own email: the song opens at once, no emailed code.
+  const opened = await B(code, "enter", { email: "ana.k@gmail.com" }, freshIp(), env, none);
+  assert.ok(opened.status === 200 && opened.body.audio_url && opened.body.download_url && opened.body.locked === false && opened.body.contest.you.can_manage === true, `the code with her email opens it: ${opened.text}`);
+  assert.equal((await artAs(code, null)).status, 200, "art with her email");
+  // An email that is not on the song: found, but no audio, no download, no controls, and every change refused.
+  const found = await B(code, "enter", { email: "eve.m@gmail.com" }, freshIp(), env, none);
+  assert.deepEqual([found.status, found.body.audio_url, found.body.download_url, found.body.locked, found.body.you.verified, found.body.contest.you.can_manage], [200, null, null, true, false, false], "a stranger's email hears nothing");
+  for (const [what, body] of [["contest", { email: "eve.m@gmail.com", enter: true, agree: true }], ["title", { email: "eve.m@gmail.com", title: "Stolen" }], ["public", { email: "eve.m@gmail.com", public: true }], ["vote", { email: "eve.m@gmail.com", opt_in: true }]]) {
     const r = await B(code, what, body, freshIp(), env, none);
-    assert.deepEqual([r.status, r.body.error], [401, "verify_email"], `${what} ${JSON.stringify(body)} without a session`);
+    assert.deepEqual([r.status, r.body.error], [401, "verify_email"], `${what} ${JSON.stringify(body)} from an email not on the song`);
   }
-  assert.equal((await artAs(code, null)).status, 401, "art without a session");
   // 2. A forged token, and a real voter who never entered a code (let in while mail was down): refused.
-  const forged = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: "v2.1.4102444800.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", body: { email: "ana.k@gmail.com", title: "Forged" }, params: { path: ["tracks", code, "title"] } });
+  const forged = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: "v2.1.4102444800.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", body: { email: "eve.m@gmail.com", title: "Forged" }, params: { path: ["tracks", code, "title"] } });
   assert.deepEqual([forged.status, forged.body.error], [401, "verify_email"], "a forged token");
   await songSession(env, "ana.k@gmail.com");
   const skipped = await env.DB.prepare("UPDATE voters SET verified = 0, unverified_reason = 'mail_error' WHERE email = 'ana.k@gmail.com' RETURNING id").first();
-  const codeless = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: await signVoterToken(env, skipped.id), body: { email: "ana.k@gmail.com", title: "Codeless" }, params: { path: ["tracks", code, "title"] } });
+  const codeless = await call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: await signVoterToken(env, skipped.id), body: { email: "eve.m@gmail.com", title: "Codeless" }, params: { path: ["tracks", code, "title"] } });
   assert.deepEqual([codeless.status, codeless.body.error], [401, "verify_email"], "a voter token whose code was never entered (mail down) is not proof");
   // 3. A verified stranger naming Ana in the body acts as the stranger: 403, and nothing hears.
   const eve = await B(code, "title", { email: "ana.k@gmail.com", title: "Eve's" }, freshIp(), env, { session: "eve.m@gmail.com" });
   assert.deepEqual([eve.status, eve.body.error], [403, "not_attached"], "a session is the email it proved, never the one typed");
   assert.equal((await B(code, "enter", { email: "ana.k@gmail.com" }, freshIp(), env, { session: "eve.m@gmail.com" })).body.download_url, null, "and hears nothing");
   assert.equal((await env.DB.prepare("SELECT title FROM booth_tracks WHERE code = ?1").bind(code).first()).title, null, "nothing changed");
+  // 4. The emailed code still works for anyone who uses it (a session).
   // 4. The way in: send-code mails only an email on the song; the code from that email gives the session.
   const before = mailbox.length;
   const notOn = await B(code, "send-code", { email: "eve.m@gmail.com" }, freshIp(), env, none);
@@ -1185,14 +1190,14 @@ test("song owner's code: a typed email changes nothing and hears nothing private
   assert.deepEqual(logged, ["ana.k@gmail.com", "ana.k@gmail.com"], "both changes are logged as Ana, the verified email");
 });
 // A borrowed phone (review note 3 on #28, 9 Dec 2026): the owner's session ends after 12 hours (functions/_lib/token.js).
-test("song owner's code: the session ends after 12 hours, and the same change then asks for the code again", async () => {
+test("song owner's code: the session ends after 12 hours; after that it proves nothing, so an email not on the song is refused", async () => {
   const token = await teamToken();
   const code = await takeSong([["Ivy Lane", "ivy.l@gmail.com"]], "Expiry Jingle.mp3", token);
   const start = Date.now();
   mock.timers.enable({ apis: ["Date"], now: start });
   try {
     const session = await songSession(env, "ivy.l@gmail.com");
-    const title = (t) => call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: session, body: { email: "ivy.l@gmail.com", title: t }, params: { path: ["tracks", code, "title"] } });
+    const title = (t) => call(booth.onRequest, env, { method: "POST", path: `/api/booth/tracks/${code}/title`, ip: freshIp(), token: session, body: { email: t === "Borrowed phone" ? "eve.m@gmail.com" : "ivy.l@gmail.com", title: t }, params: { path: ["tracks", code, "title"] } });
     mock.timers.setTime(start + 12 * 3600 * 1000 - 1000);
     const live = await title("Still mine");
     assert.deepEqual([live.status, live.body.title], [200, "Still mine"], `a second before the end the session works: ${live.text}`);
@@ -1202,7 +1207,7 @@ test("song owner's code: the session ends after 12 hours, and the same change th
   } finally { mock.timers.reset(); }
   assert.equal((await env.DB.prepare("SELECT title FROM booth_tracks WHERE code = ?1").bind(code).first()).title, "Still mine", "the ended session changed nothing");
 });
-test("song owner's code: mail down or codes off is a refusal, never a session; the preview's permanent demo singer alone needs none, and never in production; a party song off-party still needs the code", async () => {
+test("song owner's code: mail down or codes off is a refusal, never a session; the preview's permanent demo singer alone needs none, and never in production; a party song off-party still refuses an email not on it", async () => {
   const token = await teamToken();
   const code = await takeSong([["Cal Dee", "cal.d@gmail.com"]], "Outage Jingle.mp3", token);
   const realFetch = globalThis.fetch;
@@ -1218,8 +1223,8 @@ test("song owner's code: mail down or codes off is a refusal, never a session; t
   await env.DB.prepare("UPDATE booth_tracks SET code = '2733' WHERE code = ?1").bind(demo).run();
   const demoTitle = await B("2733", "title", { email: "jingle.demo@example.com", title: "Demo" }, freshIp(), env, { session: null });
   assert.equal(demoTitle.status, 200, `the demo singer on a preview: ${demoTitle.text}`);
-  const prod = await B("2733", "title", { email: "jingle.demo@example.com", title: "Demo" }, freshIp(), { ...env, APP_ENV: "production" }, { session: null });
-  assert.deepEqual([prod.status, prod.body.error], [401, "verify_email"], "never in production");
+  const prod = await B("2733", "title", { email: "eve.m@gmail.com", title: "Demo" }, freshIp(), { ...env, APP_ENV: "production" }, { session: null });
+  assert.deepEqual([prod.status, prod.body.error], [401, "verify_email"], "in production an email not on the song is refused");
   const otherDemoEmail = await B(code, "title", { email: "jingle.demo@example.com", title: "x" }, freshIp(), env, { session: null });
   assert.equal(otherDemoEmail.status, 401, "and never on another song");
   // One mailbox, one proof (the vote's email_key): a code proven for cal.d+votes@gmail.com is Cal's mailbox, so it acts on
@@ -1240,9 +1245,9 @@ test("song owner's code: mail down or codes off is a refusal, never a session; t
   // Party off: a TBZ song is still guessable, so it keeps the rule.
   const offEnv = { ...env, HOLIDAY_EVENT: "off" };
   const heard = await B(code, "enter", { email: "cal.d@gmail.com" }, freshIp(), offEnv, { session: null });
-  assert.deepEqual([heard.status, heard.body.download_url, heard.body.locked], [200, null, true], "off-party: no audio without the code");
-  const changed = await B(code, "public", { email: "cal.d@gmail.com", public: true }, freshIp(), offEnv, { session: null });
-  assert.deepEqual([changed.status, changed.body.error], [401, "verify_email"], "off-party: no change without the code");
+  assert.ok(heard.status === 200 && heard.body.download_url && heard.body.locked === false, "off-party: the code with an email on the song opens it");
+  const changed = await B(code, "public", { email: "eve.m@gmail.com", public: true }, freshIp(), offEnv, { session: null });
+  assert.deepEqual([changed.status, changed.body.error], [401, "verify_email"], "off-party: an email not on the song changes nothing");
   assert.equal((await B(code, "public", { email: "cal.d@gmail.com", public: true }, freshIp(), offEnv)).status, 200, "and with it, the change goes through");
 });
 test("18+ and the guest terms (Scooter's final Guest Recording Terms, 9 Dec 2026): /join refuses a sign-up without the one tick and writes nothing; the tick, its time and which terms are kept with the sign-up; a one-tap rejoin never invents one", async () => {

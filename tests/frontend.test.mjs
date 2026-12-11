@@ -840,7 +840,7 @@ test("contrast: text, field edges and focus rings pass on every surface they sit
   assert.ok(foot.length >= 8);
   for (const [, selector, body] of foot) assert.ok(!/color: var\(--color-accent\)/.test(body), `…so nothing in the peach section is orange: ${selector}`);
   assert.match(cssRule(".foot"), /--color-focus: var\(--color-warm-ink\);/, "and its focus ring is dark, not peach on peach");
-  const fields = /\.compose-input, \.gif-search, \.field input, \.share-link \{([^}]*)\}/.exec(CSS())[1];
+  const fields = /\.compose-input, \.gif-search, \.field input, \.field textarea, \.share-link \{([^}]*)\}/.exec(CSS())[1];
   assert.match(fields, /border: 2px solid var\(--color-field-line\);/);
   assert.match(fields, /outline: 2px solid transparent; outline-offset: 1px;/, "the focus ring's place is kept, so focus moves nothing");
   const states = [...CSS().matchAll(/\n([^{}\n]*(?:input|compose-input|gif-search|share-link)[^{}\n]*(?::focus|:disabled|:hover|\[aria-invalid)[^{}\n]*) \{([^}]*)\}/g)];

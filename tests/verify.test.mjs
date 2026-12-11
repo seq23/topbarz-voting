@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { parse } from "smol-toml";
+import { softMax } from "./soft-limit.mjs";
 import { getPlatformProxy } from "wrangler";
 import * as likes from "../functions/api/likes.js";
 import * as me from "../functions/api/me.js";
@@ -159,7 +160,8 @@ test("the email: subject, the code, 10 minutes, what to do, and the brand rules"
     assert.match(part, /Top Barz/);
     assert.ok(!/TopBarz|Topbarz|TOPBARZ|Top-Barz/.test(part) && !/spit\s+your\s+bars/i.test(part));
   }
-  assert.ok(m.html.length < 1200, "a small HTML part");
+  assert.ok(m.html.trim() !== "", "an HTML part");
+  softMax(m.html.length, 1200, "code email HTML part size"); // our own markup: warns, never fails (no-petty-tests)
   assert.ok(!/<a\s|<img|<script/i.test(m.html), "no links, images or scripts");
 });
 

@@ -320,7 +320,13 @@ async function provenKey(context, track, claimed) {
     if (voter?.verified === 1) return voter.email_key || null;
   }
   const typed = cleanEmail(claimed);
-  return typed && isDemoSinger(track, typed, env.APP_ENV === "production") ? keyOf(typed) : null;
+  if (!typed) return null;
+  if (isDemoSinger(track, typed, env.APP_ENV === "production")) return keyOf(typed);
+  // Scooter's ask (11 Dec 2026): the code plus an email that is ON the song opens it, with no second emailed code.
+  // A typed email that is not on the song still proves nothing (null), so the code alone never adds anyone.
+  const key = keyOf(typed);
+  const people = (await env.DB.prepare(PEOPLE_SQL).bind(track.id).all()).results ?? [];
+  return key && whoOnSong(track, people, key, env.APP_ENV === "production") ? key : null;
 }
 // The mailbox a code proves is the voters' one-account-per-mailbox key (jane+bars@ and jane@ are one inbox, as the
 // vote already counts them), so the proven asker is the song's own address for that mailbox, or null.

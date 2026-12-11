@@ -33,6 +33,9 @@
 //   GET  /api/party/team/songs       → { songs: [{ code, label, entered, pulled, changed, members, repoints, … }], guests: [{ id, name, email, phone, flags }] }
 //   GET  /api/party/team/export/line.csv    everyone who signed up (name, phone, email, city, Instagram, when, times in line, now)
 //   GET  /api/party/team/export/songs.csv   every song (code, title, who is on it, in the vote, likes, comments, last change)
+//   GET  /api/party/team/words       → { words: [{ key, page, label, value, shipped, changed, … }], changes }   403 words_not_yours
+//                                    for a member who may not edit (team_members.words_editor)
+//   POST /api/party/team/words       { words: { "<key>": "<text>" | null } } → the same   live at once; null = the shipped words
 //   POST /api/party/team/songs/<booth code>/pull  { pulled: true|false } → { song }   "Take out of the vote" / "Put back"
 //   POST /api/party/team/songs/<booth code>/people  { guest_ids: [id, …], note } → { song }   re-points the song to exactly
 //                                    those people (Scooter, 18 Nov 2026: "staff can re-point it with a note of who changed what
@@ -50,6 +53,7 @@ import { lineCsv, songsCsv } from "../../_lib/party-export.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../../_lib/ratelimit.js";
 import { MEMBER_BY_EMAIL_SQL, STORE_TEAM_CODE_SQL, newCode, releaseTeamSlot, requireMember, signTeamToken, takeTeamSlot, teamCodeEmail, teamCodeHmac, teamCodeLive, teamCodeMatchesAny, teamInviteEmail } from "../../_lib/team.js";
 import { sendMail } from "../../_lib/verify.js";
+import { requireEditor, saveWords, wordsView } from "../../_lib/words.js";
 
 const segments = (params) => (Array.isArray(params?.path) ? params.path : [params?.path]).filter((s) => typeof s === "string" && s !== "");
 const off = () => { throw new HttpError(404, "party_off", "Nothing on right now."); };
@@ -480,6 +484,7 @@ export const onRequest = route({
     if (parts.length === 2 && parts[1] === "gifs") return gifs(context);
     if (parts.length === 2 && parts[1] === "photos") return photos(context);
     if (parts.length === 2 && parts[1] === "window") return windowView(context);
+    if (parts.length === 2 && parts[1] === "words") { await requireEditor(context.env, m); return json(await wordsView(context.env)); }
     if (parts.length === 2 && parts[1] === "songs") return songs(context);
     // The two downloads (Scooter, 20 Nov 2026): the line and the songs, as CSV, made at the tap.
     if (parts.length === 3 && parts[1] === "export" && parts[2] === "line.csv") return lineCsv(context.env);
@@ -511,6 +516,7 @@ export const onRequest = route({
     if (parts.length === 4 && parts[1] === "photos" && idOf(parts[2]) && parts[3] === "remove") return removePhoto(context, idOf(parts[2]), m);
     if (parts.length === 4 && parts[1] === "photos" && idOf(parts[2]) && parts[3] === "restore") return removePhoto(context, idOf(parts[2]), m, true);
     if (parts.length === 2 && parts[1] === "window") return saveWindow(context, m);
+    if (parts.length === 2 && parts[1] === "words") { await requireEditor(context.env, m); return json(await saveWords(context.env, m, await readJson(context.request, 32 * 1024))); }
     if (parts.length === 4 && parts[1] === "members" && idOf(parts[2]) && parts[3] === "invite") return resendInvite(context, idOf(parts[2]), m);
     if (parts.length === 4 && parts[1] === "songs") parts[2] = codeFrom(parts[2]) || parts[2];
     if (parts.length === 4 && parts[1] === "songs" && isCode(parts[2]) && parts[3] === "pull") return pull(context, parts[2], m);

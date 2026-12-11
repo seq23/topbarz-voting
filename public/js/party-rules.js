@@ -172,7 +172,7 @@ export function contestLine(COPY, c, clock = clockWords) {
 // The tabs of /team, in order; the address's #hash picks one (#line, #songs …), else the dashboard.
 export const TEAM_TABS = ["dashboard", "line", "songs", "gallery", "more"];
 // Sections that live under "More": their hash opens that tab and scrolls to them.
-export const MORE_SECTIONS = ["window", "downloads", "team"];
+export const MORE_SECTIONS = ["words", "window", "downloads", "team"];
 export function tabFromHash(hash) {
   const h = String(hash ?? "").replace(/^#/, "").toLowerCase();
   if (TEAM_TABS.includes(h)) return { tab: h, section: null };

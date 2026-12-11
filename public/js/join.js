@@ -10,7 +10,7 @@ import { api } from "./api.js";
 import { $, h } from "./dom.js";
 import { festive } from "./festive.js";
 import { HOLIDAY } from "./party-copy.js";
-import { COPY } from "./join-copy.js";
+import { COPY as SHIPPED } from "./join-copy.js";
 import { GUEST_KEY, GUEST_POLL_MS, isGuestKey, joinPayload, placeWords } from "./party-rules.js";
 
 const els = {
@@ -25,7 +25,9 @@ const els = {
 const fields = { name: els.name, phone: els.phone, email: els.mail, city: els.city, instagram: els.instagram, agree_terms: els.agree };
 const app = { key: null, view: null, timer: null, busy: false };
 
-// ── The words
+// ── The words, with any the team changed on /team laid over them (functions/join.js puts them in the page)
+const changed = () => { try { return JSON.parse(document.querySelector('script[type="application/json"]')?.textContent || "{}"); } catch { return {}; } };
+const COPY = { ...SHIPPED, ...changed() };
 document.title = `${COPY.headline} | Top Barz`;
 els.offTitle.textContent = HOLIDAY.off;
 els.offNote.textContent = HOLIDAY.offNote;

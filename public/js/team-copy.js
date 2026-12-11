@@ -23,6 +23,7 @@ export const COPY = {
   linkUpload: "Upload station",
   linkSongs: "Songs",
   linkGallery: "Gallery",
+  linkWords: "Edit the words",
   linkWindow: "Voting window",
   linkDownloads: "Downloads",
   linkTeam: "Team",
@@ -190,6 +191,20 @@ export const COPY = {
   gifsOff: "GIF search is not switched on.",
   gifsBusy: "GIFs are busy right now. Try again in a minute.",
   poweredBy: "Powered by GIPHY",
+  // The words editor (Scooter, 11 Dec 2026: "i can change the text and it reflect once i hit save").
+  wordsTitle: "Edit the words",
+  wordsIntro: "Change any box and tap Save: it is on the page straight away. The contest rules, the prize, the voting dates and the recording terms are not here, because they have to match the official papers.",
+  wordsPages: { join: "Sign-up page", vote: "Voting page" },
+  wordsSee: "Open the page",
+  wordsNeeds: "Keep {needs} in it: the page fills that in.",
+  wordsBack: "Put back the original",
+  wordsSave: "Save",
+  wordsSaving: "Saving…",
+  wordsSaved: "Saved. It is on the page now.",
+  wordsNothing: "Nothing changed yet.",
+  wordsLogTitle: "Changes",
+  wordsLog: "{time}, {by}. {page}, {label}: “{before}” → “{after}”",
+  wordsUndo: "Put this back",
   // The voting window (Sequoia, 9 Dec 2026: "make that something scooter or one of his team can change in
   // the back end"), in the zones of Scooter's final official rules: opens 12:00 PM Eastern, closes 11:59 PM Pacific.
   // With the party off (10 Dec 2026): the team still signs in, to upload at the booth; the dashboard is the party's.

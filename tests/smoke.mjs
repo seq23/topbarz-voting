@@ -60,7 +60,7 @@ try {
     "INSERT INTO beats (slug, name, source_name, audio_key, duration_ms, sort, active, stand_in, credit_label, credit_url, created_at, updated_at) VALUES ('smoke-beat', 'Smoke Beat', 'Smoke Beat File', 'beats/smoke-beat-0000000000.mp3', 2000, 10, 1, 0, 'Smoke Producer', 'https://example.com/producer', '2026-10-02T00:00:00.000Z', '2026-10-02T00:00:00.000Z')"]);
 
   // One team member (id 1), so the booth's log can be read the way the team reads it (27 Nov 2026).
-  wr(["d1", "execute", "topbarz-voting", "--local", "--yes", "--command", "INSERT INTO team_members (id, email, added_at) VALUES (1, 'smoke-crew@example.com', 1764000000000)"]);
+  wr(["d1", "execute", "topbarz-voting", "--local", "--yes", "--command", "INSERT INTO team_members (id, email, added_at, words_editor) VALUES (1, 'smoke-crew@example.com', 1764000000000, 1), (2, 'smoke-helper@example.com', 1764000000000, 0)"]);
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -480,6 +480,24 @@ try {
   const priv = await fetch(base + "/privacy");
   const privText = await priv.text();
   ok(priv.status === 200 && !/culturecon/i.test(privText) && !privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team") && privText.includes('href="/holiday-terms"') && privText.includes("info@topbarz.xyz"), "with the party on, /privacy is the party's note (what /join collects, who sees it, the guest terms, the contact the rules name) with no CultureCon and no DRAFT");
+  // The words editor (Scooter, 11 Dec 2026: "it reflect once i hit save"): a save is on both pages at the
+  // next load, as text; the locked lines stay; a member without the right is refused; put back = as shipped.
+  const crew = { "content-type": "application/json", authorization: `Bearer ${crewToken}` };
+  const saveWords = (words) => j("/api/party/team/words", { method: "POST", headers: crew, body: JSON.stringify({ words }) });
+  const pageNow = async (p) => { const r = await fetch(base + p); return { csp: r.headers.get("content-security-policy") ?? "", text: await r.text() }; };
+  const joinWas = await pageNow("/join");
+  ok(!joinWas.text.includes("tbz-words"), "nothing changed yet: /join is served as shipped");
+  const savedWords = await saveWords({ "join.headline": "Smoke </script><b>headline", "vote.lede": "Smoke <i>lede</i> & more", "vote.emptyTitle": "Smoke empty", "vote.closedNote": "Smoke closed" });
+  ok(savedWords.status === 200 && savedWords.body.changes.length === 4, `the team's editor saves (${savedWords.status})`);
+  const joinNow = await pageNow("/join"), voteNow = await pageNow("/");
+  const block = /<script type="application\/json" id="tbz-words">([\s\S]*?)<\/script>/.exec(joinNow.text);
+  ok(block && JSON.parse(block[1]).headline === "Smoke </script><b>headline" && !joinNow.text.includes("<b>headline") && joinNow.csp.includes("script-src 'self'"), "/join carries the new words as data, never as markup, policy kept");
+  ok(voteNow.text.includes("Smoke &lt;i&gt;lede&lt;/i&gt; &amp; more") && voteNow.text.includes(">Smoke empty<") && voteNow.text.includes(">Smoke closed<"), "the voting page shows the new words as text");
+  ok(voteNow.text.includes("courtesy of Blitz") && voteNow.text.includes("potential winner"), "the prize and the short rules stay as the official papers say");
+  await saveWords({ "join.headline": null, "vote.lede": null, "vote.emptyTitle": null, "vote.closedNote": null });
+  ok((await pageNow("/join")).text === joinWas.text && !(await pageNow("/")).text.includes("Smoke"), "put back: both pages are as shipped");
+  crew.authorization = `Bearer ${await signTeamToken({ VOTER_TOKEN_SECRET: "smoke-only-not-a-secret" }, 2, Math.floor(Date.now() / 1000))}`;
+  ok((await saveWords({ "join.headline": "No" })).body?.error === "words_not_yours", "a team member without the right is refused");
   const g1 = await post("/api/party/join", { name: "Smoke Ava", phone: "555 010 2030", email: "ava@example.com", city: "Brooklyn", website: "", agree_terms: true });
   ok(g1.status === 201 && g1.body.session.size === 1 && !("code" in g1.body.session) && !JSON.stringify({ ...g1.body, guest_key: "" }).includes("555"), "POST /api/party/join signs up one person: no code, no phone in the answer");
   ok((await post("/api/party/join", { guests: [{ name: "Smoke Cy", phone: "555 010 6070", email: "cy@example.com", city: "Bronx" }, { name: "Smoke Di", phone: "555 010 8090", email: "di@example.com", city: "Bronx" }], website: "", agree_terms: true })).status === 400, "a group sign-up is refused: everyone signs up on their own");

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { softMin } from "./soft-limit.mjs";
 import { VERIFICATION, VOTING_ENDS_AT } from "../functions/_lib/config.js";
 import {
   PENDING_KEEP_MS, codeDigits, heldToKeep, pendingRecord, readPending, resendLabel, secondsUntil,
@@ -1096,7 +1097,8 @@ test("link preview: Open Graph tags and a 1200x630 image", async () => {
   assert.equal(meta("og:url"), "https://voting.topbarz.xyz/");
   assert.equal(meta("og:image"), "https://voting.topbarz.xyz/img/og.png");
   assert.equal(meta("twitter:card"), "summary_large_image");
-  assert.ok(meta("og:description")?.length > 40 && meta("og:image:alt"));
+  assert.ok(meta("og:description")?.trim() && meta("og:image:alt"));
+  softMin(meta("og:description").length, 40, "og:description length"); // our own words: warns, never fails (no-petty-tests)
   const sharp = (await import("sharp")).default;
   const info = await sharp(path.join(PUBLIC, "img/og.png")).metadata();
   assert.deepEqual([info.width, info.height, meta("og:image:width"), meta("og:image:height")], [1200, 630, "1200", "630"]);

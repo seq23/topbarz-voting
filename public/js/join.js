@@ -26,7 +26,8 @@ const fields = { name: els.name, phone: els.phone, email: els.mail, city: els.ci
 const app = { key: null, view: null, timer: null, busy: false };
 
 // ── The words, with any the team changed on /team laid over them (functions/join.js puts them in the page)
-const changed = () => { try { return JSON.parse(document.querySelector('script[type="application/json"]')?.textContent || "{}"); } catch { return {}; } };
+const block = (id, empty) => { try { return JSON.parse(document.querySelector(`script#${id}[type="application/json"]`)?.textContent || empty); } catch { return JSON.parse(empty); } };
+const changed = () => block("tbz-words", "{}");
 const COPY = { ...SHIPPED, ...changed() };
 document.title = `${COPY.headline} | Top Barz`;
 els.offTitle.textContent = HOLIDAY.off;
@@ -36,6 +37,17 @@ els.lede.textContent = COPY.intro;
 els.slotTitle.textContent = COPY.slotTitle;
 for (const [id, key] of [["tbz-join-name-label", "nameLabel"], ["tbz-join-phone-label", "phoneLabel"], ["tbz-join-email-label", "emailLabel"], ["tbz-join-city-label", "cityLabel"], ["tbz-join-instagram-label", "instagramLabel"]]) $(id).textContent = COPY[key];
 // The terms, one tap away and opened in a new tab so the form keeps what was typed.
+// The team's extra questions (added on /team, functions/_lib/questions.js): one plain box each, under
+// Instagram, in the order they were added.
+const QUESTIONS = [block("tbz-questions", "[]")].flat()
+  .filter((q) => Number.isInteger(q?.id) && typeof q.label === "string" && q.label);
+const asked = QUESTIONS.map((q) => {
+  const input = h("input", { id: `tbz-join-q${q.id}`, type: "text", maxlength: "300", autocomplete: "off", "aria-describedby": "tbz-join-error", ...(q.required ? { "aria-required": "true" } : {}) });
+  const label = h("label", { for: input.id, text: q.required ? q.label : `${q.label} ${COPY.optional}` });
+  fields[`q${q.id}`] = input;
+  return { q, input, box: h("div", { class: "field" }, label, input) };
+});
+els.instagram.parentElement.after(...asked.map((a) => a.box));
 const termsLink = (text) => h("a", { href: "/holiday-terms", target: "_blank", rel: "noopener", text });
 els.termsLead.replaceChildren(`${COPY.termsLead} `, termsLink(COPY.termsLink));
 $("tbz-join-agree-label").replaceChildren(COPY.agreeBefore, termsLink(COPY.agreeLink), COPY.agreeAfter);
@@ -63,6 +75,9 @@ function sayError(text, field) {
   if (field && fields[field]) { fields[field].setAttribute("aria-invalid", "true"); fields[field].focus(); }
 }
 const read = () => ({ name: els.name.value, phone: els.phone.value, email: els.mail.value, city: els.city.value, instagram: els.instagram.value, agree: els.agree.checked });
+const answers = () => Object.fromEntries(asked.map((a) => [a.q.id, a.input.value.replace(/\s+/g, " ").trim()]).filter(([, v]) => v));
+// The first required extra question left empty, as a problem the form shows on its box.
+const unanswered = (given) => asked.find((a) => a.q.required && !given[a.q.id]);
 
 // ── After sign-up: the place, and what happens next
 function draw(view) {
@@ -105,6 +120,9 @@ els.form.addEventListener("submit", async (ev) => {
   if (app.busy) return;
   const { body, problem } = joinPayload(read(), els.website.value);
   if (problem) { sayError(COPY[problem.key], problem.field); return; }
+  body.answers = answers();
+  const missing = unanswered(body.answers);
+  if (missing) { sayError(COPY.needAnswer.replace("{label}", () => missing.q.label), `q${missing.q.id}`); return; }
   sayError("");
   app.busy = true;
   els.send.disabled = true;

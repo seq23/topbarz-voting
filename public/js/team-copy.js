@@ -205,6 +205,19 @@ export const COPY = {
   wordsLogTitle: "Changes",
   wordsLog: "{time}, {by}. {page}, {label}: “{before}” → “{after}”",
   wordsUndo: "Put this back",
+  // The sign-up's extra questions (Scooter, 11 Dec 2026: "having a way I can add a new input field if we need to").
+  questionsTitle: "Extra questions on the sign-up",
+  questionsIntro: "Add a question and it shows on the sign-up page at once, under Instagram. Name, phone, email, city and the terms box always stay. Answers show on each person's details and in the line download.",
+  questionsNone: "No extra questions yet.",
+  questionNew: "New question",
+  questionRequired: "They must answer it",
+  questionAdd: "Add to the form",
+  questionAdded: "Added. It is on the sign-up page now.",
+  questionSave: "Save",
+  questionSaved: "Saved. It is on the sign-up page now.",
+  questionRemove: "Remove",
+  questionRemoved: "Removed from the form. Answers already given are kept.",
+  questionMust: "Required",
   // The voting window (Sequoia, 9 Dec 2026: "make that something scooter or one of his team can change in
   // the back end"), in the zones of Scooter's final official rules: opens 12:00 PM Eastern, closes 11:59 PM Pacific.
   // With the party off (10 Dec 2026): the team still signs in, to upload at the booth; the dashboard is the party's.

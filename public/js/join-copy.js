@@ -26,6 +26,8 @@ export const COPY = {
   needPhone: "Enter a phone number we can text.",
   needEmail: "Enter an email address that works.",
   needCity: "Enter your city.",
+  needAnswer: "Answer \"{label}\".",
+  optional: "(optional)",
   failed: "That did not go through. Check the Wi-Fi and try again.",
   doneTitle: "You're in line",
   hello: "Hi {name}.",

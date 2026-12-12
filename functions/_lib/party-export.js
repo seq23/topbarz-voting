@@ -6,6 +6,7 @@
 import { END_SETTING_SQL, START_SETTING_SQL, votingPhase } from "./config.js";
 import { teamSongs } from "./contest.js";
 import { guestFlags, laneOf } from "./party.js";
+import { ANSWERS_SQL, ASKED_SQL } from "./questions.js";
 import { countedLikesClause } from "./state.js";
 
 // One cell. Every cell is quoted. A cell a spreadsheet would run as a formula (=, @, a tab or a
@@ -68,8 +69,11 @@ const csvResponse = (body, name) => new Response(body, {
 });
 
 export async function lineCsv(env, now = Date.now()) {
-  const rows = (await env.DB.prepare(LINE_EXPORT_SQL).all()).results ?? [];
-  return csvResponse(toCsv(LINE_HEADER, lineRows(rows, now)), `topbarz-line-${stamp(now)}.csv`);
+  const [rows, asked, said] = (await env.DB.batch([env.DB.prepare(LINE_EXPORT_SQL), env.DB.prepare(ASKED_SQL), env.DB.prepare(ANSWERS_SQL)])).map((r) => r.results ?? []);
+  // The team's extra sign-up questions: one column each, removed ones included while anyone answered them.
+  const by = new Map(said.map((a) => [`${a.guest_id}:${a.question_id}`, a.value]));
+  const extra = (g) => asked.map((q) => by.get(`${g.id}:${q.id}`) ?? "");
+  return csvResponse(toCsv([...LINE_HEADER, ...asked.map((q) => q.label)], lineRows(rows, now).map((r, i) => [...r, ...extra(rows[i])])), `topbarz-line-${stamp(now)}.csv`);
 }
 export async function songsCsv(env, now = Date.now(), origin = "") {
   const [start, end] = await env.DB.batch([env.DB.prepare(START_SETTING_SQL), env.DB.prepare(END_SETTING_SQL)]);

@@ -4,7 +4,7 @@
 //
 // Guests (open routes, kept safe by what they answer: first names and places, never a phone or an email):
 //   GET  /api/party                  → { on }
-//   POST /api/party/join             { name, phone, email, city, instagram?, website } → 201 { guest_key, you, session }
+//   POST /api/party/join             { name, phone, email, city, instagram?, answers?, website } → 201 { guest_key, you, session }
 //                                    ONE person (Scooter, 18 Nov 2026: everyone signs up on their own). One active place
 //                                    per email: 409 already_in_line, saying where they are, while that person is waiting, in
 //                                    the booth or at the upload station; once their song is uploaded (done) the same email
@@ -35,6 +35,9 @@
 //   GET  /api/party/team/export/songs.csv   every song (code, title, who is on it, in the vote, likes, comments, last change)
 //   GET  /api/party/team/words       → { words: [{ key, page, label, value, shipped, changed, … }], changes }   403 words_not_yours
 //                                    for a member who may not edit (team_members.words_editor)
+//   GET  /api/party/team/questions   → { questions: [{ id, label, required }], max }   the sign-up's extra questions (words editors)
+//   POST /api/party/team/questions   { label, required } → the same   asked on /join at once
+//   POST /api/party/team/questions/<id> { label, required } | { remove: true } → the same
 //   POST /api/party/team/words       { words: { "<key>": "<text>" | null } } → the same   live at once; null = the shipped words
 //   POST /api/party/team/songs/<booth code>/pull  { pulled: true|false } → { song }   "Take out of the vote" / "Put back"
 //   POST /api/party/team/songs/<booth code>/people  { guest_ids: [id, …], note } → { song }   re-points the song to exactly
@@ -54,6 +57,7 @@ import { assertUnderLimit, limitStatement, maybePrune } from "../../_lib/ratelim
 import { MEMBER_BY_EMAIL_SQL, STORE_TEAM_CODE_SQL, newCode, releaseTeamSlot, requireMember, signTeamToken, takeTeamSlot, teamCodeEmail, teamCodeHmac, teamCodeLive, teamCodeMatchesAny, teamInviteEmail } from "../../_lib/team.js";
 import { sendMail } from "../../_lib/verify.js";
 import { requireEditor, saveWords, wordsView } from "../../_lib/words.js";
+import { ANSWERS_SQL, addQuestion, answerSteps, changeQuestion, liveQuestions, parseAnswers, questionsView } from "../../_lib/questions.js";
 
 const segments = (params) => (Array.isArray(params?.path) ? params.path : [params?.path]).filter((s) => typeof s === "string" && s !== "");
 const off = () => { throw new HttpError(404, "party_off", "Nothing on right now."); };
@@ -88,8 +92,12 @@ async function guestView(db, guest) {
 // holds), and the visit is kept in party_visits.
 async function join(context) {
   const { request, env } = context;
-  const parsed = parseSignUp(await readJson(request));
+  const body = await readJson(request);
+  const parsed = parseSignUp(body);
   if (!parsed.ok) throw new HttpError(400, parsed.error, parsed.message, { field: parsed.field, slot: parsed.slot ?? 0 });
+  // The team's own extra questions (functions/_lib/questions.js), checked before anyone gets a place.
+  const answers = parseAnswers(await liveQuestions(env), body?.answers);
+  if (!answers.ok) throw new HttpError(400, answers.error, answers.message, { field: answers.field, slot: 0 });
   const { guests } = parsed.value;
   const db = env.DB;
   const now = Date.now();
@@ -112,7 +120,7 @@ async function join(context) {
     ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip, now + i)
     : db.prepare(INSERT_GUEST_SQL).bind(session.id, g.name, g.phone, g.email, g.city, g.instagram, keys[i], now + i, ip)));
   const ids = await db.batch(guests.map((g) => db.prepare("SELECT id FROM party_guests WHERE email = ?1").bind(g.email)));
-  await db.batch(ids.map((r, i) => db.prepare(VISIT_SQL).bind(r.results[0].id, session.id, now + i)));
+  await db.batch([...ids.map((r, i) => db.prepare(VISIT_SQL).bind(r.results[0].id, session.id, now + i)), ...answerSteps(db, ids[0].results[0].id, answers.value, now, Boolean(existing[0]))]);
   maybePrune(context);
   return json({ guest_key: keys[0], ...(await guestView(db, { name: existing[0]?.name ?? guests[0].name, session_id: session.id, status: "waiting", done_at: null })) }, 201);
 }
@@ -202,9 +210,11 @@ async function member(context) {
 async function line(context) {
   const db = context.env.DB;
   const now = Date.now();
-  const [sessions, guests, takes] = await db.batch([db.prepare(LINE_SESSIONS_SQL), db.prepare(LINE_GUESTS_SQL), db.prepare("SELECT id, opened_at, closed_at, track_id FROM party_takes WHERE id IN (SELECT take_id FROM party_sessions WHERE take_id IS NOT NULL AND done_at IS NULL)")]);
+  const [sessions, guests, takes, said] = await db.batch([db.prepare(LINE_SESSIONS_SQL), db.prepare(LINE_GUESTS_SQL), db.prepare("SELECT id, opened_at, closed_at, track_id FROM party_takes WHERE id IN (SELECT take_id FROM party_sessions WHERE take_id IS NOT NULL AND done_at IS NULL)"), db.prepare(ANSWERS_SQL)]);
+  const answersOf = new Map();
+  for (const a of said.results ?? []) answersOf.set(a.guest_id, [...(answersOf.get(a.guest_id) ?? []), { label: a.label, value: a.value }]);
   const bySession = new Map();
-  for (const g of guests.results ?? []) bySession.set(g.session_id, [...(bySession.get(g.session_id) ?? []), { id: g.id, name: g.name, first_name: firstOf(g.name), phone: g.phone, email: g.email, city: g.city, instagram: g.instagram, joined_at: new Date(g.joined_at).toISOString(), flags: guestFlags(g, now) }]);
+  for (const g of guests.results ?? []) bySession.set(g.session_id, [...(bySession.get(g.session_id) ?? []), { id: g.id, name: g.name, first_name: firstOf(g.name), phone: g.phone, email: g.email, city: g.city, instagram: g.instagram, answers: answersOf.get(g.id) ?? [], joined_at: new Date(g.joined_at).toISOString(), flags: guestFlags(g, now) }]);
   const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
   return json({
     now: new Date(now).toISOString(),
@@ -485,6 +495,7 @@ export const onRequest = route({
     if (parts.length === 2 && parts[1] === "photos") return photos(context);
     if (parts.length === 2 && parts[1] === "window") return windowView(context);
     if (parts.length === 2 && parts[1] === "words") { await requireEditor(context.env, m); return json(await wordsView(context.env)); }
+    if (parts.length === 2 && parts[1] === "questions") { await requireEditor(context.env, m); return json(await questionsView(context.env)); }
     if (parts.length === 2 && parts[1] === "songs") return songs(context);
     // The two downloads (Scooter, 20 Nov 2026): the line and the songs, as CSV, made at the tap.
     if (parts.length === 3 && parts[1] === "export" && parts[2] === "line.csv") return lineCsv(context.env);
@@ -517,6 +528,8 @@ export const onRequest = route({
     if (parts.length === 4 && parts[1] === "photos" && idOf(parts[2]) && parts[3] === "restore") return removePhoto(context, idOf(parts[2]), m, true);
     if (parts.length === 2 && parts[1] === "window") return saveWindow(context, m);
     if (parts.length === 2 && parts[1] === "words") { await requireEditor(context.env, m); return json(await saveWords(context.env, m, await readJson(context.request, 32 * 1024))); }
+    if (parts.length === 2 && parts[1] === "questions") { await requireEditor(context.env, m); return json(await addQuestion(context.env, m, await readJson(context.request))); }
+    if (parts.length === 3 && parts[1] === "questions" && idOf(parts[2])) { await requireEditor(context.env, m); return json(await changeQuestion(context.env, m, idOf(parts[2]), await readJson(context.request))); }
     if (parts.length === 4 && parts[1] === "members" && idOf(parts[2]) && parts[3] === "invite") return resendInvite(context, idOf(parts[2]), m);
     if (parts.length === 4 && parts[1] === "songs") parts[2] = codeFrom(parts[2]) || parts[2];
     if (parts.length === 4 && parts[1] === "songs" && isCode(parts[2]) && parts[3] === "pull") return pull(context, parts[2], m);

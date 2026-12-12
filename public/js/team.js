@@ -32,6 +32,7 @@ const els = Object.fromEntries([
   "members-title", "members-intro", "members", "add-form", "add", "add-label", "add-go", "add-msg",
   "nav", "tab-dashboard", "tab-line", "tab-songs", "tab-gallery", "tab-more", "dash-title", "firstrun", "counts", "voting-now", "links-title", "links", "dir-title", "dir-find", "dir-find-label", "dir-note", "dir", "line-title", "line-help",
   "words-title", "words-intro", "words-form", "words-log-title", "words-log",
+  "questions-title", "questions-intro", "questions", "question-new", "question-new-label", "question-required", "question-required-label", "questions-msg", "question-add",
   "window-title", "window-rules", "window-now", "window-form", "window-opens", "window-opens-label", "window-closes", "window-closes-label", "window-save", "window-default", "window-msg", "window-log",
   "person", "person-title", "person-list", "person-close", "confirm", "confirm-title", "confirm-note", "confirm-yes", "confirm-no", "toast", "toast-text", "undo",
   "repoint", "repoint-title", "repoint-intro", "repoint-find", "repoint-find-label", "repoint-list", "repoint-note", "repoint-note-label", "repoint-msg", "repoint-save", "repoint-cancel",
@@ -44,7 +45,7 @@ const ZONE = HOLIDAY.dates.closesZone;
 
 // ── The words
 document.title = `${COPY.headline} | Top Barz`;
-const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", wordsTitle: "wordsTitle", wordsIntro: "wordsIntro", wordsLogTitle: "wordsLogTitle", windowTitle: "windowTitle", windowRules: "windowRules", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
+const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", wordsTitle: "wordsTitle", wordsIntro: "wordsIntro", wordsLogTitle: "wordsLogTitle", questionsTitle: "questionsTitle", questionsIntro: "questionsIntro", questionNewLabel: "questionNew", questionRequiredLabel: "questionRequired", questionAdd: "questionAdd", windowTitle: "windowTitle", windowRules: "windowRules", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
 for (const [el, key] of Object.entries(words)) if (key) els[el].textContent = COPY[key];
 els.offTitle.textContent = HOLIDAY.off;
 els.offNote.textContent = HOLIDAY.offNote;
@@ -152,6 +153,7 @@ function personDetails(g, s) {
   els.personList.replaceChildren(
     ...row("fName", g.name), ...row("fPhone", g.phone, `tel:${g.phone}`), ...row("fEmail", g.email, `mailto:${g.email}`), ...row("fCity", g.city),
     ...row("fInstagram", g.instagram, g.instagram ? `https://www.instagram.com/${encodeURIComponent(g.instagram.replace(/^@/, ""))}` : null),
+    ...(g.answers ?? []).flatMap((a) => [h("dt", { text: a.label }), h("dd", { text: a.value })]),
     ...row("fGroup", STATUS[s.status]?.word ?? s.status), ...row("fJoined", clockWords(g.joined_at)),
     ...(why ? row("fFlags", why) : []),
   );
@@ -697,6 +699,41 @@ function drawWords({ words, changes }, saved = []) {
 }
 els.wordsForm.addEventListener("submit", (ev) => ev.preventDefault());
 
+// ── The sign-up's extra questions: add, reword, make required or remove; on /join at once.
+const sayQuestions = (text) => { els.questionsMsg.textContent = text || ""; els.questionsMsg.hidden = !text; };
+async function questionCall(path, body, done) {
+  sayQuestions("");
+  try {
+    const { data } = await call(path, { method: "POST", body });
+    drawQuestions(data);
+    toast(done);
+    return true;
+  } catch (err) {
+    if (signedOut(err)) { signOut(); return false; }
+    sayQuestions(err?.message || COPY.failed);
+    return false;
+  }
+}
+function drawQuestions({ questions }) {
+  els.questions.replaceChildren(...(questions.length ? questions.map((q) => {
+    const id = `tbz-team-question-${q.id}`;
+    const box = h("input", { id, type: "text", maxlength: "120", autocomplete: "off" });
+    box.value = q.label;
+    const must = h("input", { type: "checkbox", id: `${id}-must` });
+    must.checked = q.required;
+    return h("li", {}, h("div", { class: "field" }, h("label", { class: "sr-only", for: id, text: COPY.questionNew }), box),
+      h("div", { class: "check" }, must, h("label", { for: must.id, text: COPY.questionMust })),
+      h("div", { class: "walkup-actions" },
+        h("button", { type: "button", class: "btn btn-small", text: COPY.questionSave, onclick: () => questionCall(`/api/party/team/questions/${q.id}`, { label: box.value, required: must.checked }, COPY.questionSaved) }),
+        h("button", { type: "button", class: "btn btn-small btn-ghost", text: COPY.questionRemove, onclick: () => questionCall(`/api/party/team/questions/${q.id}`, { remove: true }, COPY.questionRemoved) })));
+  }) : [h("li", { class: "log-meta", text: COPY.questionsNone })]));
+}
+els.questionAdd.addEventListener("click", async () => {
+  els.questionAdd.disabled = true;
+  if (await questionCall("/api/party/team/questions", { label: els.questionNew.value, required: els.questionRequired.checked }, COPY.questionAdded)) { els.questionNew.value = ""; els.questionRequired.checked = false; }
+  els.questionAdd.disabled = false;
+});
+
 // ── The dashboard: live counts, whether voting is open, quick links and the directory
 function drawVotingNow() {
   const w = app.window;
@@ -749,6 +786,7 @@ async function openBoard() {
   poll();
   call("/api/party/team/members").then(({ data }) => drawMembers(data.members)).catch(() => {});
   call("/api/party/team/words").then(({ data }) => drawWords(data)).catch(() => {});
+  call("/api/party/team/questions").then(({ data }) => drawQuestions(data)).catch(() => {});
   call("/api/party/team/gifs").then(({ data }) => takeGifs(data)).catch(() => {});
   call("/api/party/team/photos").then(({ data }) => { app.photos = data.photos ?? []; drawPhotos(); }).catch(() => {});
   searchGifs();

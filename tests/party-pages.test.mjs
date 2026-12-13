@@ -11,7 +11,7 @@ import { joinQrSvg, JOIN_URL } from "../scripts/make-join-qr.mjs";
 import {
   GUEST_KEY, LINE_POLL_MS, STATUS, TEAM_KEY, UNDO_MS, accessLine, andList, cleanContest, contestLine, flagWords, groupLabel, groupSmsHref, isTeamToken, joinPayload, moves, nextTwo, placeWords, recordings, TEAM_TABS, tabFromHash, dashboardCounts, directory, zoneLocalToMs, msToZoneLocal,
 } from "../public/js/party-rules.js";
-import { LANES } from "../functions/_lib/party.js";
+import { LANES, REMOVED } from "../functions/_lib/party.js";
 import { COPY as JOIN } from "../public/js/join-copy.js";
 import { COPY as TEAM } from "../public/js/team-copy.js";
 import { COPY as TRACK } from "../public/js/track-copy.js";
@@ -59,19 +59,23 @@ test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone,
   for (const [f, ac] of [["name", "name"], ["phone", "tel"], ["email", "email"], ["city", "address-level2"]]) assert.match(html, new RegExp(`id="tbz-join-${f}"[^>]*autocomplete="${ac}"`), `${f}: the person's own phone fills in their own details`);
   // After a session ends, one tap puts the same person back in line, and the page says so.
   assert.match(html, /<button type="button" id="tbz-join-again" class="btn" hidden><\/button>/);
-  assert.match(join, /els\.again\.hidden = s\.status !== "done";/, "Get back in line shows once their song is done");
+  assert.match(join, /els\.again\.hidden = s\.status !== "done" && s\.status !== "removed";/, "Get back in line shows once their song is done, or once the team took them out of the line");
   assert.match(join, /api\("\/api\/party\/rejoin", \{ method: "POST", body: \{ guest_key: app\.key \}/);
   assert.equal(JOIN.again, "Get back in line");
 });
 
 test("the group's place, the team's four lanes and the two at the top of the line", () => {
-  assert.deepEqual(Object.keys(STATUS), LANES, "the page and the server have the same lanes");
+  assert.deepEqual(Object.keys(STATUS), [...LANES, REMOVED], "the page and the server have the same lanes, and the removed one (Scooter, 13 Dec 2026)");
   assert.equal(placeWords(JOIN, { status: "booth" }), JOIN.placeNow);
   assert.equal(placeWords(JOIN, { status: "waiting", place: 1 }), "You're next. Stay close.");
   assert.equal(placeWords(JOIN, { status: "waiting", place: 4 }), "You're number 4 in line.");
   assert.equal(placeWords(JOIN, { status: "upload" }), JOIN.placeUpload);
   assert.equal(placeWords(JOIN, { status: "done" }), JOIN.placeDone);
-  assert.deepEqual(moves("waiting"), ["booth"]);
+  assert.deepEqual(moves("waiting"), ["booth", "removed"], "waiting: into the booth, or Remove from line (Scooter, 13 Dec 2026)");
+  assert.deepEqual(moves("removed"), ["waiting"], "removed: only Put back in line");
+  assert.equal(placeWords(JOIN, { status: "removed" }), JOIN.placeRemoved, "a removed guest is told they are not in line");
+  assert.match(read("public/js/join.js"), /els\.doneTitle\.textContent = s\.status === "removed" \? COPY\.removedTitle : COPY\.doneTitle;/, "and the heading above it never says they are in line");
+  assert.equal(STATUS.removed.tone, "stop", "Remove from line is the red button");
   assert.deepEqual(moves("booth"), ["upload", "waiting"], "red takes a person out of the booth to the upload station");
   assert.deepEqual(moves("upload"), ["done", "booth"]);
   assert.deepEqual(moves("done"), ["upload"], "a group marked done by mistake goes back to the upload station");
@@ -98,6 +102,8 @@ test("the group's place, the team's four lanes and the two at the top of the lin
   const counts = dashboardCounts({ sessions: line, takes, songs: [{ uploaded_at: new Date(nowMs - 60_000).toISOString(), entered: true }, { uploaded_at: "2026-12-01T00:00:00Z", entered: false }], now: nowMs });
   assert.deepEqual(counts, { waiting: 1, booth: 1, station: 1, songsToday: 1, inVote: 1 }, "waiting, in the booth, recordings at the upload station, songs today, songs in the vote");
   assert.deepEqual(dashboardCounts(), { waiting: 0, booth: 0, station: 0, songsToday: 0, inVote: 0 }, "empty is zeros, never a crash");
+  assert.equal(dashboardCounts({ sessions: [...line, { id: 99, status: "removed", guests: [] }], takes, now: nowMs }).waiting, 1, "someone removed from the line is not counted as waiting");
+  assert.equal(TEAM.dirWhere.removed, "removed from line", "the directory says where a removed person is");
   const guests = [{ id: 1, name: "Jeff Beats", email: "jeff@gmail.com", phone: "(404) 555-0101" }, { id: 2, name: "Scooter Taylor", email: "s@x.co", phone: "" }];
   const dir = { guests, sessions: [{ status: "booth", guests: [{ id: 1 }] }], songs: [{ code: "TBZ1", members: [{ guest_id: 1 }, { guest_id: 2 }] }] };
   assert.deepEqual(directory(dir, "jef").map((x) => [x.name, x.status, x.codes]), [["Jeff Beats", "booth", ["TBZ1"]]], "part of a name finds them, with where they are and their song's code");
@@ -207,7 +213,7 @@ test("the team's page: every change asks first and can be undone; no swipe can c
   assert.match(team, /els\.confirmYes\.addEventListener\("click", \(\) => \{\s*const p = app\.pending;\s*closeModal\(els\.confirm\);\s*if \(p\?\.act\) \{ app\.pending = null; p\.act\(\); \}\s*else if \(p\?\.song\) pullSong\(p\.song, p\.pulled, \{ undoable: true \}\);\s*else if \(p\) change\(p\.s, p\.s\.status, p\.to, \{ undoable: true \}\);\s*\}\);/, "Yes makes the change (a person's status with no song question, or a song in or out of the vote with Undo)");
   assert.ok(!/confirmAlt|confirm-alt/.test(team + read("public/team.html")), "no second button: the green tap never offers \"same song\" (Sequoia, 9 Dec 2026)");
   assert.ok(!/which_song/.test(team), "the server never asks which song, so the page has nothing to ask (Sequoia, 9 Dec 2026)");
-  assert.match(team, /els\.confirmNote\.textContent = flagged\.map\(\(g\) => COPY\.confirmFlagged/, "a flagged sign-up is named with its email and phone before it moves");
+  assert.match(team, /els\.confirmNote\.textContent = \[to === "removed" \? COPY\.confirmRemoveNote : null, \.\.\.flagged\.map\(\(g\) => COPY\.confirmFlagged/, "a flagged sign-up is named with its email and phone before it moves, and Remove from line says they are not marked done");
   assert.match(team, /onclick: \(\) => openRepoint\(s\)/, "Change who's on it opens the re-point, which asks for a note");
   assert.ok(!/askAssign|askRemove|assignGroup|removePerson/.test(team), "no picking a group at upload and no per-person remove: the re-point replaces them");
   // The booth sends the recording it showed; a page that went stale is refused, never mis-attached.

@@ -40,6 +40,7 @@ export function placeWords(COPY, session) {
   if (session.status === "booth") return COPY.placeNow;
   if (session.status === "upload") return COPY.placeUpload;
   if (session.status === "done") return COPY.placeDone;
+  if (session.status === "removed") return COPY.placeRemoved;
   if (session.place === 1) return COPY.placeNext;
   if (Number.isInteger(session.place) && session.place > 1) return COPY.placeN.replace("{n}", String(session.place));
   return COPY.placeUnknown;
@@ -54,9 +55,12 @@ export const STATUS = {
   booth: { word: "In the booth", tone: "go" },
   upload: { word: "At the upload station", tone: "stop" },
   done: { word: "Done", tone: "done" },
+  // Taken out of the waiting line by the team (Scooter, 13 Dec 2026: "Remove from line"), never Done.
+  removed: { word: "Removed from line", tone: "stop" },
 };
 export function moves(status) {
-  if (status === "waiting") return ["booth"];
+  if (status === "waiting") return ["booth", "removed"];
+  if (status === "removed") return ["waiting"];
   if (status === "booth") return ["upload", "waiting"];
   if (status === "upload") return ["done", "booth"];
   return ["upload"];

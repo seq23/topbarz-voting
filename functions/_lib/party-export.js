@@ -22,14 +22,14 @@ export function csvCell(value) {
 export const toCsv = (header, rows) => `﻿${[header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n")}\r\n`;
 
 const iso = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : "");
-const LANE_WORDS = { waiting: "waiting", booth: "in the booth", upload: "at the upload station", done: "done" };
+const LANE_WORDS = { waiting: "waiting", booth: "in the booth", upload: "at the upload station", done: "done", removed: "removed from line" };
 const FLAG_WORDS = { test: "looks like a test sign-up", stale: "signed up more than 12 hours ago" };
 
 // ── The line: everyone who signed up, one row per person (their one record), first sign-up first.
 export const LINE_EXPORT_SQL = `SELECT g.id, g.name, g.phone, g.email, g.city, g.instagram, g.joined_at,
   (SELECT MIN(v.joined_at) FROM party_visits v WHERE v.guest_id = g.id) AS first_joined_at,
   (SELECT COUNT(*) FROM party_visits v WHERE v.guest_id = g.id) AS visits,
-  s.status, s.done_at
+  s.status, s.done_at, s.removed_at
   FROM party_guests g LEFT JOIN party_sessions s ON s.id = g.session_id
   ORDER BY COALESCE((SELECT MIN(v.joined_at) FROM party_visits v WHERE v.guest_id = g.id), g.joined_at), g.id`;
 export const LINE_HEADER = ["Name", "Phone", "Email", "City", "Instagram", "First signed up (UTC)", "Last signed up (UTC)", "Times in line", "Now", "Flags"];

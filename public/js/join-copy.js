@@ -37,6 +37,10 @@ export const COPY = {
   placeUpload: "You're out of the booth. The engineer is saving your song now.",
   placeDone: "Your song is uploaded. Ask your engineer for its code to hear it, download it and enter it in the contest.",
   placeUnknown: "You're in line.",
+  // The team took this person out of the waiting line (Scooter, 13 Dec 2026: "Remove from line").
+  removedTitle: "You're out of the line",
+  placeRemoved: "You're not in line right now. The team took you out of the line.",
+  nextRemoved: "Ask the team at the booth, or get back in line.",
   // Under the place (Scooter, 13 Dec 2026): the Top Barz: Holiday Beats playlist on Flow Music, opened
   // only when tapped, in a new tab. The label can be reworded on /team; the address cannot.
   beatsButton: "Take me to the beats",

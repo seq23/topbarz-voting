@@ -37,7 +37,12 @@ export const STATUSES = ["waiting", "booth", "out"];
 // saving their song) → done (their song was uploaded against them, or the team marked them done).
 // Kept as status + done_at (migrations/0011_party_lanes.sql).
 export const LANES = ["waiting", "booth", "upload", "done"];
-export const laneOf = (s) => (s?.status === "out" ? (s.done_at ? "done" : "upload") : s?.status ?? null);
+// A fifth lane, "removed" (Scooter, 13 Dec 2026: "take someone out of the waiting line without marking
+// them as done or changing the other queue actions"): someone waiting the team took out of the line.
+// Kept as removed_at on the session (migrations/0021_party_removed.sql); status stays 'waiting' and
+// done_at stays NULL, so they are never Done. Only waiting ↔ removed; every other move is as before.
+export const REMOVED = "removed";
+export const laneOf = (s) => (s?.removed_at ? REMOVED : s?.status === "out" ? (s.done_at ? "done" : "upload") : s?.status ?? null);
 // A lane as the two columns: [status, done?].
 export const LANE_COLUMNS = { waiting: ["waiting", false], booth: ["booth", false], upload: ["out", false], done: ["out", true] };
 export const OUT_SHOWN = 30; // the most recent sessions that are out, on the team's line
@@ -133,7 +138,9 @@ export function lineOrder(sessions) {
   const waiting = live.filter((s) => s.lane === "waiting").sort(byJoin).map((s, i) => ({ ...s, place: i + 1 }));
   const upload = live.filter((s) => s.lane === "upload").sort(byOut);
   const done = live.filter((s) => s.lane === "done").sort((a, b) => (b.done_at ?? 0) - (a.done_at ?? 0)).slice(0, OUT_SHOWN);
-  return [...booth.map((s) => ({ ...s, place: 0 })), ...waiting, ...upload.map((s) => ({ ...s, place: null })), ...done.map((s) => ({ ...s, place: null }))];
+  // Taken out of the line: no place (everyone behind moves up), the latest removed first.
+  const removed = live.filter((s) => s.lane === REMOVED).sort((a, b) => (b.removed_at ?? 0) - (a.removed_at ?? 0)).slice(0, OUT_SHOWN);
+  return [...booth.map((s) => ({ ...s, place: 0 })), ...waiting, ...upload.map((s) => ({ ...s, place: null })), ...done.map((s) => ({ ...s, place: null })), ...removed.map((s) => ({ ...s, place: null }))];
 }
 // A guest's place: 0 in the booth, 1… waiting, null otherwise (or unknown).
 export function placeOf(sessions, sessionId) {
@@ -144,9 +151,15 @@ export function placeOf(sessions, sessionId) {
 // cannot undo each other's tap in silence).
 export function parseStatusChange(body) {
   const b = body && typeof body === "object" ? body : {};
-  if (!LANES.includes(b.status)) return refuse("status", "bad_status", "Status is waiting, booth, upload or done.");
-  if (!LANES.includes(b.from)) return refuse("from", "bad_status", "Say which status you saw.");
+  const known = [...LANES, REMOVED];
+  if (!known.includes(b.status)) return refuse("status", "bad_status", "Status is waiting, booth, upload, done or removed.");
+  if (!known.includes(b.from)) return refuse("from", "bad_status", "Say which status you saw.");
   if (b.status === b.from) return refuse("status", "same_status", "That is already the status.");
+  // Removed is only ever to or from waiting: someone in the booth or at the upload station is on a
+  // recording, and taking them out would change the song (they have Back to waiting for that).
+  if ((b.status === REMOVED || b.from === REMOVED) && !(b.status === "waiting" || b.from === "waiting")) {
+    return refuse("status", "remove_waiting_only", b.status === REMOVED ? "Only someone waiting can be removed from the line. Move them back to waiting first." : "Put them back in line first.");
+  }
   // `song` (the old "same song or new?" answer) is no longer asked or read (Sequoia, 9 Dec 2026); a
   // page from before that still sends it is not refused.
   return { ok: true, value: { status: b.status, from: b.from } };
@@ -173,19 +186,24 @@ export const NEW_SESSION_SQL = "INSERT OR IGNORE INTO party_sessions (code, crea
 // An email's one row, with the lane of the session it is in now (one active place per person).
 // The name and city a sign-up gave, for the song owner's voter row (functions/api/booth/[[path]].js sendSongCode).
 export const GUEST_NAME_CITY_SQL = "SELECT name, city FROM party_guests WHERE email = ?1";
-export const GUEST_BY_EMAIL_SQL = "SELECT g.id, g.session_id, g.name, g.phone, g.city, g.instagram, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.email = ?1";
-export const GUEST_BY_KEY_SQL = "SELECT g.id, g.name, g.session_id, s.code, s.status, s.done_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.guest_key = ?1";
+export const GUEST_BY_EMAIL_SQL = "SELECT g.id, g.session_id, g.name, g.phone, g.city, g.instagram, s.status, s.done_at, s.removed_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.email = ?1";
+export const GUEST_BY_KEY_SQL = "SELECT g.id, g.name, g.session_id, s.code, s.status, s.done_at, s.removed_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.guest_key = ?1";
 export const INSERT_GUEST_SQL = `INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash, terms_at, terms_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, '${TERMS_VERSION}') RETURNING id`;
 // Back in line: the same row, in the new session, with what they typed this time and a new key.
 export const REJOIN_GUEST_SQL = `UPDATE party_guests SET session_id = ?2, name = ?3, phone = ?4, city = ?5, instagram = ?6, guest_key = ?7, joined_at = ?8, ip_hash = ?9, terms_at = COALESCE(?10, terms_at), terms_version = CASE WHEN ?10 IS NULL THEN terms_version ELSE '${TERMS_VERSION}' END WHERE id = ?1`; // ?10: the tick's time on /join; null on a one-tap rejoin (no tick given, the old one kept)
 export const VISIT_SQL = "INSERT INTO party_visits (guest_id, session_id, joined_at) VALUES (?1, ?2, ?3)";
 // The whole line, small enough to read at once at a bar (sessions with their guests).
-export const LINE_SESSIONS_SQL = "SELECT id, code, status, done_at, created_at, status_at, texted_at, take_id FROM party_sessions WHERE id IN (SELECT DISTINCT session_id FROM party_guests)";
+export const LINE_SESSIONS_SQL = "SELECT id, code, status, done_at, removed_at, created_at, status_at, texted_at, take_id FROM party_sessions WHERE id IN (SELECT DISTINCT session_id FROM party_guests)";
 export const LINE_GUESTS_SQL = "SELECT id, session_id, name, phone, email, city, instagram, joined_at FROM party_guests ORDER BY joined_at, id";
 export const SESSION_NAMES_SQL = "SELECT name FROM party_guests WHERE session_id = ?1 ORDER BY joined_at, id";
 // To a lane, from the lane the phone saw: ?2 status, ?3 done_at (or NULL), ?4 now, ?5 the status
 // seen, ?6 1 when the lane seen had no done_at.
-export const SET_STATUS_SQL = "UPDATE party_sessions SET status = ?2, done_at = ?3, status_at = ?4 WHERE id = ?1 AND status = ?5 AND ((done_at IS NULL) = ?6) RETURNING status, done_at, status_at";
+// A removed person is in none of the four lanes: no move but Put back in line reaches them.
+export const SET_STATUS_SQL = "UPDATE party_sessions SET status = ?2, done_at = ?3, status_at = ?4 WHERE id = ?1 AND status = ?5 AND ((done_at IS NULL) = ?6) AND removed_at IS NULL RETURNING status, done_at, removed_at, status_at";
+// Remove from line / Put back in line: only a session waiting (never in the booth, at the upload
+// station or done); status and done_at are never touched.
+export const REMOVE_SQL = "UPDATE party_sessions SET removed_at = ?2, removed_by = ?3, status_at = ?2 WHERE id = ?1 AND status = 'waiting' AND done_at IS NULL AND removed_at IS NULL RETURNING status, done_at, removed_at, status_at";
+export const PUT_BACK_SQL = "UPDATE party_sessions SET removed_at = NULL, removed_by = NULL, status_at = ?2 WHERE id = ?1 AND status = 'waiting' AND done_at IS NULL AND removed_at IS NOT NULL RETURNING status, done_at, removed_at, status_at";
 export const STATUS_EVENT_SQL = "INSERT INTO party_status_events (session_id, from_status, to_status, member_id, at) VALUES (?1, ?2, ?3, ?4, ?5)";
 export const TEXTED_SQL = "UPDATE party_sessions SET texted_at = ?2 WHERE id = ?1 RETURNING texted_at";
 // ── Takes: who is on the song (Scooter, 18 Nov 2026: "The brand ambassador taps each person into

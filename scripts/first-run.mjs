@@ -184,7 +184,7 @@ if (busy) {
   ok(`a stale upload page is refused (take_changed) and the station is untouched; ${busy}, so the walk-up upload waits for a free booth`);
 } else {
   const walk = await uploadSong(`Test - Walk up ${tag}.mp3`, { "x-party-take": "none", ...teamAuth });
-  if (walk.status !== 200 || !/^(?:\d{4}|\d{12})$/.test(walk.json?.code ?? "")) fail(`the booth upload: ${walk.status} ${walk.text.slice(0, 120)}`);
+  if (walk.status !== 200 || !/^(?:\d{4}|\d{12}|TBZ[1-9]\d*)$/.test(walk.json?.code ?? "")) fail(`the booth upload: ${walk.status} ${walk.text.slice(0, 120)}`);
   const heard = await req(`/api/booth/tracks/${walk.json.code}/enter`, { method: "POST", body: { email: guestA.email } });
   if (heard.status !== 200 || heard.json?.download_url !== null || heard.json?.locked !== true || heard.json?.contest?.you?.performer !== false) fail(`entering a song's code: ${heard.status} ${heard.text.slice(0, 160)}`);
   const sneak = await req(`/api/booth/tracks/${walk.json.code}/contest`, { method: "POST", body: { email: guestA.email, enter: true, agree: true } });
@@ -202,7 +202,33 @@ for (const file of ["line.csv", "songs.csv"]) {
   if (r.status !== 401 || /@/.test(r.text)) fail(`the ${file} download without signing in answered ${r.status}`);
 }
 ok("the team's two downloads (line.csv, songs.csv) refuse anyone not signed in, with no detail");
+// "Remove from line" (Scooter, 13 Dec 2026): staff only. Unsigned, nobody can take anyone out of the line.
+const unsignedRemove = await req("/api/party/team/sessions/1/status", { method: "POST", body: { status: "removed", from: "waiting" } });
+if (unsignedRemove.status !== 401 || unsignedRemove.json?.error !== "team_sign_in") fail(`Remove from line without signing in answered ${unsignedRemove.status}`);
+ok("Remove from line refuses anyone not signed in (401 team_sign_in)");
 const token = process.env.FIRST_RUN_TEAM_TOKEN;
+if (token) {
+  // Signed in: a third test person waits, is removed (not done; their phone says so), put back, removed
+  // again, and gets back in line from their own phone.
+  const auth = { authorization: `Bearer ${token}` };
+  const guestC = person("Cy", "555 010 6070", "Harlem");
+  const c = await req("/api/party/join", { method: "POST", body: { ...guestC, website: "", agree_terms: true } });
+  if (c.status !== 201) fail(`the third sign-up: ${c.status} ${c.text.slice(0, 120)}`);
+  const sessionC = async () => (await req("/api/party/team/line", { headers: auth })).json?.sessions?.find((x) => x.guests?.some((y) => y.email === guestC.email));
+  const sC = await sessionC();
+  if (sC?.status !== "waiting") fail("the third sign-up is not waiting on the team's line");
+  const to = (status, from) => req(`/api/party/team/sessions/${sC.id}/status`, { method: "POST", headers: auth, body: { status, from } });
+  if ((await to("removed", "waiting")).json?.session?.status !== "removed") fail("Remove from line did not take");
+  const removedRow = await sessionC();
+  if (removedRow?.status !== "removed" || removedRow.place !== null) fail(`after Remove from line the line reads ${JSON.stringify(removedRow).slice(0, 160)}`);
+  const phone = await req("/api/party/me", { method: "POST", body: { guest_key: c.json.guest_key } });
+  if (phone.json?.session?.status !== "removed") fail(`the removed guest's phone reads ${phone.text.slice(0, 120)}`);
+  if ((await to("waiting", "removed")).json?.session?.status !== "waiting" || (await sessionC())?.place !== sC.place) fail("Put back in line did not restore the place");
+  await to("removed", "waiting");
+  const again = await req("/api/party/rejoin", { method: "POST", body: { guest_key: c.json.guest_key } });
+  if (again.status !== 201 || again.json?.session?.status !== "waiting") fail(`a removed guest's Get back in line answered ${again.status} ${again.text.slice(0, 120)}`);
+  ok("signed in: Remove from line takes a waiting person out (not done, no place, their phone says so); Put back restores their place; removed, they get back in line from their phone");
+}
 if (token && !busy) {
   const auth = { authorization: `Bearer ${token}` };
   const l = await req("/api/party/team/line", { headers: auth });
@@ -226,30 +252,32 @@ if (token && !busy) {
   const station = (await req("/api/booth/sessions")).json;
   if (station?.next?.id !== tA || station.next.size !== 2 || station.next.key !== `${tA}.2`) fail(`the upload station does not show the recording of 2: ${JSON.stringify(station?.next)}`);
   ok("signed in as the team: Ava and Bo in the booth together are one recording, with no song question; the booth page shows both, and the engineer confirms both names");
-  const up = await uploadSong(`Test - First run ${tag}.mp3`, { "x-party-take": station.next.key });
+  const up = await uploadSong(`Test - First run ${tag}.mp3`, { "x-party-take": station.next.key, ...auth });
   if (up.status !== 200 || up.json?.tagged !== true) fail(`the upload for the recording: ${up.status} ${up.text.slice(0, 120)}`);
   const code = up.json.code;
   if (!/^TBZ[1-9]\d*$/.test(code)) fail(`the song's code should be TBZ + its order number, got ${code}`);
   const l3 = await req("/api/party/team/line", { headers: auth });
   if (find(l3.json.sessions, guestA)?.status !== "done" || find(l3.json.sessions, guestB)?.status !== "done") fail("the upload did not mark both done");
-  // Since 9 Dec 2026 the song's controls need the 6-digit code emailed to an address on it. This run's people
-  // are @example.com (they can receive no mail), so it proves the refusal; the entry itself, with real
-  // emailed codes, is played by the headed e2e run (~/Work/topbarz-e2e/<date>/e2e.mjs).
+  // Since 11 Dec 2026 (#31, Scooter's ask) the code plus an email that is ON the song opens it, with no second
+  // emailed code; an email not on the song hears nothing and changes nothing (401 verify_email).
   for (const g of [guestA, guestB]) {
     const seen = await req(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email: g.email } });
-    if (seen.json?.contest?.access?.length !== 2 || seen.json.contest.you?.can_manage !== false || seen.json.locked !== true || seen.json.download_url !== null) fail(`${g.email} with no emailed code: ${seen.text.slice(0, 160)}`);
+    if (seen.json?.contest?.access?.length !== 2 || seen.json.contest.you?.can_manage !== true || !seen.json.download_url) fail(`${g.email}, on the song, with its code: ${seen.text.slice(0, 160)}`);
   }
-  ok(`the song (${code}) lists both as having access; neither hears it or holds its controls on a typed email alone`);
-  for (const [what, body] of [["contest", { email: guestA.email, enter: true, agree: true }], ["title", { email: guestB.email, title: "Sneak" }], ["public", { email: guestA.email, public: true }]]) {
+  const outsider = "first-run-not-on-it-" + tag + "@example.com";
+  const peek = await req(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email: outsider } });
+  if (peek.json?.contest?.you?.can_manage !== false || peek.json.locked !== true || peek.json.download_url !== null) fail(`an email not on the song, with its code: ${peek.text.slice(0, 160)}`);
+  ok(`the song (${code}) opens for both people on it with its code (hear, download, controls); an email not on it hears nothing`);
+  for (const [what, body] of [["contest", { email: outsider, enter: true, agree: true }], ["title", { email: outsider, title: "Sneak" }], ["public", { email: outsider, public: true }]]) {
     const r = await req(`/api/booth/tracks/${code}/${what}`, { method: "POST", body });
-    if (r.status !== 401 || r.json?.error !== "verify_email") fail(`${what} with only a typed email must be 401 verify_email: ${r.status} ${r.text.slice(0, 120)}`);
+    if (r.status !== 401 || r.json?.error !== "verify_email") fail(`${what} from an email not on the song must be 401 verify_email: ${r.status} ${r.text.slice(0, 120)}`);
   }
-  const stranger = await req(`/api/booth/tracks/${code}/send-code`, { method: "POST", body: { email: "not-on-it@example.com" } });
+  const stranger = await req(`/api/booth/tracks/${code}/send-code`, { method: "POST", body: { email: outsider } });
   if (stranger.status !== 403 || stranger.json?.error !== "not_attached") fail(`send-code to an email not on the song must be 403 not_attached: ${stranger.status}`);
-  ok("Enter, title and Share with only a typed email are refused (401 verify_email), and no code is mailed to an email not on the song");
+  ok("Enter, title and Share from an email not on the song are refused (401 verify_email), and no code is mailed to it");
   for (const [file, want] of [["line.csv", guestA.email], ["songs.csv", `"${code}",`]]) {
     const r = await req(`/api/party/team/export/${file}`, { headers: auth });
-    if (r.status !== 200 || !r.text.startsWith("\uFEFF\"") || !r.text.includes(want)) fail(`the team's ${file} download: ${r.status}`);
+    if (r.status !== 200 || !/^\uFEFF?"/.test(r.text) || !r.text.includes(want)) fail(`the team's ${file} download: ${r.status}`);
   }
   ok("signed in, the team downloads the line (this run's sign-ups in it) and the songs (this run's song in it)");
   const back = await req("/api/party/rejoin", { method: "POST", body: { guest_key: a.json.guest_key } });

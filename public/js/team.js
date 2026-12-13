@@ -24,7 +24,7 @@ import { COPY } from "./team-copy.js";
 
 const els = Object.fromEntries([
   "headline", "loading", "off", "off-title", "off-note", "off-signed", "off-upload", "off-upload-link", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
-  "board", "who", "signout", "next-label", "next", "after-label", "after", "line-note", "line", "waiting-title", "booth-title", "booth-intro", "booth-none", "booth", "upload-title", "upload-intro", "upload-none", "upload", "done-title", "done",
+  "board", "who", "signout", "next-label", "next", "after-label", "after", "line-note", "line", "waiting-title", "removed-title", "removed", "booth-title", "booth-intro", "booth-none", "booth", "upload-title", "upload-intro", "upload-none", "upload", "done-title", "done",
   "songs-title", "songs-intro", "songs-none", "songs",
   "export-title", "export-intro", "export-line", "export-songs", "export-msg",
   "gifs-title", "gifs-intro", "gifs-chosen-title", "gifs-chosen", "gifs-none", "gif-search", "gif-search-label", "gif-status", "gif-results", "gif-by",
@@ -45,7 +45,7 @@ const ZONE = HOLIDAY.dates.closesZone;
 
 // ── The words
 document.title = `${COPY.headline} | Top Barz`;
-const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", wordsTitle: "wordsTitle", wordsIntro: "wordsIntro", wordsLogTitle: "wordsLogTitle", questionsTitle: "questionsTitle", questionsIntro: "questionsIntro", questionNewLabel: "questionNew", questionRequiredLabel: "questionRequired", questionAdd: "questionAdd", windowTitle: "windowTitle", windowRules: "windowRules", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
+const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", wordsTitle: "wordsTitle", wordsIntro: "wordsIntro", wordsLogTitle: "wordsLogTitle", questionsTitle: "questionsTitle", questionsIntro: "questionsIntro", questionNewLabel: "questionNew", questionRequiredLabel: "questionRequired", questionAdd: "questionAdd", windowTitle: "windowTitle", windowRules: "windowRules", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", removedTitle: "removedTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
 for (const [el, key] of Object.entries(words)) if (key) els[el].textContent = COPY[key];
 els.offTitle.textContent = HOLIDAY.off;
 els.offNote.textContent = HOLIDAY.offNote;
@@ -173,7 +173,8 @@ function moveWords(from, to) {
   if (to === "booth") return from === "upload" ? COPY.backToBooth : COPY.toBooth;
   if (to === "upload") return from === "done" ? COPY.backToUpload : COPY.toUpload;
   if (to === "done") return COPY.toDone;
-  return COPY.toWaiting;
+  if (to === "removed") return COPY.removeFromLine;
+  return from === "removed" ? COPY.putBackInLine : COPY.toWaiting;
 }
 // A flag, with the contact details, so a test or old sign-up is seen before it is tapped in.
 const flagLine = (g) => h("p", { class: "flag-note", text: `${flagWords(COPY, g.flags)}: ${g.email} · ${g.phone}` });
@@ -203,6 +204,7 @@ function takeCard(take, people, { title, contact }) {
 function draw() {
   const waiting = app.sessions.filter((s) => s.status === "waiting");
   const done = app.sessions.filter((s) => s.status === "done");
+  const removed = app.sessions.filter((s) => s.status === "removed");
   // The booth: the recording someone is in the booth for, with anyone of it already out. The upload
   // station: every recording nobody is in the booth for, the oldest first.
   const recs = recordings(app.takes, app.sessions);
@@ -222,6 +224,8 @@ function draw() {
   els.boothNone.hidden = now.length + loneBooth.length > 0;
   els.line.replaceChildren(...waiting.map((s) => card(s)));
   els.waitingTitle.hidden = waiting.length === 0;
+  els.removed.replaceChildren(...removed.map((s) => card(s)));
+  els.removedTitle.hidden = removed.length === 0;
   els.upload.replaceChildren(
     ...station.map((x, i) => takeCard(x.t, x.people, { title: i === 0 ? COPY.nextUpload : COPY.laterUpload, contact: true })),
     ...loose.map((s) => card(s, { contact: true })));
@@ -265,8 +269,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && ap
 function ask(s, to) {
   app.pending = { s, to };
   const flagged = to === "booth" ? s.guests.filter((g) => g.flags?.length) : [];
-  els.confirmTitle.textContent = COPY.confirm.replace("{names}", namesOf(s)).replace("{status}", STATUS[to].word);
-  els.confirmNote.textContent = flagged.map((g) => COPY.confirmFlagged.replace("{name}", g.name).replace("{email}", g.email).replace("{phone}", g.phone).replace("{why}", flagWords(COPY, g.flags))).join(" ");
+  const title = to === "removed" ? COPY.confirmRemove : s.status === "removed" ? COPY.confirmPutBackInLine : COPY.confirm;
+  els.confirmTitle.textContent = title.replace("{names}", namesOf(s)).replace("{status}", STATUS[to].word);
+  els.confirmNote.textContent = [to === "removed" ? COPY.confirmRemoveNote : null, ...flagged.map((g) => COPY.confirmFlagged.replace("{name}", g.name).replace("{email}", g.email).replace("{phone}", g.phone).replace("{why}", flagWords(COPY, g.flags)))].filter(Boolean).join(" ");
   els.confirmNote.hidden = !els.confirmNote.textContent;
   els.confirmYes.textContent = COPY.yes;
   els.confirmYes.className = `btn btn-status btn-${STATUS[to].tone}`;

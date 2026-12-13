@@ -19,7 +19,9 @@
 //   POST /api/party/team/sessions/<id>/status  { status, from } → { session }   one person: waiting | booth (green:
 //                                    onto the recording someone is still in the booth for, else a new one: no question,
 //                                    Sequoia 9 Dec 2026) | upload (red: out; the recording waits at the upload station once
-//                                    nobody of it is in the booth) | done; undo is the same call back.
+//                                    nobody of it is in the booth) | done; undo is the same call back. removed (Scooter,
+//                                    13 Dec 2026, "Remove from line"): only from waiting, and back to waiting ("Put back in
+//                                    line", their place by sign-up time); never Done; 409 remove_waiting_only otherwise.
 //   POST /api/party/team/sessions/<id>/texted  → { texted_at }
 //   GET  /api/party/team/members     → { members: [{ id, email, you }] };  POST { email } adds;  POST …/members/<id>/remove
 //   GET  /api/party/team/gifs        → { gifs, shown };  POST { id, url, width, height, title } adds;  POST …/gifs/<giphy id>/remove
@@ -49,7 +51,7 @@ import { END_SETTING_SQL, LIMITS, PARTY_END_KEY, PARTY_START_KEY, PARTY_VOTING_E
 import { HttpError, fail, ipHash, json, readJson, route } from "../../_lib/http.js";
 import {
   ADD_GIF_SQL, ADD_PHOTO_SQL, GIFS_SHOWN_SQL, PHOTOS_SQL, PHOTO_MAX_BYTES, REMOVE_ALL_GIFS_SQL, REMOVE_PHOTO_SQL, RESTORE_GIFS_SQL, RESTORE_PHOTO_SQL, SET_GIFS_SHOWN_SQL, THUMB_MAX_BYTES, gifsShown, isJpeg, parsePhotoSizes, parseWindow, toPhoto,
-  CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVE_GIF_SQL, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TEXTED_SQL, VISIT_SQL,
+  CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVE_GIF_SQL, REMOVE_SQL, PUT_BACK_SQL, REMOVED, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TEXTED_SQL, VISIT_SQL,
   firstOf, guestFlags, guestKey, holidayOn, isGuestKey, laneOf, lineOrder, parsePartyGif, parseSignUp, parseStatusChange, randomSessionCode, toGif,
 } from "../../_lib/party.js";
 import { lineCsv, songsCsv } from "../../_lib/party-export.js";
@@ -105,7 +107,7 @@ async function join(context) {
   await limited(db, `party:join:ip:${ip}`, LIMITS.partyJoinsPerIp, "sign-ups");
   const found = await db.batch(guests.map((g) => db.prepare(GUEST_BY_EMAIL_SQL).bind(g.email)));
   const existing = found.map((r) => r.results?.[0] ?? null);
-  const busy = existing.findIndex((row) => row && laneOf(row) !== "done");
+  const busy = existing.findIndex((row) => row && !FREE_LANES.includes(laneOf(row)));
   if (busy >= 0) {
     const lane = laneOf(existing[busy]);
     const where = lane === "booth" ? "You're in the booth right now with this email" : lane === "upload" ? "You're just out of the booth with this email: the engineer is saving your song" : "This email already has a place in line";
@@ -124,6 +126,9 @@ async function join(context) {
   maybePrune(context);
   return json({ guest_key: keys[0], ...(await guestView(db, { name: existing[0]?.name ?? guests[0].name, session_id: session.id, status: "waiting", done_at: null })) }, 201);
 }
+// A person holds no place once their song is uploaded (done) or the team took them out of the line
+// (removed): they can sign up again or tap Get back in line, at the back.
+const FREE_LANES = ["done", REMOVED];
 async function guestFrom(context, rawKey) {
   const { request, env } = context;
   await limited(env.DB, `party:read:ip:${await ipHash(request, env)}`, LIMITS.partyReadsPerIp, "requests");
@@ -139,7 +144,7 @@ async function rejoin(context) {
   const db = env.DB;
   const found = await guestFrom(context, body.guest_key);
   const lane = laneOf(found);
-  if (lane !== "done") throw new HttpError(409, "already_in_line", lane === "booth" ? "You're in the booth right now." : lane === "upload" ? "You're just out of the booth: the engineer is saving your song. You can get back in line once it is uploaded." : "You already have a place in line.", { lane });
+  if (!FREE_LANES.includes(lane)) throw new HttpError(409, "already_in_line", lane === "booth" ? "You're in the booth right now." : lane === "upload" ? "You're just out of the booth: the engineer is saving your song. You can get back in line once it is uploaded." : "You already have a place in line.", { lane });
   const g = await db.prepare("SELECT id, name, phone, city, instagram FROM party_guests WHERE id = ?1").bind(found.id).first();
   const now = Date.now();
   const ip = await ipHash(request, env);
@@ -224,7 +229,7 @@ async function line(context) {
 }
 async function setStatus(context, id, m) {
   const parsed = parseStatusChange(await readJson(context.request));
-  if (!parsed.ok) throw new HttpError(400, parsed.error, parsed.message);
+  if (!parsed.ok) throw new HttpError(parsed.error === "remove_waiting_only" ? 409 : 400, parsed.error, parsed.message);
   const db = context.env.DB;
   const now = Date.now();
   const { from, status: to } = parsed.value;
@@ -235,15 +240,21 @@ async function setStatus(context, id, m) {
     if (!take || take.track_id) throw new HttpError(409, "already_uploaded", "This person's song is already uploaded. To put them on a different song, use Change who's on it under Songs.");
   }
   const joining = to === "booth" && from === "waiting" ? await whichTake(db) : null;
-  const [toStatus, toDone] = LANE_COLUMNS[parsed.value.status];
-  const [fromStatus, fromDone] = LANE_COLUMNS[parsed.value.from];
-  const row = await db.prepare(SET_STATUS_SQL).bind(id, toStatus, toDone ? now : null, now, fromStatus, fromDone ? 0 : 1).first();
+  let row;
+  if (to === REMOVED) row = await db.prepare(REMOVE_SQL).bind(id, now, m.id).first();
+  else if (from === REMOVED) row = await db.prepare(PUT_BACK_SQL).bind(id, now).first();
+  else {
+    const [toStatus, toDone] = LANE_COLUMNS[parsed.value.status];
+    const [fromStatus, fromDone] = LANE_COLUMNS[parsed.value.from];
+    row = await db.prepare(SET_STATUS_SQL).bind(id, toStatus, toDone ? now : null, now, fromStatus, fromDone ? 0 : 1).first();
+  }
   if (!row) {
-    const current = await db.prepare("SELECT status, done_at FROM party_sessions WHERE id = ?1").bind(id).first();
+    const current = await db.prepare("SELECT status, done_at, removed_at FROM party_sessions WHERE id = ?1").bind(id).first();
     if (!current) throw new HttpError(404, "no_session", "That group is not in the line.");
     throw new HttpError(409, "changed", "Someone else changed this group a moment ago. The line has been refreshed.", { status: laneOf(current) });
   }
   await db.prepare(STATUS_EVENT_SQL).bind(id, from, to, m.id, now).run();
+  if (to === REMOVED || from === REMOVED) return json({ session: { id, status: laneOf(row), status_at: new Date(row.status_at).toISOString() } }); // a waiting person is on no recording
   if (joining) await joinTake(db, id, joining, now);
   else await moveTake(db, id, to, now);
   return json({ session: { id, status: laneOf(row), status_at: new Date(row.status_at).toISOString() } });

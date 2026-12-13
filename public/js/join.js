@@ -89,12 +89,13 @@ const unanswered = (given) => asked.find((a) => a.q.required && !given[a.q.id]);
 function draw(view) {
   app.view = view;
   const s = view.session;
+  els.doneTitle.textContent = s.status === "removed" ? COPY.removedTitle : COPY.doneTitle; // never "You're in line" above "not in line"
   els.hello.textContent = COPY.hello.replace("{name}", view.you.first_name);
   els.place.textContent = placeWords(COPY, s);
   els.place.dataset.status = s.status;
-  els.next.textContent = s.status === "done" ? COPY.nextDone : s.status === "waiting" ? COPY.nextWaiting : "";
+  els.next.textContent = s.status === "done" ? COPY.nextDone : s.status === "removed" ? COPY.nextRemoved : s.status === "waiting" ? COPY.nextWaiting : "";
   els.next.hidden = !els.next.textContent;
-  els.again.hidden = s.status !== "done";
+  els.again.hidden = s.status !== "done" && s.status !== "removed";
 }
 async function refresh() {
   clearTimeout(app.timer);

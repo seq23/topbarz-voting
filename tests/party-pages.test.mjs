@@ -419,6 +419,7 @@ test("the papers are one tap from every guest page while the party is on; the te
   assert.match(note, /href="\/holiday-terms"/);
   assert.match(note, /info@topbarz\.xyz/, "the contact the rules name");
   assert.match(note, /18 or older/);
+  assert.match(note, /answers to any extra questions/, "the team can add its own sign-up questions (#34): the note covers the answers");
   // Share and the entry are separate choices (rules section 2): the note never says a song stays private until entered.
   assert.match(note, /switch on Share, which gives it a link that anyone who has it can open, in the contest or not/, "a shared song is heard by anyone with its link");
 });

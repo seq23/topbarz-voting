@@ -9,6 +9,7 @@ export const PARTY_PRIVACY = {
   <h2>When you sign up for the booth</h2>
   <ul>
     <li>Your name, phone number, email and city, and your Instagram if you give it. Everyone signs up on their own.</li>
+    <li>Your answers to any extra questions the Top Barz team adds to the sign-up. Only the signed-in team sees them.</li>
     <li>You tick one box: you are 18 or older and agree to the <a href="/holiday-terms">guest recording terms</a>. We keep when you ticked it and which terms were on the page.</li>
     <li>We use them to run the line, to text you when it is your turn, to put your song with the right people, to run the contest and to reach the winner.</li>
     <li>The signed-in Top Barz team sees your name, phone, email, city and Instagram on the line. A team member texts you from their own phone when it is your turn.</li>

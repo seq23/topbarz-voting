@@ -20,7 +20,7 @@ const els = {
   name: $("tbz-join-name"), phone: $("tbz-join-phone"), mail: $("tbz-join-email"), city: $("tbz-join-city"), instagram: $("tbz-join-instagram"), agree: $("tbz-join-agree"), termsLead: $("tbz-join-terms"),
   website: $("tbz-join-website"), error: $("tbz-join-error"), send: $("tbz-join-send"),
   done: $("tbz-join-done"), doneTitle: $("tbz-join-done-title"), hello: $("tbz-join-hello"), place: $("tbz-join-place"), next: $("tbz-join-next"),
-  refresh: $("tbz-join-refresh"), again: $("tbz-join-again"), forget: $("tbz-join-forget"),
+  beats: $("tbz-join-beats"), refresh: $("tbz-join-refresh"), again: $("tbz-join-again"), forget: $("tbz-join-forget"),
 };
 const fields = { name: els.name, phone: els.phone, email: els.mail, city: els.city, instagram: els.instagram, agree_terms: els.agree };
 const app = { key: null, view: null, timer: null, busy: false };
@@ -54,6 +54,12 @@ $("tbz-join-agree-label").replaceChildren(COPY.agreeBefore, termsLink(COPY.agree
 els.send.textContent = COPY.send;
 els.doneTitle.textContent = COPY.doneTitle;
 els.again.textContent = COPY.again;
+// The beats (Scooter, 13 Dec 2026: "After someone signs up, show them their place in line, then put a
+// button labeled \"Take me to the beats\" below it ... No automatic redirect."). A plain link, opened
+// only by a tap, in a new tab so this page stays open behind it and keeps the place up to date. The
+// address is fixed in join-copy.js (https only); only the label can be reworded on /team.
+els.beats.textContent = COPY.beatsButton;
+if (/^https:\/\//.test(SHIPPED.beatsUrl)) els.beats.href = SHIPPED.beatsUrl; else els.beats.hidden = true;
 els.forget.textContent = COPY.forget;
 
 // ── The one thing kept: the person's key

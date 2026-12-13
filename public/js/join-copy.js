@@ -37,6 +37,10 @@ export const COPY = {
   placeUpload: "You're out of the booth. The engineer is saving your song now.",
   placeDone: "Your song is uploaded. Ask your engineer for its code to hear it, download it and enter it in the contest.",
   placeUnknown: "You're in line.",
+  // Under the place (Scooter, 13 Dec 2026): the Top Barz: Holiday Beats playlist on Flow Music, opened
+  // only when tapped, in a new tab. The label can be reworded on /team; the address cannot.
+  beatsButton: "Take me to the beats",
+  beatsUrl: "https://www.flowmusic.app/playlist/3eb7e0a7-0777-4ede-88d2-9a0c9678b40e",
   // What happens next, under the place (never a silent block).
   nextWaiting: "Keep this page open: it updates by itself. We text you when it is your turn.",
   nextDone: "Want another go? One tap puts you back in line, with the details you gave.",

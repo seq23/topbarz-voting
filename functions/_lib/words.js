@@ -28,6 +28,7 @@ export const WORDS = [
   join("placeN", "After sign-up: place in line", 160, ["{n}"]),
   join("placeNext", "After sign-up: they are next", 160),
   join("placeNow", "After sign-up: it is their turn", 160),
+  join("beatsButton", "After sign-up: beats button", 40),
   join("nextWaiting", "After sign-up: while they wait", 300),
   join("placeUpload", "After the booth: song is being saved", 300),
   join("placeDone", "After the booth: song is ready", 300),

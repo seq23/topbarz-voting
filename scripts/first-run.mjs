@@ -137,6 +137,22 @@ ok("two people signed up, each on their own (a group sign-up is refused), and th
 const reload = await req("/api/party/me", { method: "POST", body: { guest_key: a.json.guest_key } });
 if (reload.json?.session?.status !== "waiting") fail(`after a reload the sign-up reads ${reload.text.slice(0, 120)}`);
 ok(`a reload still shows the place, waiting, number ${reload.json.session.place}`);
+// The beats (Scooter, 13 Dec 2026): under the place, a "Take me to the beats" link to the Top Barz:
+// Holiday Beats playlist, opened only by a tap in a new tab; the page itself never redirects.
+const joinPage = await req("/join", { headers: { accept: "text/html" } });
+const beatsLink = /<a [^>]*id="tbz-join-beats"[^>]*>/.exec(joinPage.text)?.[0] ?? "";
+if (!/target="_blank"/.test(beatsLink) || !/rel="noopener"/.test(beatsLink)) fail("/join has no beats button opening in a new tab");
+if (joinPage.text.indexOf('id="tbz-join-place"') > joinPage.text.indexOf('id="tbz-join-beats"')) fail("the beats button is not below the place in line");
+const joinCopy = await req("/js/join-copy.js", { headers: { accept: "text/javascript" } });
+const { COPY: JOIN_COPY } = await import("../public/js/join-copy.js");
+if (!joinCopy.text.includes(JOIN_COPY.beatsUrl) || !joinCopy.text.includes('"Take me to the beats"')) fail("the preview's join-copy.js does not carry the beats label and playlist address");
+const words = /<script[^>]*id="tbz-words"[^>]*>([^<]*)<\/script>/.exec(joinPage.text)?.[1];
+const label = (words && JSON.parse(words).beatsButton) || JOIN_COPY.beatsButton;
+const joinJs = await req("/js/join.js", { headers: { accept: "text/javascript" } });
+if (/\blocation\s*(\.href\s*)?=|location\.(assign|replace)\(|window\.open\(/.test(joinJs.text) || /http-equiv="refresh"/i.test(joinPage.text)) fail("the sign-up page navigates by itself");
+const playlist = await fetch(JOIN_COPY.beatsUrl, { redirect: "follow" });
+if (playlist.status !== 200) fail(`the playlist ${JOIN_COPY.beatsUrl} answered ${playlist.status}`);
+ok(`under the place: "${label}", a tap-only link (new tab, no redirect) to the playlist, which answers 200`);
 const twice = await req("/api/party/join", { method: "POST", body: { ...guestB, website: "", agree_terms: true } });
 if (twice.status !== 409 || twice.json?.error !== "already_in_line") fail(`signing up again while in line answered ${twice.status} ${twice.text.slice(0, 120)}`);
 ok(`one place at a time, said out loud: "${twice.json.message}"`);

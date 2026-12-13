@@ -1301,3 +1301,30 @@ test("every shipped page script parses as a module", async () => {
     assert.equal(err, "", `${file}: ${err}`);
   }
 });
+
+// The beats (Scooter, 13 Dec 2026: "After someone signs up, show them their place in line, then put a
+// button labeled \"Take me to the beats\" below it. Link that button to the Top Barz: Holiday Beats
+// playlist on Flow Music ... No automatic redirect. They should stay on the confirmation page unless
+// they tap the button.")
+test("/join: after sign-up, the place, then a 'Take me to the beats' link to the playlist, opened only by a tap", async () => {
+  const { COPY } = await import("../public/js/join-copy.js");
+  const { WORDS } = await import("../functions/_lib/words.js");
+  assert.equal(COPY.beatsButton, "Take me to the beats");
+  assert.equal(COPY.beatsUrl, "https://www.flowmusic.app/playlist/3eb7e0a7-0777-4ede-88d2-9a0c9678b40e");
+  const html = read("join.html");
+  const done = /<section id="tbz-join-done"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+  const link = /<a [^>]*id="tbz-join-beats"[^>]*>/.exec(done)?.[0] ?? "";
+  assert.ok(link, "the button is on the confirmation");
+  assert.match(link, /class="btn\b/, "it looks like the site's button");
+  assert.match(link, /target="_blank"/, "it opens in a new tab, so the place stays open behind it");
+  assert.match(link, /rel="noopener"/);
+  const order = ["tbz-join-place", "tbz-join-beats", "tbz-join-next"].map((id) => done.indexOf(`id="${id}"`));
+  assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], "directly below the place in line, above the note");
+  const js = read("js/join.js");
+  assert.match(js, /els\.beats\.textContent = COPY\.beatsButton/, "the label, with any /team rewording");
+  assert.match(js, /els\.beats\.href = SHIPPED\.beatsUrl/, "the address is the shipped one, never a /team edit");
+  assert.ok(!/\blocation\s*(\.href\s*)?=|location\.(assign|replace)\(|window\.open\(|http-equiv="refresh"/i.test(js + html), "no automatic redirect: nothing navigates by itself");
+  const word = WORDS.find((w) => w.key === "join.beatsButton");
+  assert.ok(word && word.shipped === "Take me to the beats" && word.max >= word.shipped.length, "the label is in the words editor");
+  assert.ok(!WORDS.some((w) => w.name === "beatsUrl"), "the address is not editable from /team");
+});

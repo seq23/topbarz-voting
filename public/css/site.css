@@ -375,6 +375,9 @@ dialog::backdrop { background: var(--color-backdrop); }
 .check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); font-size: var(--text-sm); cursor: pointer; }
 .check input { width: 22px; height: 22px; flex: none; accent-color: var(--color-accent); }
 .btn-gate { width: 100%; min-height: 60px; }
+.btn-beats { width: 100%; min-height: 60px; padding: 0 var(--space-4); white-space: normal; text-align: center; }
+/* The sign-up's "Not you? Start a new sign-up on this phone" wraps on a 320 px phone instead of widening the page. */
+.found > .link-btn { white-space: normal; max-width: 100%; }
 .btn-gate .ico-check { display: none; }
 .btn-gate[data-state="working"] .spinner { display: block; }
 .btn-gate[data-state="done"] { background: var(--color-warm); border-color: var(--color-warm); color: var(--color-warm-ink); opacity: 1; }

@@ -278,6 +278,10 @@ button:disabled { cursor: not-allowed; }
 .like .spinner { width: 20px; height: 20px; }
 .like.is-waiting .spinner { display: block; }
 .like.is-waiting .ico-heart { display: none; }
+.like { position: relative; }
+.heart-float { position: absolute; left: 50%; top: 0; width: 22px; height: 22px; margin-left: -11px; pointer-events: none; color: var(--color-accent); animation: tbz-float 1s ease-out forwards; }
+.heart-float .ico { width: 22px; height: 22px; fill: currentColor; }
+@keyframes tbz-float { from { transform: translateY(0) scale(0.8); opacity: 1; } to { transform: translateY(-48px) scale(1.2); opacity: 0; } }
 .talk[aria-expanded="true"], .share[aria-expanded="true"] { border-color: var(--color-warm); color: var(--color-warm); }
 .track-msg { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--color-warm); }
 .track-msg[data-kind="error"], .compose-msg[data-kind="error"] { color: var(--color-error); }

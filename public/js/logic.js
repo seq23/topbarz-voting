@@ -415,12 +415,21 @@ export function safeMediaUrl(url) {
 }
 
 // ── Display order
-// Most-liked first ON SCREEN only (Top Barz, 3 Oct 2026): a sorted copy of what the server sent,
-// highest like count first, the server's order among equals. Counting is untouched.
-export function displayOrder(tracks) {
+// A fresh shuffle on every visit (Scooter, 14 Dec 2026), so no track keeps the top spot: each song gets
+// one random place when this page first sees it, kept in memory only, so the order is steady while the
+// page is open and new on the next visit. A song that turns up later goes to the end. Likes never decide
+// the order, and counting is untouched: this sorts a copy of what the server sent, for display only.
+export function giveShuffleKeys(tracks, keys, random = Math.random) {
+  for (const t of Array.isArray(tracks) ? tracks : []) {
+    if (typeof t?.slug === "string" && !keys.has(t.slug)) keys.set(t.slug, random());
+  }
+  return keys;
+}
+export function displayOrder(tracks, keys) {
+  const keyOf = (t) => (keys instanceof Map && keys.has(t?.slug) ? keys.get(t.slug) : Infinity);
   return (Array.isArray(tracks) ? tracks : [])
-    .map((t, i) => ({ t, i, n: Math.max(0, Number(t?.likes)) || 0 }))
-    .sort((a, b) => b.n - a.n || a.i - b.i)
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => keyOf(a.t) - keyOf(b.t) || a.i - b.i)
     .map((x) => x.t);
 }
 // A reorder waits until the page has been still (no touch, scroll or key) for this long, so a

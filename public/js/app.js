@@ -8,7 +8,7 @@ import { HOLIDAY, notOpenWords } from "./party-copy.js";
 import { createGallery } from "./gallery.js";
 import { createGate } from "./gate.js";
 import {
-  byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, formatCountdown, formatCount, formatEndsLine, holdFrom,
+  byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, giveShuffleKeys, formatCountdown, formatCount, formatEndsLine, holdFrom,
   LIKE_WAIT_MS, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, plural,
   CONFIRM_HELD_LINE, rulesEndLine, searchLine, songMatches, songWords, safeMediaUrl, serverNow, serverTimeOf, shareMessage, showConfirm, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
 } from "./logic.js";
@@ -75,7 +75,8 @@ const app = {
   cards: new Map(), // slug → card
   linkApplied: null,
   platform: detectPlatform(navigator),
-  order: null, // slugs as shown (most likes first), held while the page is being touched
+  order: null, // slugs as shown (this visit's shuffle), held while the page is being touched
+  shuffle: new Map(), // each song's random place for this visit; never stored, so every visit is new
   lastInput: null, // mono() of the last touch, scroll or key
 };
 
@@ -196,6 +197,16 @@ function applyOwn(card, generatedAt, stored = loadOwn()) {
 }
 
 // ── Likes
+// A quick heart floats up from the button and fades, once, when a vote counts. Decoration only: no
+// text, hidden from screen readers, removed when its animation ends, and gone for reduced motion.
+function floatHeart(btn) {
+  if (!btn || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const span = h("span", { class: "heart-float", "aria-hidden": "true" }, icon("heart"));
+  span.addEventListener("animationend", () => span.remove(), { once: true });
+  setTimeout(() => span.remove(), 1500);
+  btn.append(span);
+}
+
 // One request per track at a time. Taps while it is on the wire only change what is wanted; when
 // the answer lands, a newer wish goes out. So rapid taps cannot double-vote or stick the button.
 async function pumpLike(card) {
@@ -212,18 +223,20 @@ async function pumpLike(card) {
   try {
     const { data, date } = await api("/api/likes", { method: "POST", token: voter.token, body: { track: card.slug, liked: req.liked } });
     const liked = data.liked === true;
+    const newVote = liked && !card.like.serverLiked && app.confirmed !== false; // counts now: not a vote waiting on its code
     card.like = likeReduce(card.like, { type: "confirmed", liked, likes: data.likes, holdUntil: holdFrom(date, now()) });
     if (liked) app.liked.add(card.slug); else app.liked.delete(card.slug);
     keepOwn(card.slug, { likes: card.like.serverCount }, card.like.holdUntil);
     card.renderLike();
+    if (newVote) floatHeart(card.likeBtn);
     return pumpLike(card);
   } catch (err) {
     card.like = likeReduce(card.like, { type: "failed", message: err.message });
     card.renderLike();
     if (err.status === 401) {
       signOut();
-      card.say("Your saved sign-in stopped working. Confirm your details to like this track.", "error");
-      gate.open({ type: "like", slug: card.slug, liked: req.liked }, card.likeBtn, "Your saved sign-in stopped working. Enter your details again to count this like.");
+      card.say("Your saved sign-in stopped working. Confirm your details, then tap the heart again.", "error");
+      gate.open(null, card.likeBtn, "Your saved sign-in stopped working. Enter your details again, then tap the heart to vote.");
     } else if (err.code === "voting_closed") {
       votingClosedByServer();
     } else if (err.code === "unknown_track") {
@@ -239,7 +252,7 @@ async function pumpLike(card) {
 
 function tapLike(card) {
   if (app.closed || app.notOpen || !app.gateOn) return;
-  if (!app.voter) { gate.open({ type: "like", slug: card.slug, liked: true }, card.likeBtn); return; }
+  if (!app.voter) { gate.open(null, card.likeBtn, "Sign in, then tap the heart again to vote."); return; } // the tap that opens it is not counted or kept
   card.say("");
   card.like = likeReduce(card.like, { type: "tap" });
   card.renderLike();
@@ -504,8 +517,8 @@ function createCard(track) {
 function renderTracks(tracks, generatedAt) {
   const seen = new Set();
   const stored = loadOwn(); // read once per state, not once per card
-  // Most liked first; the order on screen is kept while the page is being touched.
-  const wanted = displayOrder(tracks);
+  // This visit's shuffle; the order on screen is kept while the page is being touched.
+  const wanted = displayOrder(tracks, giveShuffleKeys(tracks, app.shuffle));
   let order = wanted.map((t) => t?.slug);
   if (app.order !== null && !canReorder(app.lastInput, mono())) {
     const offered = new Set(order);

@@ -13,7 +13,7 @@ import {
   isVoterToken, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, POLL_MS, relativeTime, safeGifUrl,
   safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, validateGate, voterRecord,
   COMMENT_FOLD_CHARS, COMMENT_FOLD_LINES, LIKE_WAIT_MS, OWN_KEEP_MS, isLongComment, pruneOwn, readOwn, rememberOwn, rulesEndLine, stripTarget,
-  REORDER_STILL_MS, canReorder, displayOrder,
+  REORDER_STILL_MS, canReorder, displayOrder, giveShuffleKeys,
 } from "../public/js/logic.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -228,7 +228,7 @@ test("like: the voter's own likes (/api/me, or the gate) fill the hearts without
   assert.equal(likeView(pending).liked, true);
 });
 
-test("order: the most-liked track is shown first, ties keep the server's order, and the count is never touched", () => {
+test("order: a fresh shuffle each visit, steady while the page is open, and the count is never touched", () => {
   const sent = [
     { slug: "a", label: "A", likes: 2 },
     { slug: "b", label: "B", likes: 5 },
@@ -237,18 +237,30 @@ test("order: the most-liked track is shown first, ties keep the server's order, 
     { slug: "e", label: "E", likes: 5 },
   ];
   const before = JSON.stringify(sent);
-  assert.deepEqual(displayOrder(sent).map((t) => t.slug), ["b", "e", "a", "c", "d"], "highest first; b before e and a before c because the server sent them that way");
+  const keys = giveShuffleKeys(sent, new Map(), () => 0.5);
+  assert.deepEqual(displayOrder(sent, keys).map((t) => t.slug), ["a", "b", "c", "d", "e"], "equal keys keep the server's order; likes never decide it");
+  const seq = [0.9, 0.1, 0.5, 0.3, 0.7]; let n = 0;
+  const shuffled = giveShuffleKeys(sent, new Map(), () => seq[n++]);
+  assert.deepEqual(displayOrder(sent, shuffled).map((t) => t.slug), ["b", "d", "c", "e", "a"], "each visit's keys decide the order, not the like counts");
+  assert.deepEqual(displayOrder(sent, shuffled).map((t) => t.slug), displayOrder(sent, shuffled).map((t) => t.slug), "the same keys give the same order while the page is open");
+  const moreLikes = sent.map((t) => ({ ...t, likes: t.likes + 100 }));
+  assert.deepEqual(displayOrder(moreLikes, shuffled).map((t) => t.slug), ["b", "d", "c", "e", "a"], "new likes do not move a song");
+  const later = [...sent, { slug: "f", label: "F", likes: 99 }];
+  assert.equal(displayOrder(later, giveShuffleKeys(later, new Map(shuffled), () => 0.99)).at(-1).slug, "f", "a song first seen later gets its own draw and nothing already placed moves");
+  const kept = new Map(shuffled);
+  giveShuffleKeys(sent, shuffled, () => 0.123);
+  assert.deepEqual([...shuffled], [...kept], "a song that already has a place is not reshuffled");
   assert.equal(JSON.stringify(sent), before, "the server's array is not reordered or changed: display only");
-  assert.deepEqual(displayOrder(sent).map((t) => t.likes), [5, 5, 2, 2, 0], "every count is exactly what the server sent");
-  assert.deepEqual(displayOrder([{ slug: "x", likes: "3" }, { slug: "y", likes: -4 }, { slug: "z" }, { slug: "w", likes: NaN }]).map((t) => t.slug), ["x", "y", "z", "w"], "a bad count sorts as zero, in the server's order");
+  assert.deepEqual(displayOrder(sent, shuffled).map((t) => t.likes).sort(), sent.map((t) => t.likes).sort(), "every count is exactly what the server sent");
   assert.deepEqual(displayOrder(null), []);
+  assert.deepEqual(displayOrder([{ slug: "x" }, { slug: "y" }]).map((t) => t.slug), ["x", "y"], "no keys: the server's order");
   // The source of truth for the count is unchanged: the server still orders by sort, label, id and
   // counts likes from like_events as before; the page sorts a copy of what it is sent.
   const stateSql = fs.readFileSync(path.join(ROOT, "functions/_lib/state.js"), "utf8");
   assert.match(stateSql, /FROM tracks t WHERE t\.active = 1\$\{partyTrackClause\(env\)\} ORDER BY t\.sort, t\.label, t\.id`/, "the API's own order is untouched (the party filter only narrows which tracks)");
-  assert.ok(!/likes/i.test(stateSql.split("ORDER BY")[1].split("`")[0]), "the API never orders by likes: the client does, as display only");
+  assert.ok(!/likes/i.test(stateSql.split("ORDER BY")[1].split("`")[0]), "the API never orders by likes or shuffles: the page does, as display only");
   const app = fs.readFileSync(path.join(PUBLIC, "js/app.js"), "utf8");
-  assert.match(app, /const wanted = displayOrder\(tracks\);/, "renderTracks draws the cards in display order");
+  assert.match(app, /const wanted = displayOrder\(tracks, giveShuffleKeys\(tracks, app\.shuffle\)\);/, "renderTracks draws the cards in this visit's shuffled order");
   assert.match(app, /app\.order !== null && !canReorder\(app\.lastInput, mono\(\)\)/, "and keeps the order on screen while the page is being touched");
   for (const ev of ["pointerdown", "touchstart", "keydown", "wheel", "scroll"]) assert.ok(app.includes(`"${ev}"`), `${ev} counts as touching the page`);
 });
@@ -1329,4 +1341,16 @@ test("/join: after sign-up, the place, then a 'Take me to the beats' link to the
   const word = WORDS.find((w) => w.key === "join.beatsButton");
   assert.ok(word && word.shipped === "Take me to the beats" && word.max >= word.shipped.length, "the label is in the words editor");
   assert.ok(!WORDS.some((w) => w.name === "beatsUrl"), "the address is not editable from /team");
+});
+
+test("heart: the tap that opens sign-in is not counted or kept; a vote that counts floats a heart", () => {
+  const app = read("js/app.js");
+  assert.match(app, /if \(!app\.voter\) \{ gate\.open\(null, card\.likeBtn,/, "a signed-out tap opens the existing sign-in with nothing held");
+  assert.ok(!/gate\.open\(\{ type: "like"/.test(app), "no path holds a like behind the gate");
+  assert.match(app, /const newVote = liked && !card\.like\.serverLiked && app\.confirmed !== false;/, "only a vote that counts floats a heart");
+  assert.match(app, /if \(newVote\) floatHeart\(card\.likeBtn\);/);
+  assert.match(app, /prefers-reduced-motion: reduce/, "reduced motion gets no float");
+  const css = read("css/site.css");
+  assert.match(css, /\.heart-float \{[^}]*pointer-events: none/, "the floating heart never takes a tap");
+  assert.match(css, /@keyframes tbz-float \{[^\n]*to \{[^}]*opacity: 0/, "and fades out");
 });

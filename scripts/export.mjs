@@ -7,6 +7,11 @@
 // entries.csv:  entry, first_name, last_name, city, email, phone, instagram, track_title, in_group, rules_agreed_at, track_file, entered_at
 // entry-members.csv: entry, first_name, last_name, email (the other people in a group recording)
 // (9 Oct 2026, the contest entry at /entry; the tally is skipped while there are no tracks, the entries are not)
+//   node scripts/export.mjs --env production --party --votes
+// confirmed-votes.csv ONLY (13 Dec 2026, Scooter: "a staff-only CSV of verified votes"): track_id,
+// song_code, vote_time_utc, voter_id, city; one row per vote that counts on the page now, the same
+// query as /team's "Download the confirmed votes" (functions/_lib/party-export.js votesSql). No name,
+// email or phone is read. Stops (exit 2) when there is no confirmed vote yet.
 // Likes from flagged voters and hidden comments are not counted. One row per voter (email is unique).
 // `likes` counts every voter who is not flagged (what the page shows, and what the rank uses);
 // `likes_verified` is the part of it from voters who entered an email code. `verified` is "yes",
@@ -18,6 +23,7 @@ import { computeTally } from "../functions/_lib/tally.js";
 import { PARTY_TRACK_PREFIX } from "../functions/_lib/party.js";
 import { PARTY_END_KEY, PARTY_VOTING_ENDS_AT } from "../functions/_lib/config.js";
 import { ROOT, d1, parseArgs, stopOnError, targets } from "./lib/cf.mjs";
+import { VOTES_HEADER, toCsv as safeCsv, voteRows, votesSql } from "../functions/_lib/party-export.js";
 import { toCsv } from "./lib/csv.mjs";
 
 export function tallyCsv(rows) {
@@ -64,9 +70,23 @@ export const ENTRY_MEMBERS_SQL = "SELECT entry_id, first_name, last_name, email 
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   stopOnError();
-  const args = parseArgs(process.argv.slice(2), { env: "value", party: "flag" });
+  const args = parseArgs(process.argv.slice(2), { env: "value", party: "flag", votes: "flag" });
   if (!args.env) { console.error("STOPPED: say which data: --env local | preview | production"); process.exit(2); }
   const target = targets(args.env);
+  if (args.votes) {
+    if (!args.party) { console.error("STOPPED: --votes is the holiday contest's confirmed votes: add --party"); process.exit(2); }
+    const saved = (await d1(target, `SELECT value FROM settings WHERE key = '${PARTY_END_KEY}'`))[0]?.value;
+    const rows = await d1(target, votesSql({ HOLIDAY_EVENT: "on" }, Date.parse(partyEndFrom(saved))));
+    if (rows.length === 0) { console.error(`STOPPED: ${target.db} has no confirmed vote yet; nothing written.`); process.exit(2); }
+    const dir = path.join(ROOT, "exports", `${args.env}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "confirmed-votes.csv"), safeCsv(VOTES_HEADER, voteRows(rows)), { mode: 0o600 });
+    const perSong = new Map();
+    for (const r of rows) perSong.set(r.song_code ?? r.track_id, (perSong.get(r.song_code ?? r.track_id) ?? 0) + 1);
+    console.log(`${args.env}: ${rows.length} confirmed vote(s) from ${new Set(rows.map((r) => r.voter_id)).size} voter(s) on ${perSong.size} song(s): ${[...perSong].map(([k, n]) => `${k} ${n}`).join(", ")}.`);
+    console.log(`VOTES OK ${rows.length} written: ${dir}/confirmed-votes.csv (as of ${new Date().toISOString()})`);
+    process.exit(0);
+  }
   // --party: the holiday party's tally, its own songs only (the vote the page shows while the party is on).
   const tracks = (await d1(target, "SELECT id, slug, label, source_name, created_at FROM tracks WHERE active = 1")).filter((t) => !args.party || t.source_name.startsWith(PARTY_TRACK_PREFIX));
   // The party's votes count only after the 6-digit email code (Scooter, 18 Nov 2026), entered before

@@ -53,16 +53,19 @@ export const STATE_CACHE_SECONDS = 5;
 export const GIPHY = { budgetPerHour: 90, searchTtl: 30 * 60, trendingTtl: 60 * 60, pageSize: 12, rating: "pg-13" };
 
 // Email verification (the 6-digit code; functions/_lib/verify.js). The mail account is shared with
-// another business and allows 100 emails a day, so voting sends AT MOST 50 code emails in any
-// rolling 24 hours. THE ONE PLACE that number is written. Times are seconds unless named ms.
+// another business and its free plan allows 100 emails a day, so voting sends AT MOST 75 code emails
+// in any rolling 24 hours (13 Dec 2026: the old 50, production's 35, ran out on the holiday vote's
+// first afternoon while the account itself had sent 46 of its 100; the other senders use 13 to 24 a
+// day). THE ONE PLACE that number is written. Times are seconds unless named ms.
 export const VERIFICATION = {
-  dailySendBudget: 50,
-  previewSendShare: 15, // of the 50: what staging / preview may send (voter AND team codes; 5 ran out on one partner
-  // signing in on his devices, 17 Nov 2026). Production gets the rest.
+  dailySendBudget: 75,
+  previewSendShare: 15, // of the 75: what staging / preview may send (voter AND team codes; 5 ran out on one partner
+  // signing in on his devices, 17 Nov 2026). Production gets the rest (60).
   // Of each environment's share, the last few are kept for the team's sign-in codes (/team): the
   // voters' codes stop this many short, so testing or running the vote can never lock the team out
   // (Scooter, 18 Nov 2026: "look at the code-sending on the preview ... so I can get back in").
-  // A voter past their share is let in unverified, as ever; nothing here raises the 50.
+  // Past their share, a voter is told to try again later while the holiday party is on (Scooter,
+  // 13 Dec 2026: "keep email verification required"); outside it they are let in unverified, as ever.
   teamReserve: 5,
   codeTtl: 10 * 60,
   maxTries: 5,

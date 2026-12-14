@@ -135,5 +135,6 @@ test("GUARD: a gate token is made in one place, reached only by a correct code, 
   const from = gate.indexOf("const withoutCode");
   const skip = gate.slice(from, gate.indexOf('verification: "skipped"', from));
   assert.ok(from > 0 && skip.length > 100);
-  assert.match(skip, /if \(voter\.verified\) \{\s*throw new HttpError\(503, "code_unavailable"/);
+  // … and, while the holiday party is on, refuses everyone (Scooter, 13 Dec 2026: "keep email verification required").
+  assert.match(skip, /if \(voter\.verified \|\| holidayOn\(env\)\) \{\s*throw new HttpError\(503, "code_unavailable"/);
 });

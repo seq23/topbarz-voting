@@ -35,6 +35,7 @@
 //   GET  /api/party/team/songs       → { songs: [{ code, label, entered, pulled, changed, members, repoints, … }], guests: [{ id, name, email, phone, flags }] }
 //   GET  /api/party/team/export/line.csv    everyone who signed up (name, phone, email, city, Instagram, when, times in line, now)
 //   GET  /api/party/team/export/songs.csv   every song (code, title, who is on it, in the vote, likes, comments, last change)
+//   GET  /api/party/team/export/votes.csv   one row per confirmed vote (track id, song code, time, voter number, city; no names, emails or phones)
 //   GET  /api/party/team/words       → { words: [{ key, page, label, value, shipped, changed, … }], changes }   403 words_not_yours
 //                                    for a member who may not edit (team_members.words_editor)
 //   GET  /api/party/team/questions   → { questions: [{ id, label, required }], max }   the sign-up's extra questions (words editors)
@@ -54,7 +55,7 @@ import {
   CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVE_GIF_SQL, REMOVE_SQL, PUT_BACK_SQL, REMOVED, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TEXTED_SQL, VISIT_SQL,
   firstOf, guestFlags, guestKey, holidayOn, isGuestKey, laneOf, lineOrder, parsePartyGif, parseSignUp, parseStatusChange, randomSessionCode, toGif,
 } from "../../_lib/party.js";
-import { lineCsv, songsCsv } from "../../_lib/party-export.js";
+import { lineCsv, songsCsv, votesCsv } from "../../_lib/party-export.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../../_lib/ratelimit.js";
 import { MEMBER_BY_EMAIL_SQL, STORE_TEAM_CODE_SQL, newCode, releaseTeamSlot, requireMember, signTeamToken, takeTeamSlot, teamCodeEmail, teamCodeHmac, teamCodeLive, teamCodeMatchesAny, teamInviteEmail } from "../../_lib/team.js";
 import { sendMail } from "../../_lib/verify.js";
@@ -511,6 +512,8 @@ export const onRequest = route({
     // The two downloads (Scooter, 20 Nov 2026): the line and the songs, as CSV, made at the tap.
     if (parts.length === 3 && parts[1] === "export" && parts[2] === "line.csv") return lineCsv(context.env);
     if (parts.length === 3 && parts[1] === "export" && parts[2] === "songs.csv") return songsCsv(context.env, Date.now(), new URL(context.request.url).origin.replace(/^http:/, "https:"));
+    // The confirmed votes (Scooter, 13 Dec 2026), for counting voters and cities for sponsors.
+    if (parts.length === 3 && parts[1] === "export" && parts[2] === "votes.csv") return votesCsv(context.env);
     return fail(404, "not_found", "No such API route.");
   },
   async POST(context) {

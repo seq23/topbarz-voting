@@ -197,11 +197,11 @@ if (busy) {
 const line = await req("/api/party/team/line");
 if (line.status !== 401 || line.json?.error !== "team_sign_in") fail(`the team's line without signing in answered ${line.status}`);
 ok("the team's line refuses anyone not signed in (401 team_sign_in)");
-for (const file of ["line.csv", "songs.csv"]) {
+for (const file of ["line.csv", "songs.csv", "votes.csv"]) {
   const r = await req(`/api/party/team/export/${file}`);
   if (r.status !== 401 || /@/.test(r.text)) fail(`the ${file} download without signing in answered ${r.status}`);
 }
-ok("the team's two downloads (line.csv, songs.csv) refuse anyone not signed in, with no detail");
+ok("the team's three downloads (line.csv, songs.csv, votes.csv) refuse anyone not signed in, with no detail");
 // "Remove from line" (Scooter, 13 Dec 2026): staff only. Unsigned, nobody can take anyone out of the line.
 const unsignedRemove = await req("/api/party/team/sessions/1/status", { method: "POST", body: { status: "removed", from: "waiting" } });
 if (unsignedRemove.status !== 401 || unsignedRemove.json?.error !== "team_sign_in") fail(`Remove from line without signing in answered ${unsignedRemove.status}`);
@@ -275,11 +275,11 @@ if (token && !busy) {
   const stranger = await req(`/api/booth/tracks/${code}/send-code`, { method: "POST", body: { email: outsider } });
   if (stranger.status !== 403 || stranger.json?.error !== "not_attached") fail(`send-code to an email not on the song must be 403 not_attached: ${stranger.status}`);
   ok("Enter, title and Share from an email not on the song are refused (401 verify_email), and no code is mailed to it");
-  for (const [file, want] of [["line.csv", guestA.email], ["songs.csv", `"${code}",`]]) {
+  for (const [file, want] of [["line.csv", guestA.email], ["songs.csv", `"${code}",`], ["votes.csv", '"track_id","song_code","vote_time_utc","voter_id","city"']]) {
     const r = await req(`/api/party/team/export/${file}`, { headers: auth });
     if (r.status !== 200 || !/^\uFEFF?"/.test(r.text) || !r.text.includes(want)) fail(`the team's ${file} download: ${r.status}`);
   }
-  ok("signed in, the team downloads the line (this run's sign-ups in it) and the songs (this run's song in it)");
+  ok("signed in, the team downloads the line (this run's sign-ups in it), the songs (this run's song in it) and the confirmed votes (its five columns)");
   const back = await req("/api/party/rejoin", { method: "POST", body: { guest_key: a.json.guest_key } });
   if (back.status !== 201 || back.json?.session?.status !== "waiting") fail(`Get back in line answered ${back.status} ${back.text.slice(0, 120)}`);
   ok("once their song is uploaded, one tap puts the same person back in line");

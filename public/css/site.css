@@ -210,6 +210,7 @@ button:disabled { cursor: not-allowed; }
 .tracks > h2 { font: 400 var(--text-head)/1.17 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-accent); padding-bottom: var(--space-4); }
 .tracks > h2:focus { outline: none; }
 .notice { margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--color-warm); color: var(--color-warm); }
+.confirm-note p { margin: 0 0 var(--space-3); }
 .list-note { padding: var(--space-6) var(--space-3); text-align: center; color: var(--color-ink-2); }
 .list-note .btn { margin-top: var(--space-3); }
 .empty { padding: var(--space-8) var(--space-4); border-block: 1px solid var(--color-accent); text-align: center; display: grid; gap: var(--space-2); }

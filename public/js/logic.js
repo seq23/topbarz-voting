@@ -434,3 +434,12 @@ export function byLine(template, track) {
   const list = n.length <= 1 ? n[0] ?? "" : `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}`;
   return !list || list === String(track?.label ?? "") ? "" : String(template).replace("{names}", list);
 }
+
+// The "confirm to count" line on the voting page (13 Dec 2026): only while the holiday party is on
+// (a like counts only once its email entered the code), only for a signed-in voter the server says
+// is not confirmed (`/api/me` confirmed: false, never a guess), only while codes can be sent and
+// voting is open. Anything unknown hides it.
+export const CONFIRM_HELD_LINE = "Use the email you voted with. Your likes so far count once you enter the code.";
+export function showConfirm({ holiday, signedIn, meLoaded, confirmed, codesOn, closed }) {
+  return holiday === true && signedIn === true && meLoaded === true && confirmed === false && codesOn === true && closed !== true;
+}

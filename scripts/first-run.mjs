@@ -290,6 +290,65 @@ if (token && !busy) {
   ok("once their song is uploaded, one tap puts the same person back in line");
 }
 if (demoCode && !demoOnly) await playDemo();
+
+// The separate previews (Scooter, 14 Dec 2026): search, comment reactions and the voter prize, each alone
+// at its own ?preview= link, all together at the bare address; analytics on the public pages only, never
+// sending from a preview. Read-only, except one reaction added and taken back with FIRST_RUN_VOTER_TOKEN.
+async function playParts() {
+  const html = async (p, cookie) => {
+    const res = await fetch(`${base}${p}`, { headers: { accept: "text/html", ...(cookie ? { cookie } : {}) }, redirect: "manual" });
+    return { status: res.status, text: await res.text(), cookie: res.headers.get("set-cookie") ?? "" };
+  };
+  const parts = (t) => /<html[^>]* data-parts="([^"]*)"/.exec(t)?.[1] ?? null;
+  const together = await html("/?preview=all");
+  if (parts(together.text) !== "search reactions voter-prize analytics" || !together.text.includes('class="preview-bar"')) fail(`the preview's bare address does not show every part with the switcher (data-parts="${parts(together.text)}")`);
+  for (const [only, needle] of [["search", 'id="tbz-search"'], ["reactions", "data-parts"], ["voter-prize", "Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz."]]) {
+    const r = await html(`/?preview=${only}`);
+    if (r.status !== 200 || parts(r.text) !== only || !r.text.includes(needle) || !r.cookie.includes(`tbz_preview=${only}`)) fail(`/?preview=${only} does not show ${only} alone (${r.status}, data-parts="${parts(r.text)}")`);
+    if (only !== "voter-prize" && r.text.includes("courtesy of Top Barz")) fail(`/?preview=${only} shows the voter prize`);
+  }
+  ok("each preview has its own link and shows only its part (search, reactions, voter prize), and the bare address shows them together");
+  const rules = await html("/holiday-rules", "tbz_preview=voter-prize");
+  for (const want of ["Voter prize (separate from the winning-track prize)", "redeemed within sixty (60) days", "For review: when the 60 days start", "For review: how the voter is drawn", "For review: which voters are eligible", "For review: how and when the voter is notified and announced", "The prize is a discounted brunch at the next Blitz &amp; Bubbles event"]) {
+    if (!rules.text.includes(want)) fail(`the official rules on the voter-prize preview lack: ${want}`);
+  }
+  const home = await html("/?preview=voter-prize");
+  if (!home.text.includes(">The prizes<") || !home.text.includes("Prize: a discounted brunch at Dick &amp; Jane's, courtesy of Blitz &amp; Bubbles.")) fail("the voting page's prize block does not keep the song prize beside the voter prize");
+  ok("the voter prize: on the voting page beside the unchanged song prize, and in the official rules after section 6 with the 60 days and the four open details marked for review");
+  const priv = await html("/privacy?preview=analytics");
+  if (!/Google Analytics counts visits and song plays/.test(priv.text) || !priv.text.includes("Global Privacy Control")) fail("the privacy note on the analytics preview does not describe the tracking");
+  for (const p of ["/team", "/upload"]) if (/analytics\.js/.test((await html(p)).text)) fail(`${p} loads analytics`);
+  const tagFile = await (await fetch(`${base}/js/tag.js`)).text();
+  if (!tagFile.includes('LIVE_HOST = "voting.topbarz.xyz"')) fail("the tag frame's live-site guard is missing");
+  ok("analytics: the privacy note describes it, the staff pages never load it, and it sends only from voting.topbarz.xyz (never from this preview)");
+  const st = await req("/api/state");
+  if (/reaction/.test(st.text)) fail("/api/state mentions reactions");
+  const slug = st.json?.tracks?.[0]?.slug;
+  if (slug) {
+    const cm = await req(`/api/comments?track=${slug}`, { headers: { cookie: "tbz_preview=reactions" } });
+    if (cm.status !== 200 || (cm.json.comments.length && !cm.json.comments.every((c) => c.reactions && Array.isArray(c.mine) && !c.mine.length))) fail(`comments do not carry reaction counts (${cm.status})`);
+  }
+  const anon = await req("/api/reactions", { method: "POST", body: { comment: 1, reaction: "fire", on: true }, headers: { cookie: "tbz_preview=reactions" } });
+  if (anon.status !== 401) fail(`a reaction with no sign-in answered ${anon.status}, not 401`);
+  let reacted = "";
+  const voterToken = process.env.FIRST_RUN_VOTER_TOKEN;
+  if (voterToken && slug) {
+    const auth = { authorization: `Bearer ${voterToken}`, cookie: "tbz_preview=reactions" };
+    const list = await req(`/api/comments?track=${slug}`, { headers: auth });
+    const c = list.json?.comments?.[0];
+    if (c) {
+      const had = c.mine.includes("hands");
+      const flip = await req("/api/reactions", { method: "POST", headers: auth, body: { comment: c.id, reaction: "hands", on: !had } });
+      const back = await req(`/api/comments?track=${slug}`, { headers: auth });
+      const now = back.json.comments.find((x) => x.id === c.id);
+      if (flip.status !== 200 || now.mine.includes("hands") === had) fail(`a reaction did not persist (${flip.status})`);
+      await req("/api/reactions", { method: "POST", headers: auth, body: { comment: c.id, reaction: "hands", on: had } });
+      reacted = "; a reaction saved, read back after a reload, and put back as it was";
+    }
+  }
+  ok(`reactions: counts under comments, nobody's "mine" without a sign-in, a reaction refused without one, none in /api/state${reacted || " (FIRST_RUN_VOTER_TOKEN unset: saving one is proven by tests/reactions.test.mjs and the browser walk)"}`);
+}
+if (!demoOnly) await playParts();
 // Last: leave the preview as this run found it (Scooter, 18 Nov 2026: test groups and uploads were
 // in his demo). Only this run's own rows, by its tag (scripts/clean-test-data.mjs); D1 through
 // wrangler on this Mac. If that cannot run, the OK line says so and names the command.

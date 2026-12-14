@@ -373,8 +373,8 @@ test("select page: same look and the same policy as the voting page; noindex; no
   assert.ok(!/<style\b|\sstyle="|\son[a-z]+="/.test(html), "nothing inline: the page's policy is default-src 'self'");
   assert.match(read("_headers"), /^\/\*\n(?:  .+\n)*  Content-Security-Policy: default-src 'self';/m, "and that policy covers every page, /select included");
   // The player is the voting page's own, not a copy of it.
-  assert.match(read("js/select.js"), /import \{ createControls, createPlayer \} from "\.\/player\.js";/);
-  assert.match(read("js/app.js"), /import \{ createControls, createPlayer \} from "\.\/player\.js";/);
+  assert.match(read("js/select.js"), /import \{[^}]*\bcreateControls\b[^}]*\bcreatePlayer\b[^}]*\} from "\.\/player\.js";/);
+  assert.match(read("js/app.js"), /import \{[^}]*\bcreateControls\b[^}]*\bcreatePlayer\b[^}]*\} from "\.\/player\.js";/);
   for (const file of ["js/select.js", "js/app.js"]) assert.ok(!/new Audio\(|class: "scrub|class: "play"/.test(read(file)), `${file} builds no player of its own`);
   assert.match(read("js/select.js"), /artist: "Top Barz" \}\)/, "a phone's lock screen names the beat");
   // The voting page does not link to it, load it, or mention it.

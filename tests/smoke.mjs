@@ -529,6 +529,51 @@ try {
   const stateBy = Date.now() + 8_000;
   do { holidayState = await j(`/api/state?smoke=${Date.now()}`); if (holidayState.body?.holiday) break; await new Promise((r) => setTimeout(r, 1000)); } while (Date.now() < stateBy);
   ok(holidayState.body?.holiday?.on === true && Array.isArray(holidayState.body.gifs), "/api/state carries the party and its GIFs");
+
+  // The switchable parts (Scooter, 14 Dec 2026: search, reactions, the voter prize, Google Analytics), as
+  // production runs them (wrangler.toml's [vars]: APP_ENV production, PARTS_ON without the voter prize).
+  const prodPage = await fetch(base + "/?preview=voter-prize", { headers: { cookie: "tbz_preview=search" } });
+  const prodText = await prodPage.text();
+  ok(/<html[^>]* data-parts="search reactions analytics"/.test(prodText) && !prodPage.headers.get("set-cookie") && !prodText.includes("preview-bar"), "production: the page carries the parts that are on, and ignores ?preview= and the preview cookie");
+  ok(!/Voter prize|For review|tbz-voter-prize/.test(prodText) && !/Voter prize|For review/.test(await (await fetch(base + "/holiday-rules")).text()), "production: no voter prize and no review mark on the voting page or the official rules");
+  ok(prodText.includes('<script type="module" src="/js/analytics.js"></script>') && !/googletagmanager|gtag/.test(prodText), "production: the public page loads our analytics file, and no Google script runs on the page itself");
+  ok((prodPage.headers.get("content-security-policy") ?? "").startsWith("default-src 'self'; script-src 'self'; style-src 'self'"), "production: the page's own security policy is unchanged (Google is not let onto it)");
+  for (const p of ["/join", "/privacy", "/holiday-rules", "/holiday-terms", "/track", "/select", "/listen/0123456789abcdef"]) {
+    const t = await (await fetch(base + p)).text();
+    ok(t.includes('src="/js/analytics.js"'), `production: ${p} loads the analytics file`);
+  }
+  for (const p of ["/team", "/upload", "/track-qr", "/join-qr"]) {
+    const t = await (await fetch(base + p)).text();
+    ok(!/analytics\.js|data-parts|googletagmanager/.test(t), `production: ${p} (staff or a printed sign) has no analytics`);
+  }
+  const tag = await fetch(base + "/tag");
+  const tagText = await tag.text();
+  const tagPolicy = tag.headers.get("content-security-policy") ?? "";
+  ok(tag.status === 200 && tagText.includes('src="/js/tag.js"') && !/<form|<input|<a /.test(tagText), "GET /tag is the empty frame Google's tag runs in: no form, no field, no link");
+  ok(tagPolicy.includes("https://*.googletagmanager.com") && !tagPolicy.includes("unsafe-inline") && !tagPolicy.includes(",") && tagPolicy.includes("frame-ancestors 'self'"), `only /tag lets Google's tag in, with one policy and no unsafe-inline (${tagPolicy.slice(0, 60)}…)`);
+  const privProd = await (await fetch(base + "/privacy")).text();
+  ok(/Google Analytics counts visits and song plays/.test(privProd) && /Global Privacy Control/.test(privProd), "production: the privacy note says what Google Analytics sees and how to opt out");
+
+  // The preview site: every part on, ?preview=<part> shows one alone, and the review marks.
+  await stopServer();
+  bindings.push("--binding", "APP_ENV=preview", "--binding", "PARTS_ON=search reactions voter-prize analytics");
+  await startServer();
+  const pv = async (p, cookie) => { const r = await fetch(base + p, { redirect: "manual", headers: cookie ? { cookie } : {} }); return { r, t: await r.text() }; };
+  const all = await pv("/");
+  ok(/data-parts="search reactions voter-prize analytics"/.test(all.t) && all.t.includes("preview-bar") && all.t.includes("Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz.") && all.t.includes(">The prizes<") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(all.t), "preview: everything together, with the switcher, the voter prize line beside the unchanged song prize");
+  const onlySearch = await pv("/?preview=search");
+  ok(/data-parts="search"/.test(onlySearch.t) && !onlySearch.t.includes("one eligible voter") && !onlySearch.t.includes("analytics.js") && /tbz_preview=search; Path=\/; HttpOnly/.test(onlySearch.r.headers.get("set-cookie") ?? ""), "preview: ?preview=search shows search alone and remembers it in an HttpOnly cookie");
+  const carried = await pv("/holiday-rules", "tbz_preview=search");
+  ok(/data-parts="search"/.test(carried.t) && !carried.t.includes("one eligible voter"), "preview: the choice follows from page to page");
+  const prizeRules = await pv("/holiday-rules?preview=voter-prize");
+  ok(/<section id="tbz-voter-prize"[\s\S]*Voter prize \(separate from the winning-track prize\)[\s\S]*sixty \(60\) days[\s\S]*For review: when the 60 days start[\s\S]*For review: how the voter is drawn[\s\S]*For review: which voters are eligible[\s\S]*<\/section><h2 id="tbz-rules-7">7\./.test(prizeRules.t), "preview: the official rules carry the voter prize section after section 6, the 60 days, and the open details marked for review");
+  ok(prizeRules.t.includes("The prize is a discounted brunch at the next Blitz &amp; Bubbles event"), "preview: section 6, the winning-track prize, is word for word as it was");
+  const prizePriv = await pv("/privacy?preview=voter-prize");
+  ok(prizePriv.t.includes("to send contest results and to reach the voter-prize winner,"), "preview: the privacy note says a voter's email may reach the voter-prize winner");
+  const r1 = await pv("/?preview=reactions");
+  ok(/data-parts="reactions"/.test(r1.t), "preview: ?preview=reactions shows reactions alone");
+  ok((await pv("/tag", "tbz_preview=search")).r.status === 404, "preview: with analytics not in view, /tag is not served");
+  ok((await pv("/?preview=all")).r.headers.get("set-cookie")?.includes("Max-Age=0"), "preview: ?preview=all goes back to everything together");
   if (passed < 148) throw new Error(`only ${passed} checks ran`);
   console.log(`smoke: ${passed} checks passed`);
 } catch (err) {

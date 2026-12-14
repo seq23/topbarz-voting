@@ -1,7 +1,8 @@
 // A track's comments: the thread that opens under its card, the box to write one, and the GIF
 // picker. Only a first name, the text, a GIF and a time are ever shown.
 import { h, icon } from "./dom.js";
-import { holdFrom, isLongComment, relativeTime, safeGifUrl } from "./logic.js";
+import { holdFrom, isLongComment, plural, relativeTime, safeGifUrl } from "./logic.js";
+import { REACTIONS } from "./reactions.js";
 
 const FIRST_PAGE = 5;
 const MORE_PAGE = 10;
@@ -15,10 +16,14 @@ const gifCache = new Map();
 let threadSeq = 0;
 
 // ctx: { api, token(), closed(), giphyOn(), now(), requestGate(action, opener, note?),
-//        onCount(slug, count, holdUntil), onClosed(), onAuthLost() }
+//        onCount(slug, count, holdUntil), onClosed(), onAuthLost(), reactionsOn(), notOpen() }
+// Reactions (the `reactions` part): a count under each comment for each of REACTIONS, and which are the
+// reader's own. Never who reacted: the server does not say, and nothing here could show it.
+const REACTIONS_FRESH_MS = 30000;
 export function createThread(slug, label, ctx) {
   const uid = `tbz-thread-${++threadSeq}`;
-  const state = { open: false, loaded: false, loading: false, reloadAfter: false, comments: [], total: 0, hasMore: false, posting: false, gif: null, closed: false, askedFor: null, unfolded: new Set() };
+  const state = { open: false, loaded: false, loading: false, reloadAfter: false, comments: [], total: 0, hasMore: false, posting: false, gif: null, closed: false, askedFor: null, unfolded: new Set(), loadedAt: 0 };
+  const reactionRows = new Map(); // comment id → paint(), for the row on screen
 
   // ── Elements ───────────────────────────────────────────────────────────────────────────────
   const moreBtn = h("button", { type: "button", class: "link-btn thread-more", hidden: true, text: "Show earlier comments" });
@@ -77,7 +82,94 @@ export function createThread(slug, label, ctx) {
     }
     const gif = safeGifUrl(c.gif?.url);
     if (gif) li.append(h("img", { class: "c-gif", src: gif, alt: `GIF from ${c.first_name || "a voter"}`, loading: "lazy", decoding: "async" }));
+    if (ctx.reactionsOn?.() && c.reactions && typeof c.reactions === "object") li.append(reactionRow(c));
     return li;
+  }
+
+  // ── Reactions ──────────────────────────────────────────────────────────────────────────────
+  const busy = new Set(); // "<comment id>:<key>" on its way to the server
+  function reactionRow(c) {
+    const msg = h("p", { class: "reactions-msg", role: "status" });
+    const buttons = REACTIONS.map((r) => {
+      const n = h("span", { class: "r-n" });
+      const btn = h("button", { type: "button", class: "reaction", "aria-pressed": "false" }, h("span", { class: "r-emoji", "aria-hidden": "true", text: r.emoji }), n);
+      btn.addEventListener("click", () => tapReaction(c.id, r.key, btn));
+      return { r, btn, n };
+    });
+    const row = h("div", { class: "reactions", role: "group", "aria-label": `Reactions to ${c.first_name || "this"} comment` }, ...buttons.map((b) => b.btn), msg);
+    const paint = (text) => {
+      const now = state.comments.find((x) => x.id === c.id) ?? c;
+      const mine = new Set(Array.isArray(now.mine) ? now.mine : []);
+      const off = state.closed || ctx.notOpen?.() === true;
+      for (const { r, btn, n } of buttons) {
+        const count = Math.max(0, Number(now.reactions?.[r.key]) || 0);
+        n.textContent = count ? String(count) : "";
+        btn.setAttribute("aria-pressed", String(mine.has(r.key)));
+        btn.disabled = off;
+        btn.setAttribute("aria-label", `${r.name}: ${plural(count, "reaction")}${mine.has(r.key) ? ". Yours" : ""}${off ? "" : `. Tap to ${mine.has(r.key) ? "take yours back" : "add yours"}`}`);
+      }
+      if (text !== undefined) msg.textContent = text;
+    };
+    reactionRows.set(c.id, paint);
+    paint("");
+    return row;
+  }
+
+  function applyReaction(id, key, on) {
+    const c = state.comments.find((x) => x.id === id);
+    if (!c?.reactions) return;
+    const mine = new Set(c.mine ?? []);
+    if (mine.has(key) === on) return;
+    if (on) mine.add(key); else mine.delete(key);
+    c.mine = [...mine];
+    c.reactions = { ...c.reactions, [key]: Math.max(0, (Number(c.reactions[key]) || 0) + (on ? 1 : -1)) };
+  }
+
+  // Add or take back one reaction. `on` defaults to the opposite of what the reader has now.
+  async function toggleReaction(id, key, on, opener = null) {
+    const c = state.comments.find((x) => x.id === id);
+    const want = typeof on === "boolean" ? on : !(c?.mine ?? []).includes(key);
+    const paint = reactionRows.get(id);
+    if (!c) return { ok: false };
+    const tag = `${id}:${key}`;
+    if (busy.has(tag)) return { ok: false };
+    busy.add(tag);
+    const before = { reactions: c.reactions, mine: c.mine };
+    applyReaction(id, key, want);
+    paint?.("");
+    try {
+      const { data } = await ctx.api("/api/reactions", { method: "POST", token: ctx.token(), body: { comment: id, reaction: key, on: want } });
+      const now = state.comments.find((x) => x.id === id);
+      if (now && data.reactions) { now.reactions = data.reactions; now.mine = Array.isArray(data.mine) ? data.mine : []; }
+      reactionRows.get(id)?.("");
+      return { ok: true };
+    } catch (err) {
+      const now = state.comments.find((x) => x.id === id);
+      if (now) Object.assign(now, before);
+      if (err.status === 401) {
+        reactionRows.get(id)?.("");
+        ctx.onAuthLost();
+        ctx.requestGate({ type: "reaction", slug, comment: id, reaction: key, on: want }, opener, "Your saved sign-in stopped working. Enter your details again to add your reaction.");
+      } else if (err.code === "voting_closed") {
+        ctx.onClosed();
+        reactionRows.get(id)?.("");
+      } else if (err.code === "unknown_comment") {
+        reactionRows.get(id)?.("That comment is not here any more.");
+        refresh();
+      } else {
+        reactionRows.get(id)?.(`Not saved. ${err.message}`);
+      }
+      return { ok: false };
+    } finally {
+      busy.delete(tag);
+    }
+  }
+
+  function tapReaction(id, key, btn) {
+    if (state.closed || ctx.notOpen?.() === true) return;
+    const c = state.comments.find((x) => x.id === id);
+    if (!ctx.token()) { ctx.requestGate({ type: "reaction", slug, comment: id, reaction: key, on: !(c?.mine ?? []).includes(key) }, btn); return; }
+    toggleReaction(id, key, undefined, btn);
   }
 
   function setNote(text, canRetry = false) {
@@ -86,6 +178,7 @@ export function createThread(slug, label, ctx) {
   }
 
   function draw() {
+    reactionRows.clear();
     list.replaceChildren(...state.comments.map(item));
     moreBtn.hidden = !state.hasMore;
     if (state.loaded && !state.comments.length) {
@@ -100,7 +193,8 @@ export function createThread(slug, label, ctx) {
     if (before) { moreBtn.disabled = true; moreBtn.textContent = "Loading earlier comments…"; }
     try {
       const query = `/api/comments?track=${encodeURIComponent(slug)}&limit=${limit}${before ? `&before=${before}` : ""}`;
-      const { data } = await ctx.api(query);
+      // With reactions on, the reader's token lets the server mark which reactions are theirs.
+      const { data } = await ctx.api(query, ctx.reactionsOn?.() && ctx.token() ? { token: ctx.token() } : {});
       const fresh = Array.isArray(data.comments) ? data.comments : [];
       if (before) {
         const known = new Set(state.comments.map((c) => c.id));
@@ -111,6 +205,7 @@ export function createThread(slug, label, ctx) {
       state.hasMore = data.has_more === true;
       state.total = Number(data.total) || 0;
       state.loaded = true;
+      state.loadedAt = Date.now();
       draw();
     } catch (err) {
       if (before) setNote(`Earlier comments did not load. ${err.message}`);
@@ -341,10 +436,14 @@ export function createThread(slug, label, ctx) {
       if (!state.loading && !state.posting && Number.isFinite(count) && count !== state.total && count !== state.askedFor) {
         state.askedFor = count;
         refresh();
+      } else if (!state.loading && ctx.reactionsOn?.() && Date.now() - state.loadedAt > REACTIONS_FRESH_MS) {
+        refresh(); // other people's reactions, within about 30 seconds
       } else if (!state.comments.length) draw();
+      for (const paint of reactionRows.values()) paint();
     },
-    // The held comment behind the gate.
+    // The held comment behind the gate, and a held reaction.
     post,
+    toggleReaction,
     focusInput: () => input.focus(),
   };
 }

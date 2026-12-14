@@ -15,6 +15,8 @@ export const LIMITS = {
   likesPerVoter: { window: 60, max: 60 },
   commentsPerIp: { window: 3600, max: 120 },
   commentsPerVoter: { window: 300, max: 10 },
+  reactionsPerIp: { window: 60, max: 240 },
+  reactionsPerVoter: { window: 60, max: 60 },
   giphyPerIp: { window: 60, max: 30 },
   verifyPerIp: { window: 600, max: 40 },
   // The booth (functions/api/booth): uploads per engineer's connection and for the whole site per

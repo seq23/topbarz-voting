@@ -9,8 +9,17 @@ const SLOW_AFTER_MS = 6000;
 // While the holiday party is on (festive.js marks the page), no CultureCon words on the lock screen.
 const holiday = () => typeof document !== "undefined" && document.documentElement.classList.contains("is-holiday");
 
-export function createPlayer(onChange) {
+// A song starting to play, for whoever counts plays (public/js/analytics.js, only where it is on). `name` is
+// the song's public link name, or null where that name is private (a shared-song page).
+export function announcePlay(name) {
+  try { document.dispatchEvent(new CustomEvent("tbz:play", { detail: { name: typeof name === "string" ? name : null } })); } catch {}
+}
+
+// onStart(track), when given, is called once each time a track starts from the top: a first play, a
+// replay after it ended, a switch to another track. Never on pause and resume, never while buffering.
+export function createPlayer(onChange, { onStart = null } = {}) {
   const audio = new Audio();
+  let started = false; // onStart has been called for this run of the current track
   audio.preload = "none";
   let current = null; // { slug, url, hint } — hint = duration in seconds from /api/state
   let status = "idle";
@@ -36,7 +45,10 @@ export function createPlayer(onChange) {
   }
 
   audio.addEventListener("play", () => { if (current) set(audio.readyState >= 3 ? "playing" : "loading"); });
-  audio.addEventListener("playing", () => set("playing"));
+  audio.addEventListener("playing", () => {
+    set("playing");
+    if (current && !started) { started = true; try { onStart?.(current); } catch {} }
+  });
   audio.addEventListener("waiting", () => { if (current && !audio.paused) set("buffering"); });
   audio.addEventListener("pause", () => {
     // A pause event from the track we just switched away from arrives late: ignore it.
@@ -45,6 +57,7 @@ export function createPlayer(onChange) {
   });
   audio.addEventListener("ended", () => {
     if (!current) return;
+    started = false;
     status = "idle";
     isSlow = false;
     clearTimeout(slowTimer);
@@ -73,6 +86,7 @@ export function createPlayer(onChange) {
       onChange(prev.slug, { status: "idle", slow: false, time: 0, duration: prev.hint });
     }
     current = { slug: track.slug, url: track.url, hint: track.hint };
+    started = false;
     audio.src = track.url;
     // What a phone's lock screen and notification shade show while it plays: the title, the
     // artist, and the artwork when the track carries one (a booth track with a picture; the
@@ -91,6 +105,7 @@ export function createPlayer(onChange) {
     // Play / pause / retry, from a tap on a card's play button.
     toggle(track) {
       if (!current || current.slug !== track.slug || status === "error") return start(track);
+      if (audio.ended) started = false;
       if (audio.paused || audio.ended) play();
       else audio.pause();
     },

@@ -9,6 +9,7 @@
 // team changed on /team laid over them (functions/_lib/words.js).
 import { END_SETTING_SQL, START_SETTING_SQL, votingPhase } from "./_lib/config.js";
 import { holidayOn } from "./_lib/party.js";
+import { freshPage, withParts } from "./_lib/parts.js";
 import { savedWords } from "./_lib/words.js";
 import { HOLIDAY, notOpenWords } from "../public/js/party-copy.js";
 import { formatEndsLine, rulesEndLine } from "../public/js/logic.js";
@@ -58,8 +59,10 @@ export function dressVotingPage(response, { startsAt = NaN, endsAt = NaN, words 
     .transform(response);
 }
 
-export async function onRequest(context) {
-  const res = await context.next();
+export const onRequest = async (context) => withParts(context, await votingPage(context));
+
+async function votingPage(context) {
+  const res = await freshPage(context);
   if (!holidayOn(context.env) || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
   // The window as the whole site reads it (the team's saved one, else the default); a database that
   // does not answer leaves the end lines to the page's script, which reads /api/state.

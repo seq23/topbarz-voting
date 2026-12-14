@@ -443,3 +443,32 @@ export const CONFIRM_HELD_LINE = "Your likes so far count once you enter the cod
 export function showConfirm({ holiday, signedIn, meLoaded, confirmed, codesOn, closed }) {
   return holiday === true && signedIn === true && meLoaded === true && confirmed === false && codesOn === true && closed !== true;
 }
+
+// ── Find a song by artist (the `search` part; Scooter, 14 Dec 2026). It runs in the page over the songs
+// already shown, and what is typed goes nowhere. A song matches when every word typed starts a word of its
+// title or of a name on it (many titles are the artist's own name), so "aj" finds "AJ" and never the middle
+// of "Kajal". Capitals, accents, emoji and punctuation do not matter.
+export function searchWords(text) {
+  return String(text ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+// The words a song can be found by: its title and the names on it.
+export function songWords(track) {
+  const names = Array.isArray(track?.people) ? track.people.filter((x) => typeof x === "string") : [];
+  return searchWords([track?.label ?? "", ...names].join(" "));
+}
+// `query` as typed; `words` from songWords. An empty query (or one of only punctuation) matches every song.
+export function songMatches(query, words) {
+  const wanted = searchWords(query);
+  return wanted.every((w) => words.some((have) => have.startsWith(w)));
+}
+// The line under the box: null with nothing typed.
+export function searchLine(query, shown, total) {
+  if (!searchWords(query).length) return null;
+  if (!shown) return "No songs match that name. Check the spelling or clear the search.";
+  return shown === total ? `All ${plural(total, "song")} match.` : `${plural(shown, "song")} of ${total} ${shown === 1 ? "matches" : "match"}.`;
+}

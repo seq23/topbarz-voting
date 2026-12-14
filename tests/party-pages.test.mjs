@@ -296,12 +296,12 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
     assert.match(read(page), /<meta name="robots" content="noindex">/, page);
     assert.ok(!/DRAFT|\[Open:/i.test(read(page)), `${page}: no draft words left`);
   }
-  assert.match(read("functions/holiday-terms.js"), /if \(holidayOn\(context\.env\)\) return context\.next\(\);/, "the terms too");
+  assert.match(read("functions/holiday-terms.js"), /if \(holidayOn\(context\.env\)\) return withParts\(context, await freshPage\(context\)\);/, "the terms too");
   // CultureCon's own rules and entry page (another prize) send people to the holiday rules while the party is on.
   for (const f of ["functions/rules.js", "functions/entry.js"]) {
-    assert.match(read(f), /if \(!holidayOn\(context\.env\)\) return context\.next\(\);\n  return new Response\(null, \{ status: 302, headers: \{ location: "\/holiday-rules"/, `${f}: off as before; on, to /holiday-rules`);
+    assert.match(read(f), /if \(!holidayOn\(context\.env\)\) return (?:context\.next\(\)|withParts\(context, await freshPage\(context\)\));\n  return new Response\(null, \{ status: 302, headers: \{ location: "\/holiday-rules"/, `${f}: off as before; on, to /holiday-rules`);
   }
-  assert.match(read("functions/holiday-rules.js"), /if \(holidayOn\(context\.env\)\) return context\.next\(\);/, "served only where the party is on");
+  assert.match(read("functions/holiday-rules.js"), /if \(holidayOn\(context\.env\)\) return withParts\(context, await freshPage\(context\)\);/, "served only where the party is on");
 });
 
 test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are on the site word for word", () => {

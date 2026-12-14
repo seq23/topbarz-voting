@@ -439,7 +439,7 @@ export function byLine(template, track) {
 // (a like counts only once its email entered the code), only for a signed-in voter the server says
 // is not confirmed (`/api/me` confirmed: false, never a guess), only while codes can be sent and
 // voting is open. Anything unknown hides it.
-export const CONFIRM_HELD_LINE = "Use the email you voted with. Your likes so far count once you enter the code.";
+export const CONFIRM_HELD_LINE = "Your likes so far count once you enter the code.";
 export function showConfirm({ holiday, signedIn, meLoaded, confirmed, codesOn, closed }) {
   return holiday === true && signedIn === true && meLoaded === true && confirmed === false && codesOn === true && closed !== true;
 }

@@ -10,6 +10,7 @@ import * as me from "../functions/api/me.js";
 import * as party from "../functions/api/party/[[path]].js";
 import * as voters from "../functions/api/voters.js";
 import * as verify from "../functions/api/voters/verify.js";
+import * as confirm from "../functions/api/voters/confirm.js";
 import { voterSendBudget } from "../functions/_lib/config.js";
 import { VOTES_HEADER, voteRows, votesSql } from "../functions/_lib/party-export.js";
 import { buildState } from "../functions/_lib/state.js";
@@ -113,6 +114,73 @@ test("a voter let in unconfirmed: /api/me says so, their likes wait, and confirm
   assert.equal(after.body.confirmed, true);
   const state = await buildState(env);
   assert.equal(state.tracks.find((s) => s.slug === song.slug).likes, 1, "the earlier like now counts");
+});
+
+test("one tap: /api/voters/confirm sends the code to the email ON FILE for the token, never one in the body, and shows none", async (t) => {
+  const mail = stubMail(t);
+  const song = await partySong();
+  const id = await voter("on.file@example.com", { verified: 0, reason: "mail_budget" });
+  const token = await signVoterToken(env, id);
+  const liked = await call(likes.onRequest, env, { method: "POST", path: "/api/likes", token, body: { track: song.slug, liked: true }, ip: freshIp() });
+  assert.deepEqual([liked.status, liked.body.likes], [200, 0], "kept, not counted yet");
+  const tap = (tok, body) => call(confirm.onRequest, env, { method: "POST", path: "/api/voters/confirm", token: tok, body, ip: freshIp() });
+
+  for (const bad of [undefined, "v1.forged.token"]) {
+    const refused = await tap(bad);
+    assert.deepEqual([refused.status, refused.body.error], [401, "invalid_token"]);
+  }
+  assert.equal(mail.attempts.length, 0, "nothing sent without a voter token");
+
+  // A typed email in the body is ignored: the code goes to the voter's own address only.
+  const sent = await tap(token, { email: "someone.else@example.com" });
+  assert.deepEqual([sent.status, sent.body.verification, sent.body.sent], [200, "code_sent", true], sent.text);
+  assert.deepEqual(mail.sent.map((m) => m.to), ["on.file@example.com"]);
+  assert.ok(!sent.text.includes("@") && !/on\.file|o\*+/i.test(sent.text), "no email, not even masked, in the answer");
+  assert.ok(!TOKEN_RE.test(sent.text), "sending a code is never a token");
+
+  // Tapping again inside a minute: the code already sent is still good, nothing new goes out.
+  const again = await tap(token);
+  assert.deepEqual([again.body.verification, again.body.sent], ["code_sent", false]);
+  assert.equal(mail.sent.length, 1);
+
+  // A wrong code by token is a try used; the right code by token confirms, with no email typed.
+  const wrong = await call(verify.onRequest, env, { method: "POST", path: "/api/voters/verify", token, body: { code: String((Number(mail.sent[0].code) + 1) % 1e6).padStart(6, "0") }, ip: freshIp() });
+  assert.deepEqual([wrong.status, wrong.body.error], [400, "wrong_code"]);
+  const forged = await call(verify.onRequest, env, { method: "POST", path: "/api/voters/verify", token: "v1.forged.token", body: { code: mail.sent[0].code }, ip: freshIp() });
+  assert.equal(forged.status, 401, "a forged token confirms nothing");
+  const ok = await call(verify.onRequest, env, { method: "POST", path: "/api/voters/verify", token, body: { code: mail.sent[0].code }, ip: freshIp() });
+  assert.deepEqual([ok.status, ok.body.verification], [200, "verified"], ok.text);
+  assert.ok(!ok.text.includes("@"), "no email in the answer");
+  assert.equal((await row("on.file@example.com")).verified, 1);
+  const state = await buildState(env);
+  assert.equal(state.tracks.find((s) => s.slug === song.slug).likes, 1, "the earlier like now counts");
+
+  // Already confirmed: nothing is sent.
+  const done = await tap(token);
+  assert.deepEqual([done.status, done.body.verification], [200, "confirmed"]);
+  assert.equal(mail.sent.length, 1);
+});
+
+test("one tap keeps the limits: spent budget or mail down is 503 code_unavailable, the hourly cap is 429", async (t) => {
+  const mail = stubMail(t);
+  const tap = (tok) => call(confirm.onRequest, env, { method: "POST", path: "/api/voters/confirm", token: tok, ip: freshIp() });
+  const token = await signVoterToken(env, await voter("limits.tap@example.com", { verified: 0, reason: "mail_budget" }));
+  await spendBudget();
+  const spent = await tap(token);
+  assert.deepEqual([spent.status, spent.body.error], [503, "code_unavailable"]);
+  assert.equal(mail.attempts.length, 0);
+  await env.DB.prepare("DELETE FROM email_sends").run();
+  mail.resend = () => new Response("{}", { status: 500 });
+  const down = await tap(token);
+  assert.deepEqual([down.status, down.body.error], [503, "code_unavailable"]);
+  assert.ok(!TOKEN_RE.test(down.text));
+  // Three sends in the hour already (past the cooldown): the fourth is refused.
+  await env.DB.prepare("DELETE FROM email_sends").run();
+  mail.resend = () => new Response('{"id":"stub"}', { status: 200 });
+  const id = (await row("limits.tap@example.com")).id;
+  for (const ago of [3000, 2000, 1000]) await env.DB.prepare("INSERT INTO email_sends (voter_id, sent_at) VALUES (?1, ?2)").bind(id, nowS() - ago).run();
+  const capped = await tap(token);
+  assert.deepEqual([capped.status, capped.body.error], [429, "code_limit"]);
 });
 
 test("the confirm line shows only for a signed-in, known-unconfirmed voter during the party, with codes on and voting open", () => {

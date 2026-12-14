@@ -41,7 +41,10 @@ const els = {
   whoForget: $("tbz-who-forget"),
   confirm: $("tbz-confirm"),
   confirmGo: $("tbz-confirm-go"),
+  confirmText: $("tbz-confirm-text"),
 };
+
+const CONFIRM_WORDS = { text: els.confirmText.textContent, button: els.confirmGo.textContent };
 
 const app = {
   loaded: false, // a /api/state has been drawn
@@ -110,7 +113,9 @@ function renderWho() {
 // A voter let in without one (13 Dec 2026: the day's codes ran out and the gate let new voters in
 // unconfirmed) is asked to confirm; their earlier likes are kept and count the moment they do.
 function renderConfirm() {
-  els.confirm.hidden = !showConfirm({ holiday: app.holiday, signedIn: Boolean(app.voter), meLoaded: app.meLoaded, confirmed: app.confirmed, codesOn: app.codesOn, closed: app.closed });
+  const show = showConfirm({ holiday: app.holiday, signedIn: Boolean(app.voter), meLoaded: app.meLoaded, confirmed: app.confirmed, codesOn: app.codesOn, closed: app.closed });
+  if (!show) els.confirmText.textContent = CONFIRM_WORDS.text;
+  els.confirm.hidden = !show;
 }
 
 function setLiked(slugs) {
@@ -302,6 +307,8 @@ function tapShare(card) {
 const gate = createGate({
   onVoter,
   codesOn: () => app.codesOn,
+  voterToken: () => app.voter?.token ?? null,
+  onConfirmed() { app.confirmed = true; renderConfirm(); },
   openerFor(action) {
     const card = app.cards.get(action?.slug);
     return action?.type === "share" ? card?.shareBtn : card?.likeBtn;
@@ -711,8 +718,18 @@ els.loadRetry.addEventListener("click", () => {
   poll();
 });
 els.whoForget.addEventListener("click", () => { signOut(); setStatus("out"); });
-// The confirm button: the gate with nothing held; the code it sends confirms this voter.
-els.confirmGo.addEventListener("click", () => gate.open(null, els.confirmGo));
+// The confirm button: one tap sends the code to the address this voter signed up with (never typed
+// again, never shown), and the popup opens at the code step. Their earlier likes count once it is in.
+els.confirmGo.addEventListener("click", async () => {
+  if (els.confirmGo.disabled) return;
+  els.confirmGo.disabled = true;
+  els.confirmGo.textContent = "Sending your code…";
+  const result = await gate.confirm(els.confirmGo);
+  els.confirmGo.disabled = false;
+  els.confirmGo.textContent = CONFIRM_WORDS.button;
+  if (result?.code === "invalid_token") { signOut(); setStatus("out"); return; }
+  els.confirmText.textContent = result?.message ? `${result.message}` : CONFIRM_WORDS.text;
+});
 
 renderWho();
 slowLoadTimer = setTimeout(() => { if (!app.loaded) els.loading.textContent = "Still loading the tracks. Your connection is slow."; }, 5000);

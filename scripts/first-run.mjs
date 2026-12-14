@@ -202,6 +202,11 @@ for (const file of ["line.csv", "songs.csv", "votes.csv"]) {
   if (r.status !== 401 || /@/.test(r.text)) fail(`the ${file} download without signing in answered ${r.status}`);
 }
 ok("the team's three downloads (line.csv, songs.csv, votes.csv) refuse anyone not signed in, with no detail");
+// The voting page's one-tap "Confirm my email" (13 Dec 2026): only a voter's own token sends a code, and
+// only to that voter's email on file; a typed email in the body is never mailed.
+const confirmAnon = await req("/api/voters/confirm", { method: "POST", body: { email: "first-run.someone@example.com" } });
+if (confirmAnon.status !== 401 || confirmAnon.json?.error !== "invalid_token" || /@/.test(confirmAnon.text)) fail(`Confirm my email without a voter token answered ${confirmAnon.status}`);
+ok("Confirm my email refuses a request with no voter token (401 invalid_token), whatever email it carries");
 // "Remove from line" (Scooter, 13 Dec 2026): staff only. Unsigned, nobody can take anyone out of the line.
 const unsignedRemove = await req("/api/party/team/sessions/1/status", { method: "POST", body: { status: "removed", from: "waiting" } });
 if (unsignedRemove.status !== 401 || unsignedRemove.json?.error !== "team_sign_in") fail(`Remove from line without signing in answered ${unsignedRemove.status}`);

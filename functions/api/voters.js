@@ -8,13 +8,17 @@
 // With it ON the voter is saved unverified, a 6-digit code is emailed, and the answer carries
 // NO token: { verification: "code_sent", sent, email, resend_in_seconds, expires_in_seconds }.
 // The token comes from POST /api/voters/verify. Asking again is this same call (a resend).
-// A vote is never lost because of mail: when no code can be sent (the daily budget is spent, or
-// the mail service fails) an email that has never been verified is let in at once
-// ({ …token…, verification: "skipped", reason }). An email that IS verified never gets a token
-// without a correct code: that answers 503 code_unavailable, so typing someone else's email can
-// never act as them.
+// When no code can be sent (the daily budget is spent, or the mail service fails):
+//   · while the holiday party is on, nobody gets a token without a code (Scooter, 13 Dec 2026: "keep
+//     email verification required"): 503 code_unavailable, try again later. A party like counts only
+//     after the code anyway, so a token without one only collected likes that never showed;
+//   · otherwise an email that has never been verified is let in at once
+//     ({ …token…, verification: "skipped", reason }).
+// An email that IS verified never gets a token without a correct code: that answers 503
+// code_unavailable, so typing someone else's email can never act as them.
 import { END_SETTING_SQL, LIMITS, NAME_MAX_CHARS, VERIFICATION, verificationStatus, votingEndsAtMs } from "../_lib/config.js";
 import { HttpError, ipHash, json, readJson, route } from "../_lib/http.js";
+import { holidayOn } from "../_lib/party.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../_lib/ratelimit.js";
 import { sessionExpiresAtMs, signVoterToken } from "../_lib/token.js";
 import { cleanText, firstName, parseEmail } from "../_lib/validate.js";
@@ -105,9 +109,9 @@ export const onRequest = route({
     if (!verifying) return json(await openSession(env, voter, returning));
 
     maybePruneVerification(context, nowS);
-    // No code can be sent. Never-verified: let in at once, marked with why. Verified: refused.
+    // No code can be sent. Verified, or the party is on: refused. Otherwise: let in, marked with why.
     const withoutCode = async (reason) => {
-      if (voter.verified) {
+      if (voter.verified || holidayOn(env)) {
         throw new HttpError(503, "code_unavailable", "We could not send your code right now. Try again in a little while.");
       }
       await db.prepare("UPDATE voters SET unverified_reason = ?2 WHERE id = ?1 AND verified = 0").bind(voter.id, reason).run();

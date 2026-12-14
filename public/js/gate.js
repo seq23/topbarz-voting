@@ -27,8 +27,15 @@ const party = () => document.documentElement?.classList?.contains?.("is-holiday"
 const TITLE = new Proxy({}, { get: (_, k) => (party() ? PARTY_GATE.title : PLAIN.title)[k] });
 const IDLE = new Proxy({}, { get: (_, k) => (party() ? PARTY_GATE.idle : PLAIN.idle)[k] });
 
+// A third way in (13 Dec 2026): `confirm()`, the voting page's "Confirm my email" button. A voter
+// let in without a code is sent one at the email on file for their token (POST /api/voters/confirm),
+// and the popup opens straight at the code step; the email is never typed or shown. That code step
+// is kept in memory only: tapping the button again comes back to it (the server says the code is
+// still good).
+//
 // hooks: { onVoter(response), runHeld(action) → Promise<{ ok, done?, after? }>, heldLine(action) → string,
 //          codesOn() → boolean (the server says it emails codes),
+//          voterToken() → the signed-in voter's token, onConfirmed() (the email was already confirmed),
 //          openerFor(action) → the button a held action belongs to (focus returns there) }
 export function createGate(hooks) {
   const dialog = $("tbz-gate");
@@ -51,6 +58,7 @@ export function createGate(hooks) {
   const codeActions = $("tbz-gate-code-actions");
   const resend = $("tbz-gate-resend");
   const change = $("tbz-gate-change");
+  const CHANGE_WORDS = change.textContent;
 
   let action = null; // the held like / comment / share
   let opener = null;
@@ -143,8 +151,9 @@ export function createGate(hooks) {
     codeInput.value = "";
     codeInput.disabled = false;
     setButton("idle", IDLE[next]);
+    change.textContent = next === "code" && pending?.byToken ? "Use a different email" : CHANGE_WORDS;
     if (next !== "code") return;
-    codeTo.textContent = pending.email;
+    codeTo.textContent = pending.byToken ? "the email you voted with" : pending.email;
     tick();
     ticker = setInterval(tick, 1000);
   }
@@ -223,7 +232,7 @@ export function createGate(hooks) {
     forgetPending();
     pending = null;
     showStep("details");
-    fillDetails(typed);
+    if (!typed.byToken) fillDetails(typed);
     input.email.focus();
     input.email.select();
   }
@@ -280,6 +289,39 @@ export function createGate(hooks) {
     }
   }
 
+  // POST /api/voters/confirm: a code to the signed-in voter's email on file (the confirm button, and
+  // its code step's "Send a new code"). → null when the code step is showing, else { message } or
+  // { confirmed: true } for the page to show.
+  async function askByToken(working) {
+    const token = hooks.voterToken?.();
+    if (!token) return { message: "Sign in again to continue." };
+    const resending = step === "code" && dialog.open;
+    busy = true;
+    showAlert("");
+    showCodeNote("");
+    if (resending) { setButton("working", working); tick(); }
+    try {
+      const { data } = await api("/api/voters/confirm", { method: "POST", token });
+      busy = false;
+      if (data.verification === "confirmed") { if (dialog.open) close(); hooks.onConfirmed?.(); return { confirmed: true }; }
+      const now = Date.now();
+      const secs = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+      pending = { byToken: true, resend_at: now + secs(data.resend_in_seconds, 60) * 1000, expires_at: now + secs(data.expires_in_seconds, 600) * 1000, held: null };
+      showStep("code");
+      if (resending && data.sent !== false) showCodeNote("A new code is on its way.");
+      return null;
+    } catch (err) {
+      busy = false;
+      if (!resending) return { message: err.message, code: err.code };
+      const retry = Number(err.extra?.retry_after_seconds);
+      if (retry > 0) pending = { ...pending, resend_at: Date.now() + retry * 1000 };
+      setButton("idle", IDLE.code);
+      showAlert(err.message);
+      tick();
+      return null;
+    }
+  }
+
   const againPayload = () => ({ name: pending.name, email: pending.email, city: pending.city, marketing_opt_in: pending.marketing_opt_in, website: "" });
 
   // POST /api/voters/verify: the code step's submit.
@@ -297,14 +339,16 @@ export function createGate(hooks) {
     request = new AbortController();
     const mine = request;
     try {
-      const { data } = await api("/api/voters/verify", { method: "POST", body: { email: pending.email, code }, signal: mine.signal });
+      const { data } = pending.byToken
+        ? await api("/api/voters/verify", { method: "POST", body: { code }, token: hooks.voterToken?.(), signal: mine.signal })
+        : await api("/api/voters/verify", { method: "POST", body: { email: pending.email, code }, signal: mine.signal });
       if (mine.signal.aborted) return;
       await letIn(data, mine);
     } catch (err) {
       if (err.code === "cancelled" || mine.signal.aborted) return;
       busy = false;
       // Codes were switched off while this one was awaited: the details alone now let the voter in.
-      if (err.code === "verification_off") { await ask(againPayload(), "Counting…"); return; }
+      if (err.code === "verification_off") { if (pending.byToken) close(); else await ask(againPayload(), "Counting…"); return; }
       setButton("idle", IDLE.code);
       tick();
       if (err.code === "code_expired" || err.code === "code_exhausted") endCode(err.message);
@@ -341,7 +385,7 @@ export function createGate(hooks) {
   });
   resend.addEventListener("click", () => {
     if (busy || !pending || secondsUntil(pending.resend_at, Date.now()) > 0) return undefined;
-    return ask(againPayload(), "Sending a new code…");
+    return pending.byToken ? askByToken("Sending a new code…") : ask(againPayload(), "Sending a new code…");
   });
   change.addEventListener("click", changeDetails);
   $("tbz-gate-close").addEventListener("click", dismiss);
@@ -378,5 +422,20 @@ export function createGate(hooks) {
       return true;
     },
     isOpen: () => dialog.open,
+    // The "Confirm my email" button: send the code to the email on file, then open at the code step.
+    // → null (the popup is open) or { message } / { confirmed: true } for the page to show.
+    async confirm(from) {
+      if (dialog.open || busy) return null;
+      reset();
+      action = null;
+      step = "details";
+      const result = await askByToken();
+      if (result) { pending = null; return result; }
+      opener = from || document.activeElement;
+      held.textContent = hooks.heldLine(null);
+      showModal(dialog, dismiss);
+      codeInput.focus();
+      return null;
+    },
   };
 }

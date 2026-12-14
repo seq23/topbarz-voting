@@ -54,11 +54,12 @@ async function verified(mail, email, extra = {}) {
   return { token: v.body.token, code };
 }
 
-test("the numbers are the owner's: 50 emails a day, 10 minutes, 5 tries, 60 s, 3 an hour", () => {
-  assert.equal(VERIFICATION.dailySendBudget, 50);
+test("the numbers are the owner's: 75 emails a day (inside the mail plan's free 100), 10 minutes, 5 tries, 60 s, 3 an hour", () => {
+  assert.equal(VERIFICATION.dailySendBudget, 75);
+  assert.ok(VERIFICATION.dailySendBudget <= 80, "the account's other senders keep at least 20 of the free plan's 100 a day");
   // Production and staging count in separate databases: their shares add up to the 50, never more.
   const production = sendBudget({ APP_ENV: "production" }), preview = sendBudget({ APP_ENV: "preview" });
-  assert.deepEqual([production, preview], [35, 15]);
+  assert.deepEqual([production, preview], [60, 15]);
   assert.equal(production + preview, VERIFICATION.dailySendBudget);
   assert.equal(sendBudget({}), production, "anything that is not preview gets production's share, never more");
   assert.equal(sendBudget(env), production);
@@ -143,7 +144,7 @@ test("happy path: the gate emails a code and gives no token; the code gives the 
 
   const liked = await like(v.body.token);
   assert.deepEqual([liked.status, liked.body.liked, liked.body.likes], [200, true, 1]);
-  assert.deepEqual((await call(me.onRequest, env, { path: "/api/me", token: v.body.token })).body, { voter: { first_name: "Jane" }, liked: ["brian"] });
+  assert.deepEqual((await call(me.onRequest, env, { path: "/api/me", token: v.body.token })).body, { voter: { first_name: "Jane" }, liked: ["brian"], confirmed: true });
   const again = await check("happy.path@example.com", sent.code);
   assert.deepEqual([again.status, again.body.error], [410, "code_expired"], "a code works once");
   assert.equal(mail.attempts.length, 1);
@@ -303,7 +304,7 @@ test("at most 3 codes per email per hour, however the address is written", async
   assert.equal((await gate("hourly@example.com")).body.sent, true, "an hour on, codes flow again");
 });
 
-test("the 50-a-day budget: the last email of the share goes out, then a NEW email is let in at once as skipped", async (t) => {
+test("the daily budget (party off): the last email of the share goes out, then a NEW email is let in at once as skipped", async (t) => {
   const mail = stubMail(t);
   const share = voterSendBudget(env);
   assert.equal(share, sendBudget(env) - VERIFICATION.teamReserve, "the voters stop short of the share by the team's reserve");
@@ -514,7 +515,7 @@ test("voters from before the change keep their tokens and are marked before_veri
   const early = await old.DB.prepare("SELECT verified, verified_at, unverified_reason, name, city, marketing_opt_in FROM voters WHERE email = 'early@example.com'").first();
   assert.deepEqual(early, { verified: 0, verified_at: null, unverified_reason: "before_verification", name: "Early Bird", city: "Oakland", marketing_opt_in: 1 });
   // With verification on, the old token still works everywhere.
-  assert.deepEqual((await call(me.onRequest, old, { path: "/api/me", token })).body, { voter: { first_name: "Early" }, liked: ["brian"] });
+  assert.deepEqual((await call(me.onRequest, old, { path: "/api/me", token })).body, { voter: { first_name: "Early" }, liked: ["brian"], confirmed: false });
   const un = await call(likes.onRequest, old, { method: "POST", path: "/api/likes", token, body: { track: "brian", liked: false } });
   assert.deepEqual([un.status, un.body.liked, un.body.likes], [200, false, 0]);
   // Back at the gate they get a code like anyone else, and entering it verifies the same voter.

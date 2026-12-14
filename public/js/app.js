@@ -10,7 +10,7 @@ import { createGate } from "./gate.js";
 import {
   byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, formatCountdown, formatCount, formatEndsLine, holdFrom,
   LIKE_WAIT_MS, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, plural,
-  rulesEndLine, safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
+  CONFIRM_HELD_LINE, rulesEndLine, safeMediaUrl, serverNow, serverTimeOf, shareMessage, showConfirm, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
 } from "./logic.js";
 import { createControls, createPlayer } from "./player.js";
 
@@ -39,7 +39,12 @@ const els = {
   who: $("tbz-who"),
   whoName: $("tbz-who-name"),
   whoForget: $("tbz-who-forget"),
+  confirm: $("tbz-confirm"),
+  confirmGo: $("tbz-confirm-go"),
+  confirmText: $("tbz-confirm-text"),
 };
+
+const CONFIRM_WORDS = { text: els.confirmText.textContent, button: els.confirmGo.textContent };
 
 const app = {
   loaded: false, // a /api/state has been drawn
@@ -57,6 +62,8 @@ const app = {
   voter: loadVoter(), // { token, first_name } | null
   meLoaded: false,
   meLoading: false,
+  // Whether the signed-in voter has entered their code (/api/me `confirmed`; null: not known yet).
+  confirmed: null,
   liked: new Set(),
   cards: new Map(), // slug → card
   linkApplied: null,
@@ -99,6 +106,16 @@ const player = createPlayer((slug, audio) => {
 function renderWho() {
   els.who.hidden = !app.voter;
   els.whoName.textContent = app.voter?.first_name || "a saved voter";
+  renderConfirm();
+}
+
+// While the holiday party is on, a like counts only once the voter entered their 6-digit code.
+// A voter let in without one (13 Dec 2026: the day's codes ran out and the gate let new voters in
+// unconfirmed) is asked to confirm; their earlier likes are kept and count the moment they do.
+function renderConfirm() {
+  const show = showConfirm({ holiday: app.holiday, signedIn: Boolean(app.voter), meLoaded: app.meLoaded, confirmed: app.confirmed, codesOn: app.codesOn, closed: app.closed });
+  if (!show) els.confirmText.textContent = CONFIRM_WORDS.text;
+  els.confirm.hidden = !show;
 }
 
 function setLiked(slugs) {
@@ -113,6 +130,7 @@ function signOut() {
   forgetVoter();
   app.voter = null;
   app.meLoaded = false;
+  app.confirmed = null;
   app.liked = new Set();
   for (const card of app.cards.values()) {
     card.like = { ...likeInitial(card.like.serverCount, false), holdUntil: card.like.holdUntil };
@@ -129,6 +147,7 @@ async function loadMe() {
     const { data } = await api("/api/me", { token: voter.token });
     if (app.voter !== voter) return;
     app.meLoaded = true;
+    app.confirmed = data.confirmed !== false;
     const first = data.voter?.first_name;
     if (typeof first === "string" && first && first !== voter.first_name) {
       app.voter = { token: voter.token, first_name: first.slice(0, 30) };
@@ -149,6 +168,9 @@ function onVoter(response) {
   if (!rec) return;
   app.voter = rec;
   app.meLoaded = true;
+  // A gate answer says how the voter got in: by their code, or let in without one.
+  if (response.verification === "verified") app.confirmed = true;
+  else if (response.verification === "skipped") app.confirmed = false;
   saveVoter(rec);
   setLiked(response.liked);
   renderWho();
@@ -285,11 +307,14 @@ function tapShare(card) {
 const gate = createGate({
   onVoter,
   codesOn: () => app.codesOn,
+  voterToken: () => app.voter?.token ?? null,
+  onConfirmed() { app.confirmed = true; renderConfirm(); },
   openerFor(action) {
     const card = app.cards.get(action?.slug);
     return action?.type === "share" ? card?.shareBtn : card?.likeBtn;
   },
   heldLine(action) {
+    if (!action) return app.confirmed === false ? CONFIRM_HELD_LINE : "Then your likes and comments are one tap.";
     const label = app.cards.get(action?.slug)?.track.label;
     if (!label) return "Then your likes and comments are one tap.";
     if (action.type === "like") return `Your like for ${label} counts the moment you finish.`;
@@ -579,6 +604,7 @@ function applyState(state, generatedAt) {
   app.gateOn = state.gate?.available !== false;
   app.giphyOn = state.giphy?.available === true;
   app.codesOn = state.verification?.available === true;
+  renderConfirm();
   if (Number.isFinite(app.endMs)) els.ends.textContent = endsWords();
   renderRuleEnds();
   renderNoEnd();
@@ -692,6 +718,18 @@ els.loadRetry.addEventListener("click", () => {
   poll();
 });
 els.whoForget.addEventListener("click", () => { signOut(); setStatus("out"); });
+// The confirm button: one tap sends the code to the address this voter signed up with (never typed
+// again, never shown), and the popup opens at the code step. Their earlier likes count once it is in.
+els.confirmGo.addEventListener("click", async () => {
+  if (els.confirmGo.disabled) return;
+  els.confirmGo.disabled = true;
+  els.confirmGo.textContent = "Sending your code…";
+  const result = await gate.confirm(els.confirmGo);
+  els.confirmGo.disabled = false;
+  els.confirmGo.textContent = CONFIRM_WORDS.button;
+  if (result?.code === "invalid_token") { signOut(); setStatus("out"); return; }
+  els.confirmText.textContent = result?.message ? `${result.message}` : CONFIRM_WORDS.text;
+});
 
 renderWho();
 slowLoadTimer = setTimeout(() => { if (!app.loaded) els.loading.textContent = "Still loading the tracks. Your connection is slow."; }, 5000);

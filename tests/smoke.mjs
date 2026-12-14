@@ -337,6 +337,10 @@ try {
   const gate = await post("/api/voters/verify", { email: "smoke.tester@example.com", code });
   ok(gate.status === 200 && gate.body.verification === "verified" && /^v2\.\d+\.\d+\./.test(gate.body.token) && gate.body.voter.first_name === "Smoke", "the right code returns a signed token and a first name");
   const token = gate.body.token;
+  const noTok = await post("/api/voters/confirm", { email: "smoke.tester@example.com" });
+  ok(noTok.status === 401 && noTok.body.error === "invalid_token" && mailbox.length === 1, "POST /api/voters/confirm without a voter token is a 401 and sends nothing");
+  const already = await post("/api/voters/confirm", {}, gate.body.token);
+  ok(already.status === 200 && already.body.verification === "confirmed" && mailbox.length === 1 && !JSON.stringify(already.body).includes("@"), "POST /api/voters/confirm for a confirmed voter sends nothing and shows no email");
   ok((await post("/api/likes", { track: "smoke" })).status === 401, "POST /api/likes without a token is a 401");
   const like = await post("/api/likes", { track: "smoke" }, token);
   ok(like.status === 200 && like.body.liked === true && like.body.likes === 1, "POST /api/likes likes the track");

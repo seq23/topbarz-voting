@@ -1378,3 +1378,12 @@ test("Top Voted is wired: buttons, part gate, search and share links untouched",
   assert.doesNotMatch(app, /localStorage[^;]*orderMode|orderMode[^;]*localStorage/, "the choice is never stored");
   assert.match(app, /applySearch\(\);\n  renderOrder\(\);/, "search still filters after every reorder");
 });
+
+test("share: a signed-out tap opens the link at once, with no gate; likes and comments still hold for the code", () => {
+  const app = read("js/app.js");
+  const tap = /function tapShare\(card\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  assert.doesNotMatch(tap, /gate\.open|app\.voter/, "tapShare never asks who is signed in");
+  assert.match(tap, /openShare\(card\)/);
+  assert.match(read("js/comments.js"), /if \(!ctx\.token\(\)\) \{ ctx\.requestGate\(\{ type: "comment"/, "Post still asks for the code, after the comment is typed");
+  assert.match(app, /action\.type === "like"/, "the like still waits at the gate");
+});

@@ -324,8 +324,7 @@ function openShare(card) {
 function tapShare(card) {
   if (app.closed || !app.gateOn) return;
   if (!card.sharePanel.hidden) { closeShare(card); return; }
-  if (!app.voter) { gate.open({ type: "share", slug: card.slug }, card.shareBtn); return; }
-  openShare(card);
+  openShare(card); // a link is public: no sign-in and no code (Scooter, 15 Dec 2026); votes and comments still need the code
 }
 
 // ── The gate

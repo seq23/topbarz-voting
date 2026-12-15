@@ -686,6 +686,8 @@ dialog::backdrop { background: var(--color-backdrop); }
 .is-holiday .btn, .is-square-ui .btn { border-radius: 0; }
 /* The GIFs drift by (public/js/gallery.js): no snapping and no centring while they move. */
 .strip.is-drifting { scroll-snap-type: none; }
+/* `photo-drift` part: the next arrow is the cue on a phone, whenever the strip scrolls. */
+html[data-parts~="photo-drift"] .gallery .arrow-next:not([hidden]) { display: grid; }
 .strip.is-drifting li:first-child, .strip.is-drifting li:last-child { margin: 0; }
 /* /track: who has access to the song. */
 .access-line { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--color-ink); }
@@ -737,6 +739,12 @@ html:has(.team-nav) { scroll-padding-top: 8rem; }
 .words-page .link-btn, .log-lines .link-btn { justify-self: start; min-height: 44px; }
 .window-form { display: grid; gap: var(--space-3); max-width: 420px; margin: var(--space-3) 0; }
 .window-form input { color-scheme: dark; }
+
+/* ── Order buttons (the `top-voted` part) ─────────────────────────────────────────────────── */
+.order { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-4); }
+.order-btn { min-height: var(--tap); padding: 0 var(--space-5); background: var(--color-paper); color: var(--color-accent); border: var(--line-chip) solid var(--color-accent); border-radius: 999px; font: inherit; }
+.order-btn[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); }
+.order .search-line { flex-basis: 100%; margin: 0; }
 
 /* ── Find a song by artist (the `search` part) ─────────────────────────────────────────────── */
 .search { display: grid; gap: var(--space-2); margin: 0 0 var(--space-4); }

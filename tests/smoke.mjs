@@ -556,11 +556,11 @@ try {
 
   // The preview site: every part on, ?preview=<part> shows one alone, and the review marks.
   await stopServer();
-  bindings.push("--binding", "APP_ENV=preview", "--binding", "PARTS_ON=search reactions voter-prize analytics");
+  bindings.push("--binding", "APP_ENV=preview", "--binding", "PARTS_ON=search reactions voter-prize analytics top-voted photo-drift");
   await startServer();
   const pv = async (p, cookie) => { const r = await fetch(base + p, { redirect: "manual", headers: cookie ? { cookie } : {} }); return { r, t: await r.text() }; };
   const all = await pv("/");
-  ok(/data-parts="search reactions voter-prize analytics"/.test(all.t) && all.t.includes("preview-bar") && all.t.includes("Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz.") && all.t.includes(">The prizes<") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(all.t), "preview: everything together, with the switcher, the voter prize line beside the unchanged song prize");
+  ok(/data-parts="search reactions voter-prize analytics top-voted photo-drift"/.test(all.t) && all.t.includes("preview-bar") && all.t.includes("Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz.") && all.t.includes(">The prizes<") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(all.t), "preview: everything together, with the switcher, the voter prize line beside the unchanged song prize");
   const onlySearch = await pv("/?preview=search");
   ok(/data-parts="search"/.test(onlySearch.t) && !onlySearch.t.includes("one eligible voter") && !onlySearch.t.includes("analytics.js") && /tbz_preview=search; Path=\/; HttpOnly/.test(onlySearch.r.headers.get("set-cookie") ?? ""), "preview: ?preview=search shows search alone and remembers it in an HttpOnly cookie");
   const carried = await pv("/holiday-rules", "tbz_preview=search");

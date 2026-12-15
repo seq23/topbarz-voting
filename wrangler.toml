@@ -40,7 +40,7 @@ ALLOW_END_OVERRIDE = "1"
 EMAIL_VERIFICATION = "on"
 HOLIDAY_EVENT = "on"
 # Every part; ?preview=<part> on the preview site shows one alone.
-PARTS_ON = "search reactions voter-prize analytics"
+PARTS_ON = "search reactions voter-prize analytics top-voted photo-drift"
 
 [[env.preview.d1_databases]]
 binding = "DB"

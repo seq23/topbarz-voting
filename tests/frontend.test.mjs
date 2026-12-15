@@ -13,7 +13,7 @@ import {
   isVoterToken, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, POLL_MS, relativeTime, safeGifUrl,
   safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, validateGate, voterRecord,
   COMMENT_FOLD_CHARS, COMMENT_FOLD_LINES, LIKE_WAIT_MS, OWN_KEEP_MS, isLongComment, pruneOwn, readOwn, rememberOwn, rulesEndLine, stripTarget,
-  REORDER_STILL_MS, canReorder, displayOrder, giveShuffleKeys,
+  REORDER_STILL_MS, canReorder, displayOrder, giveShuffleKeys, orderLine,
 } from "../public/js/logic.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -260,8 +260,8 @@ test("order: a fresh shuffle each visit, steady while the page is open, and the 
   assert.match(stateSql, /FROM tracks t WHERE t\.active = 1\$\{partyTrackClause\(env\)\} ORDER BY t\.sort, t\.label, t\.id`/, "the API's own order is untouched (the party filter only narrows which tracks)");
   assert.ok(!/likes/i.test(stateSql.split("ORDER BY")[1].split("`")[0]), "the API never orders by likes or shuffles: the page does, as display only");
   const app = fs.readFileSync(path.join(PUBLIC, "js/app.js"), "utf8");
-  assert.match(app, /const wanted = displayOrder\(tracks, giveShuffleKeys\(tracks, app\.shuffle\)\);/, "renderTracks draws the cards in this visit's shuffled order");
-  assert.match(app, /app\.order !== null && !canReorder\(app\.lastInput, mono\(\)\)/, "and keeps the order on screen while the page is being touched");
+  assert.match(app, /const wanted = displayOrder\(tracks, giveShuffleKeys\(tracks, app\.shuffle\), parts\.has\("top-voted"\) \? app\.orderMode : "shuffled"\);/, "renderTracks draws the cards in this visit's shuffled order");
+  assert.match(app, /app\.order !== null && !app\.forceOrder && !canReorder\(app\.lastInput, mono\(\)\)/, "and keeps the order on screen while the page is being touched");
   for (const ev of ["pointerdown", "touchstart", "keydown", "wheel", "scroll"]) assert.ok(app.includes(`"${ev}"`), `${ev} counts as touching the page`);
 });
 
@@ -1353,4 +1353,31 @@ test("heart: the tap that opens sign-in is not counted or kept; a vote that coun
   const css = read("css/site.css");
   assert.match(css, /\.heart-float \{[^}]*pointer-events: none/, "the floating heart never takes a tap");
   assert.match(css, /@keyframes tbz-float \{[^\n]*to \{[^}]*opacity: 0/, "and fades out");
+});
+
+test("Top Voted: sorts a copy by the server's like totals, ties keep their shuffled place, and Shuffled returns the first order", () => {
+  const sent = [{ slug: "a", likes: 1 }, { slug: "b", likes: 5 }, { slug: "c", likes: 5 }, { slug: "d", likes: 0 }];
+  const keys = new Map([["a", 0.1], ["b", 0.9], ["c", 0.2], ["d", 0.5]]);
+  const before = JSON.stringify(sent);
+  const shuffled = displayOrder(sent, keys).map((t) => t.slug);
+  assert.deepEqual(shuffled, ["a", "c", "d", "b"]);
+  assert.deepEqual(displayOrder(sent, keys, "top").map((t) => t.slug), ["c", "b", "a", "d"], "highest first; the tie (b, c) keeps the shuffled place");
+  assert.deepEqual(displayOrder(sent, keys, "shuffled").map((t) => t.slug), shuffled, "back to the original shuffle");
+  assert.equal(JSON.stringify(sent), before, "the input and its counts are untouched");
+  assert.deepEqual(displayOrder([{ slug: "x" }, { slug: "y", likes: 2 }], new Map(), "top").map((t) => t.slug), ["y", "x"], "a missing count is zero");
+  assert.match(orderLine("top"), /most-voted/);
+});
+
+test("Top Voted and the photo drift are wired: buttons, part gate, search and share links untouched", () => {
+  const app = fs.readFileSync(path.join(PUBLIC, "js/app.js"), "utf8");
+  const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8");
+  const gallery = fs.readFileSync(path.join(PUBLIC, "js/gallery.js"), "utf8");
+  assert.match(html, /id="tbz-order-top"[^>]*aria-pressed="false"/);
+  assert.match(html, /id="tbz-order"[^>]*hidden/, "hidden until the part is on");
+  assert.match(app, /parts\.has\("top-voted"\) \? app\.orderMode : "shuffled"/, "without the part the order is always the shuffle");
+  assert.match(app, /orderMode: "shuffled"/, "the default is the shuffle");
+  assert.doesNotMatch(app, /localStorage[^;]*orderMode|orderMode[^;]*localStorage/, "the choice is never stored");
+  assert.match(app, /applySearch\(\);\n  renderOrder\(\);/, "search still filters after every reorder");
+  assert.ok(gallery.includes("(driftPhotos && phoneWidth())) && photos.length > 1 && !reducedMotion()"), "photos drift only on a phone, never with reduced motion");
+  assert.match(gallery, /prefers-reduced-motion: reduce\)", "\(max-width/, "a changed motion setting rebuilds the strip");
 });

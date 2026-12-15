@@ -40,18 +40,18 @@ test("the voter prize: the line, the 60 days, the four open details, and the son
 });
 
 test("only a preview may choose a part; production ignores ?preview= and the cookie", () => {
-  const all = { PARTS_ON: "search reactions voter-prize analytics" };
+  const all = { PARTS_ON: "search reactions voter-prize analytics top-voted photo-drift" };
   assert.equal(canPreview({ APP_ENV: "production" }), false);
   assert.equal(canPreview({}), false);
   assert.equal(canPreview({ APP_ENV: "preview" }), true);
   const prod = { ...all, APP_ENV: "production" };
-  assert.deepEqual([...partsOf(prod, req("https://x/?preview=search", { cookie: "tbz_preview=reactions" }))], ["search", "reactions", "voter-prize", "analytics"]);
+  assert.deepEqual([...partsOf(prod, req("https://x/?preview=search", { cookie: "tbz_preview=reactions" }))], ["search", "reactions", "voter-prize", "analytics", "top-voted", "photo-drift"]);
   assert.equal(previewChoice(prod, req("https://x/?preview=search")), null);
   const pv = { ...all, APP_ENV: "preview" };
   assert.deepEqual([...partsOf(pv, req("https://x/?preview=search"))], ["search"]);
   assert.deepEqual([...partsOf(pv, req("https://x/holiday-rules", { cookie: "a=1; tbz_preview=voter-prize" }))], ["voter-prize"]);
-  assert.deepEqual([...partsOf(pv, req("https://x/?preview=all", { cookie: "tbz_preview=search" }))].length, 4);
-  assert.deepEqual([...partsOf(pv, req("https://x/?preview=<script>"))].length, 4, "an unknown name shows everything, never nothing");
+  assert.deepEqual([...partsOf(pv, req("https://x/?preview=all", { cookie: "tbz_preview=search" }))].length, 6);
+  assert.deepEqual([...partsOf(pv, req("https://x/?preview=<script>"))].length, 6, "an unknown name shows everything, never nothing");
   // A part not on in this environment cannot be previewed into existence.
   assert.deepEqual([...partsOf({ APP_ENV: "preview", PARTS_ON: "search" }, req("https://x/?preview=reactions"))], []);
   // The bare address opened fresh is everything together.

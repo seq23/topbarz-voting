@@ -19,6 +19,11 @@ export function createGallery() {
   let index = 0;
   let opener = null;
 
+  // The `photo-drift` part: on a phone-width screen the event photos drift by themselves like the GIFs do.
+  const driftPhotos = (document.documentElement.dataset.parts ?? "").split(/\s+/).includes("photo-drift");
+  const phoneWidth = () => window.matchMedia?.("(max-width: 44.99rem)").matches === true;
+  let lastArgs = null;
+
   const behavior = () => (reducedMotion() ? "auto" : "smooth");
 
   function arrows() {
@@ -148,7 +153,15 @@ export function createGallery() {
     if (!on) drifting = false;
   }
 
-  return {
+  // The setting can change while the page is open (reduced motion on or off, a phone turned sideways):
+  // rebuild the strip so the motion starts or stops at once.
+  if (driftPhotos) {
+    for (const q of ["(prefers-reduced-motion: reduce)", "(max-width: 44.99rem)"]) {
+      window.matchMedia?.(q).addEventListener?.("change", () => { if (lastArgs) { signature = null; api.update(...lastArgs); } });
+    }
+  }
+
+  const api = {
     // The words a photo's alt text starts with (the festive look renames CultureCon's).
     rename(photo) { galleryWhat.photo = photo; signature = ""; },
     // Called with the manifest from every /api/state. Rebuilds only when the manifest changed.
@@ -158,6 +171,7 @@ export function createGallery() {
     // terms ask). The team's Show GIFs switch off sends no GIFs: photos only. Production sends no GIFs
     // until go-live.
     update(manifest, gifs = []) {
+      lastArgs = [manifest, gifs];
       const photoList = (Array.isArray(manifest) ? manifest : [])
         .map((p, i) => ({
           url: safeMediaUrl(p?.url), thumb_url: safeMediaUrl(p?.thumb_url),
@@ -177,7 +191,7 @@ export function createGallery() {
       if (box.open && !photos.length) close();
       section.hidden = photos.length === 0;
       nav.hidden = photos.length < 2; // one photo: nothing to step through
-      const drifts = gifList.length > 0 && photos.length > 1 && !reducedMotion();
+      const drifts = (gifList.length > 0 || (driftPhotos && phoneWidth())) && photos.length > 1 && !reducedMotion();
       const items = photos.map((p, i) => {
         const img = h("img", { src: p.thumb_url, alt: p.alt, width: p.width, height: p.height, loading: i < 3 ? "eager" : "lazy", decoding: "async", draggable: "false" });
         const btn = h("button", { type: "button", class: "shot" }, img);
@@ -197,4 +211,5 @@ export function createGallery() {
       requestAnimationFrame(arrows);
     },
   };
+  return api;
 }

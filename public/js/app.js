@@ -8,7 +8,7 @@ import { HOLIDAY, notOpenWords } from "./party-copy.js";
 import { createGallery } from "./gallery.js";
 import { createGate } from "./gate.js";
 import {
-  byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, giveShuffleKeys, formatCountdown, formatCount, formatEndsLine, holdFrom,
+  byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, giveShuffleKeys, orderLine, formatCountdown, formatCount, formatEndsLine, holdFrom,
   LIKE_WAIT_MS, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, plural,
   CONFIRM_HELD_LINE, rulesEndLine, searchLine, songMatches, songWords, safeMediaUrl, serverNow, serverTimeOf, shareMessage, showConfirm, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
 } from "./logic.js";
@@ -46,6 +46,10 @@ const els = {
   searchInput: $("tbz-search-input"),
   searchClear: $("tbz-search-clear"),
   searchLine: $("tbz-search-line"),
+  order: $("tbz-order"),
+  orderShuffled: $("tbz-order-shuffled"),
+  orderTop: $("tbz-order-top"),
+  orderLine: $("tbz-order-line"),
 };
 
 // The parts switched on for this page (functions/_lib/parts.js writes them on <html>).
@@ -76,6 +80,7 @@ const app = {
   linkApplied: null,
   platform: detectPlatform(navigator),
   order: null, // slugs as shown (this visit's shuffle), held while the page is being touched
+  orderMode: "shuffled", // "top" only while the visitor has tapped Top Voted; memory only, so every visit starts shuffled
   shuffle: new Map(), // each song's random place for this visit; never stored, so every visit is new
   lastInput: null, // mono() of the last touch, scroll or key
 };
@@ -517,15 +522,18 @@ function createCard(track) {
 }
 
 function renderTracks(tracks, generatedAt) {
+  app.lastTracks = tracks;
+  app.lastGeneratedAt = generatedAt;
   const seen = new Set();
   const stored = loadOwn(); // read once per state, not once per card
   // This visit's shuffle; the order on screen is kept while the page is being touched.
-  const wanted = displayOrder(tracks, giveShuffleKeys(tracks, app.shuffle));
+  const wanted = displayOrder(tracks, giveShuffleKeys(tracks, app.shuffle), parts.has("top-voted") ? app.orderMode : "shuffled");
   let order = wanted.map((t) => t?.slug);
-  if (app.order !== null && !canReorder(app.lastInput, mono())) {
+  if (app.order !== null && !app.forceOrder && !canReorder(app.lastInput, mono())) {
     const offered = new Set(order);
     order = app.order.filter((slug) => offered.has(slug)).concat(order.filter((slug) => !app.order.includes(slug)));
   }
+  app.forceOrder = false;
   const rank = new Map(order.map((slug, i) => [slug, i]));
   const ordered = wanted.filter((t) => rank.has(t?.slug)).sort((a, b) => rank.get(a.slug) - rank.get(b.slug));
   ordered.forEach((track, i) => {
@@ -550,7 +558,29 @@ function renderTracks(tracks, generatedAt) {
   els.empty.hidden = !none;
   els.vote.hidden = none;
   applySearch();
+  renderOrder();
 }
+
+// ── Top Voted (the `top-voted` part). Shuffled stays the default; the button only changes the order of the
+// cards on this screen, from the like totals the server already sent. Nothing is saved or sent, and a vote
+// counts exactly as before. A tap reorders at once (the visitor asked); live polls while Top Voted is on
+// still wait until the page is still.
+function renderOrder() {
+  const on = parts.has("top-voted") && app.cards.size > 1;
+  els.order.hidden = !on;
+  els.orderShuffled.setAttribute("aria-pressed", String(app.orderMode === "shuffled"));
+  els.orderTop.setAttribute("aria-pressed", String(app.orderMode === "top"));
+  els.orderLine.textContent = on ? orderLine(app.orderMode) : "";
+}
+function setOrder(mode) {
+  if (app.orderMode === mode) return;
+  app.orderMode = mode;
+  app.forceOrder = true;
+  if (app.lastTracks) renderTracks(app.lastTracks, app.lastGeneratedAt);
+  else renderOrder();
+}
+els.orderShuffled.addEventListener("click", () => setOrder("shuffled"));
+els.orderTop.addEventListener("click", () => setOrder("top"));
 
 // ── Find a song by name (the `search` part). Only hides cards on this screen: every song keeps its
 // hearts, comments, count, order and audio, and a song playing while hidden keeps playing. What is typed

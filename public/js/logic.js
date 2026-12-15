@@ -425,13 +425,19 @@ export function giveShuffleKeys(tracks, keys, random = Math.random) {
   }
   return keys;
 }
-export function displayOrder(tracks, keys) {
+// `mode` "top" (the optional Top Voted button, `top-voted` part) sorts the same copy by the like totals the
+// server sent, highest first; a tie keeps the song's shuffled place, so a tie never favours a song. Tapping
+// back to "shuffled" gives the very order the visitor first saw, because the keys are kept.
+export function displayOrder(tracks, keys, mode = "shuffled") {
   const keyOf = (t) => (keys instanceof Map && keys.has(t?.slug) ? keys.get(t.slug) : Infinity);
+  const likesOf = (t) => (Number.isFinite(t?.likes) ? t.likes : 0);
   return (Array.isArray(tracks) ? tracks : [])
     .map((t, i) => ({ t, i }))
-    .sort((a, b) => keyOf(a.t) - keyOf(b.t) || a.i - b.i)
+    .sort((a, b) => (mode === "top" ? likesOf(b.t) - likesOf(a.t) : 0) || keyOf(a.t) - keyOf(b.t) || a.i - b.i)
     .map((x) => x.t);
 }
+// The words under the order buttons, said to a screen reader and shown.
+export const orderLine = (mode) => (mode === "top" ? "Showing the most-voted songs first." : "Showing songs in a fresh shuffle.");
 // A reorder waits until the page has been still (no touch, scroll or key) for this long, so a
 // card never moves under a thumb. Monotonic ms; null = never touched.
 export const REORDER_STILL_MS = 2500;

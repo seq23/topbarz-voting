@@ -4,6 +4,7 @@
 //   reactions    emoji reactions under comments (functions/api/reactions.js)
 //   voter-prize  the voter prize on the voting page, the holiday rules and the privacy note
 //   analytics    Google Analytics on the public pages, and its line in the privacy note
+//   top-voted    an optional "Top Voted" order button on the voting page (the default stays shuffled)
 // The server writes the parts that are on onto the page (<html data-parts="…">); the page's scripts read
 // them there. They are never in /api/state, which is one cached answer for everyone.
 //
@@ -12,7 +13,7 @@
 import { holidayOn } from "./party.js";
 import { VOTER_PRIZE } from "./voter-prize.js";
 
-export const PARTS = ["search", "reactions", "voter-prize", "analytics"];
+export const PARTS = ["search", "reactions", "voter-prize", "analytics", "top-voted"];
 const COOKIE = "tbz_preview";
 
 // Only an environment that says it is not production may choose: an unset APP_ENV is production.

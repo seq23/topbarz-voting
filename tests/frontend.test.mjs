@@ -1343,6 +1343,17 @@ test("/join: after sign-up, the place, then a 'Take me to the beats' link to the
   assert.ok(!WORDS.some((w) => w.name === "beatsUrl"), "the address is not editable from /team");
 });
 
+test("share: a signed-out visitor gets the link with no sign-in and no code; voting and Post still ask", () => {
+  const app = read("js/app.js");
+  const share = /function tapShare\(card\) \{([\s\S]*?)\n\}/.exec(app)[1];
+  assert.ok(!/gate\.open|app\.voter/.test(share), "Share opens no sign-in and never checks for a voter");
+  assert.match(share, /openShare\(card\);/, "it opens the link panel straight away");
+  assert.ok(!/gate\.open\(\{ type: "share"/.test(app), "no path holds a share behind the gate");
+  assert.match(app, /if \(!app\.voter\) \{ gate\.open\(null, card\.likeBtn,/, "the heart still asks a signed-out voter to sign in");
+  const comments = read("js/comments.js");
+  assert.match(comments, /if \(!ctx\.token\(\)\) \{ ctx\.requestGate\(\{ type: "comment", slug, payload \}, postBtn\); return; \}/, "a comment asks for the code only at Post, with the typed text kept");
+});
+
 test("heart: the tap that opens sign-in is not counted or kept; a vote that counts floats a heart", () => {
   const app = read("js/app.js");
   assert.match(app, /if \(!app\.voter\) \{ gate\.open\(null, card\.likeBtn,/, "a signed-out tap opens the existing sign-in with nothing held");

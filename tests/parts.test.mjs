@@ -22,7 +22,7 @@ test("production carries no part with an open review mark: the voter prize stays
   const prod = String(toml.vars.PARTS_ON).split(/\s+/);
   for (const p of prod) assert.ok(PARTS.includes(p), `unknown part ${p} in production`);
   if (VOTER_PRIZE.review.length) assert.ok(!prod.includes("voter-prize"), "the voter prize is switched on in production while it still has 'For review' marks");
-  assert.deepEqual(prod.sort(), ["analytics", "reactions", "search"]);
+  assert.deepEqual(prod.sort(), ["analytics", "reactions", "search", "top-voted"]);
   assert.deepEqual(String(toml.env.preview.vars.PARTS_ON).split(/\s+/).sort(), [...PARTS].sort());
 });
 

@@ -534,7 +534,7 @@ try {
   // production runs them (wrangler.toml's [vars]: APP_ENV production, PARTS_ON without the voter prize).
   const prodPage = await fetch(base + "/?preview=voter-prize", { headers: { cookie: "tbz_preview=search" } });
   const prodText = await prodPage.text();
-  ok(/<html[^>]* data-parts="search reactions analytics"/.test(prodText) && !prodPage.headers.get("set-cookie") && !prodText.includes("preview-bar"), "production: the page carries the parts that are on, and ignores ?preview= and the preview cookie");
+  ok(/<html[^>]* data-parts="search reactions analytics top-voted"/.test(prodText) && !prodPage.headers.get("set-cookie") && !prodText.includes("preview-bar"), "production: the page carries the parts that are on, and ignores ?preview= and the preview cookie");
   ok(!/Voter prize|For review|tbz-voter-prize/.test(prodText) && !/Voter prize|For review/.test(await (await fetch(base + "/holiday-rules")).text()), "production: no voter prize and no review mark on the voting page or the official rules");
   ok(prodText.includes('<script type="module" src="/js/analytics.js"></script>') && !/googletagmanager|gtag/.test(prodText), "production: the public page loads our analytics file, and no Google script runs on the page itself");
   ok((prodPage.headers.get("content-security-policy") ?? "").startsWith("default-src 'self'; script-src 'self'; style-src 'self'"), "production: the page's own security policy is unchanged (Google is not let onto it)");

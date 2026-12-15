@@ -14,10 +14,11 @@ EMAIL_VERIFICATION = "on"
 # the go-live PR (#29, with Scooter's final rules and terms), which merges only on Scooter's typed yes;
 # "on" in preview. Back to "off" after the contest. See RUNBOOK.md, "The holiday party".
 HOLIDAY_EVENT = "on"
-# The switchable parts (functions/_lib/parts.js): search, reactions, voter-prize, analytics. Each can be on
+# The switchable parts (functions/_lib/parts.js): search, reactions, voter-prize, analytics, top-voted. Each can be on
 # without the others. "voter-prize" stays out of this line until its open details are settled
 # (VOTER_PRIZE.review in functions/_lib/voter-prize.js): tests/parts.test.mjs fails otherwise.
-PARTS_ON = "search reactions analytics"
+# top-voted live on Scooter's ask of 15 Dec 2026 ("put just the Top Voted button live"), Sequoia's yes the same day.
+PARTS_ON = "search reactions analytics top-voted"
 
 [[d1_databases]]
 binding = "DB"
@@ -40,7 +41,7 @@ ALLOW_END_OVERRIDE = "1"
 EMAIL_VERIFICATION = "on"
 HOLIDAY_EVENT = "on"
 # Every part; ?preview=<part> on the preview site shows one alone.
-PARTS_ON = "search reactions voter-prize analytics"
+PARTS_ON = "search reactions voter-prize analytics top-voted"
 
 [[env.preview.d1_databases]]
 binding = "DB"

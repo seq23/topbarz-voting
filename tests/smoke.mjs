@@ -534,7 +534,7 @@ try {
   // production runs them (wrangler.toml's [vars]: APP_ENV production, PARTS_ON without the voter prize).
   const prodPage = await fetch(base + "/?preview=voter-prize", { headers: { cookie: "tbz_preview=search" } });
   const prodText = await prodPage.text();
-  ok(/<html[^>]* data-parts="search reactions analytics"/.test(prodText) && !prodPage.headers.get("set-cookie") && !prodText.includes("preview-bar"), "production: the page carries the parts that are on, and ignores ?preview= and the preview cookie");
+  ok(/<html[^>]* data-parts="search reactions analytics top-voted"/.test(prodText) && !prodPage.headers.get("set-cookie") && !prodText.includes("preview-bar"), "production: the page carries the parts that are on, and ignores ?preview= and the preview cookie");
   ok(!/Voter prize|For review|tbz-voter-prize/.test(prodText) && !/Voter prize|For review/.test(await (await fetch(base + "/holiday-rules")).text()), "production: no voter prize and no review mark on the voting page or the official rules");
   ok(prodText.includes('<script type="module" src="/js/analytics.js"></script>') && !/googletagmanager|gtag/.test(prodText), "production: the public page loads our analytics file, and no Google script runs on the page itself");
   ok((prodPage.headers.get("content-security-policy") ?? "").startsWith("default-src 'self'; script-src 'self'; style-src 'self'"), "production: the page's own security policy is unchanged (Google is not let onto it)");
@@ -556,11 +556,11 @@ try {
 
   // The preview site: every part on, ?preview=<part> shows one alone, and the review marks.
   await stopServer();
-  bindings.push("--binding", "APP_ENV=preview", "--binding", "PARTS_ON=search reactions voter-prize analytics");
+  bindings.push("--binding", "APP_ENV=preview", "--binding", "PARTS_ON=search reactions voter-prize analytics top-voted");
   await startServer();
   const pv = async (p, cookie) => { const r = await fetch(base + p, { redirect: "manual", headers: cookie ? { cookie } : {} }); return { r, t: await r.text() }; };
   const all = await pv("/");
-  ok(/data-parts="search reactions voter-prize analytics"/.test(all.t) && all.t.includes("preview-bar") && all.t.includes("Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz.") && all.t.includes(">The prizes<") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(all.t), "preview: everything together, with the switcher, the voter prize line beside the unchanged song prize");
+  ok(/data-parts="search reactions voter-prize analytics top-voted"/.test(all.t) && all.t.includes("preview-bar") && all.t.includes("Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz.") && all.t.includes(">The prizes<") && /Prize: a discounted brunch at Dick (&amp;|&) Jane(&#39;|'|’)s, courtesy of Blitz (&amp;|&) Bubbles\./.test(all.t), "preview: everything together, with the switcher, the voter prize line beside the unchanged song prize");
   const onlySearch = await pv("/?preview=search");
   ok(/data-parts="search"/.test(onlySearch.t) && !onlySearch.t.includes("one eligible voter") && !onlySearch.t.includes("analytics.js") && /tbz_preview=search; Path=\/; HttpOnly/.test(onlySearch.r.headers.get("set-cookie") ?? ""), "preview: ?preview=search shows search alone and remembers it in an HttpOnly cookie");
   const carried = await pv("/holiday-rules", "tbz_preview=search");

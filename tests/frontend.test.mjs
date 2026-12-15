@@ -13,7 +13,7 @@ import {
   isVoterToken, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, POLL_MS, relativeTime, safeGifUrl,
   safeMediaUrl, serverNow, serverTimeOf, shareMessage, slugFromHash, smsHref, syncClock, trackLink, validateGate, voterRecord,
   COMMENT_FOLD_CHARS, COMMENT_FOLD_LINES, LIKE_WAIT_MS, OWN_KEEP_MS, isLongComment, pruneOwn, readOwn, rememberOwn, rulesEndLine, stripTarget,
-  REORDER_STILL_MS, canReorder, displayOrder,
+  REORDER_STILL_MS, canReorder, displayOrder, giveShuffleKeys,
 } from "../public/js/logic.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -228,7 +228,7 @@ test("like: the voter's own likes (/api/me, or the gate) fill the hearts without
   assert.equal(likeView(pending).liked, true);
 });
 
-test("order: the most-liked track is shown first, ties keep the server's order, and the count is never touched", () => {
+test("order: a fresh shuffle each visit, steady while the page is open, and the count is never touched", () => {
   const sent = [
     { slug: "a", label: "A", likes: 2 },
     { slug: "b", label: "B", likes: 5 },
@@ -237,18 +237,30 @@ test("order: the most-liked track is shown first, ties keep the server's order, 
     { slug: "e", label: "E", likes: 5 },
   ];
   const before = JSON.stringify(sent);
-  assert.deepEqual(displayOrder(sent).map((t) => t.slug), ["b", "e", "a", "c", "d"], "highest first; b before e and a before c because the server sent them that way");
+  const keys = giveShuffleKeys(sent, new Map(), () => 0.5);
+  assert.deepEqual(displayOrder(sent, keys).map((t) => t.slug), ["a", "b", "c", "d", "e"], "equal keys keep the server's order; likes never decide it");
+  const seq = [0.9, 0.1, 0.5, 0.3, 0.7]; let n = 0;
+  const shuffled = giveShuffleKeys(sent, new Map(), () => seq[n++]);
+  assert.deepEqual(displayOrder(sent, shuffled).map((t) => t.slug), ["b", "d", "c", "e", "a"], "each visit's keys decide the order, not the like counts");
+  assert.deepEqual(displayOrder(sent, shuffled).map((t) => t.slug), displayOrder(sent, shuffled).map((t) => t.slug), "the same keys give the same order while the page is open");
+  const moreLikes = sent.map((t) => ({ ...t, likes: t.likes + 100 }));
+  assert.deepEqual(displayOrder(moreLikes, shuffled).map((t) => t.slug), ["b", "d", "c", "e", "a"], "new likes do not move a song");
+  const later = [...sent, { slug: "f", label: "F", likes: 99 }];
+  assert.equal(displayOrder(later, giveShuffleKeys(later, new Map(shuffled), () => 0.99)).at(-1).slug, "f", "a song first seen later gets its own draw and nothing already placed moves");
+  const kept = new Map(shuffled);
+  giveShuffleKeys(sent, shuffled, () => 0.123);
+  assert.deepEqual([...shuffled], [...kept], "a song that already has a place is not reshuffled");
   assert.equal(JSON.stringify(sent), before, "the server's array is not reordered or changed: display only");
-  assert.deepEqual(displayOrder(sent).map((t) => t.likes), [5, 5, 2, 2, 0], "every count is exactly what the server sent");
-  assert.deepEqual(displayOrder([{ slug: "x", likes: "3" }, { slug: "y", likes: -4 }, { slug: "z" }, { slug: "w", likes: NaN }]).map((t) => t.slug), ["x", "y", "z", "w"], "a bad count sorts as zero, in the server's order");
+  assert.deepEqual(displayOrder(sent, shuffled).map((t) => t.likes).sort(), sent.map((t) => t.likes).sort(), "every count is exactly what the server sent");
   assert.deepEqual(displayOrder(null), []);
+  assert.deepEqual(displayOrder([{ slug: "x" }, { slug: "y" }]).map((t) => t.slug), ["x", "y"], "no keys: the server's order");
   // The source of truth for the count is unchanged: the server still orders by sort, label, id and
   // counts likes from like_events as before; the page sorts a copy of what it is sent.
   const stateSql = fs.readFileSync(path.join(ROOT, "functions/_lib/state.js"), "utf8");
   assert.match(stateSql, /FROM tracks t WHERE t\.active = 1\$\{partyTrackClause\(env\)\} ORDER BY t\.sort, t\.label, t\.id`/, "the API's own order is untouched (the party filter only narrows which tracks)");
-  assert.ok(!/likes/i.test(stateSql.split("ORDER BY")[1].split("`")[0]), "the API never orders by likes: the client does, as display only");
+  assert.ok(!/likes/i.test(stateSql.split("ORDER BY")[1].split("`")[0]), "the API never orders by likes or shuffles: the page does, as display only");
   const app = fs.readFileSync(path.join(PUBLIC, "js/app.js"), "utf8");
-  assert.match(app, /const wanted = displayOrder\(tracks\);/, "renderTracks draws the cards in display order");
+  assert.match(app, /const wanted = displayOrder\(tracks, giveShuffleKeys\(tracks, app\.shuffle\)\);/, "renderTracks draws the cards in this visit's shuffled order");
   assert.match(app, /app\.order !== null && !canReorder\(app\.lastInput, mono\(\)\)/, "and keeps the order on screen while the page is being touched");
   for (const ev of ["pointerdown", "touchstart", "keydown", "wheel", "scroll"]) assert.ok(app.includes(`"${ev}"`), `${ev} counts as touching the page`);
 });
@@ -840,7 +852,7 @@ test("contrast: text, field edges and focus rings pass on every surface they sit
   assert.ok(foot.length >= 8);
   for (const [, selector, body] of foot) assert.ok(!/color: var\(--color-accent\)/.test(body), `…so nothing in the peach section is orange: ${selector}`);
   assert.match(cssRule(".foot"), /--color-focus: var\(--color-warm-ink\);/, "and its focus ring is dark, not peach on peach");
-  const fields = /\.compose-input, \.gif-search, \.field input, \.field textarea, \.share-link \{([^}]*)\}/.exec(CSS())[1];
+  const fields = /\.compose-input, \.gif-search, \.search-input, \.field input, \.field textarea, \.share-link \{([^}]*)\}/.exec(CSS())[1];
   assert.match(fields, /border: 2px solid var\(--color-field-line\);/);
   assert.match(fields, /outline: 2px solid transparent; outline-offset: 1px;/, "the focus ring's place is kept, so focus moves nothing");
   const states = [...CSS().matchAll(/\n([^{}\n]*(?:input|compose-input|gif-search|share-link)[^{}\n]*(?::focus|:disabled|:hover|\[aria-invalid)[^{}\n]*) \{([^}]*)\}/g)];
@@ -1149,13 +1161,15 @@ const SHARED = {
 };
 // The scripts of the two vote-side pages (the same eleven files as before the booth existed),
 // and the scripts that belong only to the booth's three pages (/booth, /track, /listen).
-const VOTE_SCRIPTS = ["api.js", "app.js", "comments.js", "dom.js", "gallery.js", "gate.js", "logic.js", "pick.js", "player.js", "select-copy.js", "select.js"];
+const VOTE_SCRIPTS = ["api.js", "app.js", "comments.js", "dom.js", "gallery.js", "gate.js", "logic.js", "pick.js", "player.js", "reactions.js", "select-copy.js", "select.js"];
 const BOOTH_ONLY_SCRIPTS = ["booth-copy.js", "booth-rules.js", "booth.js", "listen-copy.js", "listen.js", "track-copy.js", "track.js"];
 // … and the three scripts that belong only to the contest entry page (/entry).
 const ENTRY_SCRIPTS = ["entry-copy.js", "entry-rules.js", "entry.js"];
 // … and the scripts of the holiday party (17 Nov 2026): the festive look and its words, the
 // party's rules, and the /join and /team pages.
 const PARTY_SCRIPTS = ["festive.js", "join-copy.js", "join.js", "party-copy.js", "party-rules.js", "team-copy.js", "team.js"];
+// … and the Google tag (14 Dec 2026): added to public pages by the server (functions/_lib/parts.js), and the empty /tag page.
+const ANALYTICS_SCRIPTS = ["analytics.js", "tag.js"];
 function scriptsOf(entry) {
   const seen = new Set();
   const walk = (file) => {
@@ -1197,7 +1211,7 @@ test("wiring: every file a page names exists; every element a page's scripts loo
       for (const m of read(`js/${file}`).matchAll(/\$\("([^"]+)"\)/g)) { lookups[page]++; assert.ok(ids.has(m[1]), `${file} looks up #${m[1]}, which is not in ${page}`); }
     }
   }
-  assert.deepEqual([...owned].sort(), [...JS].sort(), "every script in public/js belongs to a page");
+  assert.deepEqual([...owned, ...ANALYTICS_SCRIPTS.map((f) => `js/${f}`)].sort(), [...JS].sort(), "every script in public/js belongs to a page");
   assert.ok(lookups["index.html"] >= 40, `checked ${lookups["index.html"]} element lookups in index.html`);
   assert.ok(lookups["select.html"] >= 15, `checked ${lookups["select.html"]} element lookups in select.html`);
   assert.ok(lookups["upload.html"] >= 20, `checked ${lookups["upload.html"]} element lookups in upload.html`);
@@ -1225,7 +1239,7 @@ test("wiring: every file a page names exists; every element a page's scripts loo
   assert.deepEqual([...new Set([...scriptsOf("booth.js"), ...scriptsOf("track.js"), ...scriptsOf("listen.js")])].filter((f) => !VOTE_SCRIPTS.includes(f) && !PARTY_SCRIPTS.includes(f)).sort(), BOOTH_ONLY_SCRIPTS, "and these belong only to the booth's pages");
   assert.deepEqual(scriptsOf("entry.js").filter((f) => !VOTE_SCRIPTS.includes(f) && !BOOTH_ONLY_SCRIPTS.includes(f)).sort(), ENTRY_SCRIPTS, "the entry page's own scripts are exactly these three; the rest it shares are the booth's");
   assert.deepEqual([...new Set([...scriptsOf("join.js"), ...scriptsOf("team.js")])].filter((f) => !VOTE_SCRIPTS.includes(f)).sort(), PARTY_SCRIPTS, "the party's two pages run the party's scripts and the vote's helpers, nothing of the booth's");
-  assert.deepEqual([...VOTE_SCRIPTS, ...BOOTH_ONLY_SCRIPTS, ...ENTRY_SCRIPTS, ...PARTY_SCRIPTS].sort(), [...JS].map((f) => f.replace(/^js\//, "")).sort(), "the four lists are every script there is");
+  assert.deepEqual([...VOTE_SCRIPTS, ...BOOTH_ONLY_SCRIPTS, ...ENTRY_SCRIPTS, ...PARTY_SCRIPTS, ...ANALYTICS_SCRIPTS].sort(), [...JS].map((f) => f.replace(/^js\//, "")).sort(), "the five lists are every script there is");
 });
 
 test("safety: text is never written as markup, nothing runs inline, and the page loads only its own files and Giphy's GIFs", () => {
@@ -1265,7 +1279,7 @@ test("weight: no libraries, and the whole page is small", () => {
   weigh(entryJs < 24_000, `the scripts belonging only to the contest entry page are ${entryJs} bytes together`);
   const partyJs = PARTY_SCRIPTS.reduce((n, f) => n + size(`js/${f}`), 0);
   weigh(partyJs < 95_000, `the holiday party's own scripts are ${partyJs} bytes together (83,xxx on 9 Dec 2026 with the dashboard, directory, voting window, photos, GIF switch and invites; 63,9xx on 22 Nov 2026 with the team's two CSV downloads; 61,5xx on 19 Nov 2026 with the same-song-or-new question on the green tap, the recordings that stay open until their upload and who last entered or withdrew a song; 57,5xx on 18 Nov 2026 with the dates and the reasons a song cannot enter; 56,2xx on 17 Nov 2026 with Put this group on it for a song uploaded with nobody on it, and the voting page's words also written by the server; 52,4xx on 17 Nov 2026 after Scooter's preview notes: the hand-around group sign-up, the four lanes, the partner logo row and the party's homepage words; 46,8xx earlier with who is on each contest song and Remove from this song; 44,0xx with the team's Contest songs and Take out of the vote; 40,1xx before: /join, /team, the festive look and the party's rules)`);
-  assert.equal(voteJs + boothJs + entryJs + partyJs, JS.reduce((n, f) => n + size(f), 0), "and the four together are every script in public/js");
+  assert.equal(voteJs + boothJs + entryJs + partyJs + ANALYTICS_SCRIPTS.reduce((n, f) => n + size(`js/${f}`), 0), JS.reduce((n, f) => n + size(f), 0), "and the five together are every script in public/js");
   weigh(pageJs("join.js") < 67_000, `the sign-up page's scripts are ${pageJs("join.js")} bytes before compression (60,9xx on 9 Dec 2026 with the shared party rules for the dashboard and window; 56,6xx on 18 Nov 2026 with the party night before voting opens; 54,2xx on 17 Nov 2026 with the hand-around group sign-up and the partner logo row)`);
   weigh(pageJs("team.js") < 120_000, `the team's page's scripts are ${pageJs("team.js")} bytes before compression (105,5xx on 9 Dec 2026 with the dashboard, directory, voting window, photos, GIF switch and invites; 84,0xx on 22 Nov 2026 with the two CSV downloads; 81,2xx on 19 Nov 2026 with the same-song-or-new question and the recordings kept open until their upload; 76,7xx on 18 Nov 2026 with per-person cards, the takes, the flags and Change who's on it; 74,5xx on 18 Nov 2026 with "a code already went to you" for a resend inside the minute; 74,1xx on 18 Nov 2026 with the party dates, the reasons a song cannot enter and the party night before voting opens; 72,6xx on 17 Nov 2026 with Put this group on it; 68,8xx on 17 Nov 2026 with the four lanes and the partner logo row; 64,2xx earlier with Remove from this song)`);
   weigh(pageJs("entry.js") < 43_000, `the contest entry page's scripts are ${pageJs("entry.js")} bytes before compression (39,3xx on 9 Dec 2026 with the shared Pacific-time words; 38,0xx on 4 Dec 2026 with the listen page's audio by share id; 37,2xx on 15 Nov 2026 with the closed state)`);
@@ -1327,4 +1341,16 @@ test("/join: after sign-up, the place, then a 'Take me to the beats' link to the
   const word = WORDS.find((w) => w.key === "join.beatsButton");
   assert.ok(word && word.shipped === "Take me to the beats" && word.max >= word.shipped.length, "the label is in the words editor");
   assert.ok(!WORDS.some((w) => w.name === "beatsUrl"), "the address is not editable from /team");
+});
+
+test("heart: the tap that opens sign-in is not counted or kept; a vote that counts floats a heart", () => {
+  const app = read("js/app.js");
+  assert.match(app, /if \(!app\.voter\) \{ gate\.open\(null, card\.likeBtn,/, "a signed-out tap opens the existing sign-in with nothing held");
+  assert.ok(!/gate\.open\(\{ type: "like"/.test(app), "no path holds a like behind the gate");
+  assert.match(app, /const newVote = liked && !card\.like\.serverLiked && app\.confirmed !== false;/, "only a vote that counts floats a heart");
+  assert.match(app, /if \(newVote\) floatHeart\(card\.likeBtn\);/);
+  assert.match(app, /prefers-reduced-motion: reduce/, "reduced motion gets no float");
+  const css = read("css/site.css");
+  assert.match(css, /\.heart-float \{[^}]*pointer-events: none/, "the floating heart never takes a tap");
+  assert.match(css, /@keyframes tbz-float \{[^\n]*to \{[^}]*opacity: 0/, "and fades out");
 });

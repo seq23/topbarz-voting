@@ -278,6 +278,10 @@ button:disabled { cursor: not-allowed; }
 .like .spinner { width: 20px; height: 20px; }
 .like.is-waiting .spinner { display: block; }
 .like.is-waiting .ico-heart { display: none; }
+.like { position: relative; }
+.heart-float { position: absolute; left: 50%; top: 0; width: 22px; height: 22px; margin-left: -11px; pointer-events: none; color: var(--color-accent); animation: tbz-float 1s ease-out forwards; }
+.heart-float .ico { width: 22px; height: 22px; fill: currentColor; }
+@keyframes tbz-float { from { transform: translateY(0) scale(0.8); opacity: 1; } to { transform: translateY(-48px) scale(1.2); opacity: 0; } }
 .talk[aria-expanded="true"], .share[aria-expanded="true"] { border-color: var(--color-warm); color: var(--color-warm); }
 .track-msg { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--color-warm); }
 .track-msg[data-kind="error"], .compose-msg[data-kind="error"] { color: var(--color-error); }
@@ -290,12 +294,12 @@ button:disabled { cursor: not-allowed; }
 .copy[data-state="done"] .ico { display: block; }
 
 /* ── Fields: square, one line weight in every state; the focus ring is an outline ────────── */
-.compose-input, .gif-search, .field input, .field textarea, .share-link {
+.compose-input, .gif-search, .search-input, .field input, .field textarea, .share-link {
   width: 100%; min-height: 48px; padding: 10px var(--space-3); background: var(--color-paper); color: var(--color-ink);
   border: 2px solid var(--color-field-line); border-radius: 0; font-size: var(--text-base); line-height: 1.4;
   outline: 2px solid transparent; outline-offset: 1px;
 }
-.compose-input:focus, .gif-search:focus, .field input:focus, .field textarea:focus, .share-link:focus { border-color: var(--color-accent); outline-color: var(--color-focus); }
+.compose-input:focus, .gif-search:focus, .search-input:focus, .field input:focus, .field textarea:focus, .share-link:focus { border-color: var(--color-accent); outline-color: var(--color-focus); }
 .field input:disabled { opacity: 0.55; cursor: not-allowed; }
 ::placeholder { color: var(--color-ink-2); opacity: 1; }
 
@@ -733,3 +737,36 @@ html:has(.team-nav) { scroll-padding-top: 8rem; }
 .words-page .link-btn, .log-lines .link-btn { justify-self: start; min-height: 44px; }
 .window-form { display: grid; gap: var(--space-3); max-width: 420px; margin: var(--space-3) 0; }
 .window-form input { color-scheme: dark; }
+
+/* ── Find a song by artist (the `search` part) ─────────────────────────────────────────────── */
+.search { display: grid; gap: var(--space-2); margin: 0 0 var(--space-4); }
+.search-label { font-size: var(--text-sm); text-transform: uppercase; color: var(--color-ink-2); }
+.search-row { display: flex; align-items: center; gap: var(--space-3); }
+.search-input { flex: 1; min-width: 0; }
+.search-input::-webkit-search-cancel-button { display: none; }
+.search-line { font-size: var(--text-sm); color: var(--color-warm); }
+.search-line:empty { display: none; }
+
+/* ── Reactions under a comment (the `reactions` part): a count each, never who ─────────────── */
+.reactions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: 6px; }
+.reaction {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; min-width: 52px; padding: 0 10px;
+  background: transparent; color: var(--color-ink); border: 1px solid var(--color-field-line); border-radius: 999px;
+  font-size: var(--text-sm); font-variant-numeric: tabular-nums;
+}
+.reaction[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-wash); color: var(--color-accent); }
+.reaction:disabled { opacity: 0.7; }
+.reaction .r-emoji { font-size: 1.05rem; line-height: 1; }
+.reactions-msg { font-size: var(--text-xs); color: var(--color-error); width: 100%; }
+.reactions-msg:empty { display: none; }
+@media (pointer: coarse) { .reaction { min-height: var(--tap); } }
+
+/* ── The voter prize (the `voter-prize` part) ─────────────────────────────────────────────── */
+.voter-prize { max-width: var(--measure); margin: var(--space-4) auto 0; padding-inline: var(--space-5); color: var(--color-warm); }
+.voter-prize-rules .for-review { margin: var(--space-3) 0; padding: var(--space-3) var(--space-3) var(--space-3) var(--space-8); border: 2px dashed var(--color-warm); color: var(--color-warm); list-style: square; }
+
+/* ── The preview site's switcher (never on production: parts.js adds it only off production) ── */
+.preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4); background: var(--color-warm); color: var(--color-warm-ink); font-size: var(--text-xs); }
+.preview-bar ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); list-style: none; margin: 0; padding: 0; }
+.preview-bar a { color: var(--color-warm-ink); display: inline-block; padding: 6px 0; }
+.preview-bar a[aria-current="true"] { font-weight: 600; text-decoration-thickness: 3px; }

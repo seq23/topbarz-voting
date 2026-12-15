@@ -2,14 +2,18 @@
 //      → { track, total, has_more, comments: [{ id, first_name, text, gif, created_at }] }
 //      The newest `limit` (default 20), oldest first, so the newest sits at the bottom. `before`
 //      pages back ("show more"). Only a first name is ever returned; hidden comments never are.
+//      Where reactions are on, each comment also carries `reactions` (counts) and `mine` (the asker's own,
+//      for a valid token; empty for anyone else). Never cached.
 // POST /api/comments — Authorization: Bearer <token>. Body: { track, text?, gif?: { id, url? } }
 //      (text, a GIF, or both) → { comment, comments: <new count> }. 403 voting_closed after the end.
 import { COMMENT_MAX_CHARS, END_SETTING_SQL, LIMITS, START_SETTING_SQL, votingPhase } from "../_lib/config.js";
 import { HttpError, ipHash, json, readJson, route } from "../_lib/http.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../_lib/ratelimit.js";
-import { requireVoter } from "../_lib/token.js";
+import { bearer, requireVoter, verifyVoterToken } from "../_lib/token.js";
 import { cleanText, firstName, parseGif } from "../_lib/validate.js";
 import { holidayOn, partyTrackClause } from "../_lib/party.js";
+import { partsOf } from "../_lib/parts.js";
+import { noReactions, readReactions } from "../_lib/reactions.js";
 import { formatEndsLine } from "../../public/js/logic.js";
 import { HOLIDAY, notOpenWords } from "../../public/js/party-copy.js";
 
@@ -21,6 +25,21 @@ function shape(row) {
     gif: row.gif_id ? { id: row.gif_id, url: row.gif_url } : null,
     created_at: row.created_at,
   };
+}
+
+// Each comment with its reactions. If they cannot be read, the comments still come, without them (the page
+// then shows no reaction buttons): never a made-up zero.
+async function withReactions(request, env, comments) {
+  if (!partsOf(env, request).has("reactions")) return comments;
+  try {
+    const token = bearer(request);
+    const voterId = token ? await verifyVoterToken(env, token) : null;
+    const found = await readReactions(env.DB, comments.map((c) => c.id), voterId ?? 0);
+    return comments.map((c) => ({ ...c, ...found.get(c.id) }));
+  } catch (err) {
+    console.error("comments: reactions unread", err?.message ?? String(err));
+    return comments;
+  }
 }
 
 export const onRequest = route({
@@ -42,7 +61,7 @@ export const onRequest = route({
     ]);
     const rows = rowsRes.results;
     const hasMore = rows.length > limit;
-    return json({ track: slug, total: totalRes.results[0].n, has_more: hasMore, comments: rows.slice(0, limit).reverse().map(shape) });
+    return json({ track: slug, total: totalRes.results[0].n, has_more: hasMore, comments: await withReactions(request, env, rows.slice(0, limit).reverse().map(shape)) });
   },
 
   async POST(context) {
@@ -88,7 +107,7 @@ export const onRequest = route({
     ]);
     maybePrune(context);
     return json({
-      comment: shape({ id: insertRes.results[0].id, name: voter.name, body: text, gif_id: gif?.id ?? null, gif_url: gif?.url ?? null, created_at: at }),
+      comment: { ...shape({ id: insertRes.results[0].id, name: voter.name, body: text, gif_id: gif?.id ?? null, gif_url: gif?.url ?? null, created_at: at }), ...(partsOf(env, request).has("reactions") ? noReactions() : {}) },
       comments: totalRes.results[0].n,
     }, 201);
   },

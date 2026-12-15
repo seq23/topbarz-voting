@@ -3,6 +3,7 @@
 // to text people, and what the final rules and guest terms say about it. Not one
 // "CultureCon" is left in it (tests/smoke.mjs). Off (production), the page is served untouched.
 import { holidayOn } from "./_lib/party.js";
+import { freshPage, withParts } from "./_lib/parts.js";
 import { PARTY_PRIVACY } from "./_lib/party-privacy.js";
 
 export function dressPrivacyPage(response) {
@@ -15,8 +16,10 @@ export function dressPrivacyPage(response) {
     .transform(response);
 }
 
-export async function onRequest(context) {
-  const res = await context.next();
+export const onRequest = async (context) => withParts(context, await privacyPage(context));
+
+async function privacyPage(context) {
+  const res = await freshPage(context);
   if (!holidayOn(context.env) || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
   const dressed = dressPrivacyPage(res);
   const headers = new Headers(dressed.headers);

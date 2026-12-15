@@ -3,6 +3,8 @@
 // the static file; this function serves the same file under every path below it, from the
 // static assets (never a copy of the markup here). Nothing is looked up on the server side:
 // an unknown or private id is the same 200 page, which then shows "Sorry, this song is private".
+import { withParts } from "../_lib/parts.js";
+
 export async function onRequest({ request, env }) {
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   let page = await env.ASSETS.fetch(new Request(new URL("/listen.html", request.url), { method: "GET" }));
@@ -11,5 +13,5 @@ export async function onRequest({ request, env }) {
   const headers = new Headers(page.headers);
   headers.set("content-type", "text/html; charset=utf-8");
   headers.set("cache-control", "public, max-age=60");
-  return new Response(request.method === "HEAD" ? null : page.body, { status: 200, headers });
+  return withParts({ request, env }, new Response(request.method === "HEAD" ? null : page.body, { status: 200, headers }));
 }

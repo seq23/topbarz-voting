@@ -415,12 +415,21 @@ export function safeMediaUrl(url) {
 }
 
 // ── Display order
-// Most-liked first ON SCREEN only (Top Barz, 3 Oct 2026): a sorted copy of what the server sent,
-// highest like count first, the server's order among equals. Counting is untouched.
-export function displayOrder(tracks) {
+// A fresh shuffle on every visit (Scooter, 14 Dec 2026), so no track keeps the top spot: each song gets
+// one random place when this page first sees it, kept in memory only, so the order is steady while the
+// page is open and new on the next visit. A song that turns up later goes to the end. Likes never decide
+// the order, and counting is untouched: this sorts a copy of what the server sent, for display only.
+export function giveShuffleKeys(tracks, keys, random = Math.random) {
+  for (const t of Array.isArray(tracks) ? tracks : []) {
+    if (typeof t?.slug === "string" && !keys.has(t.slug)) keys.set(t.slug, random());
+  }
+  return keys;
+}
+export function displayOrder(tracks, keys) {
+  const keyOf = (t) => (keys instanceof Map && keys.has(t?.slug) ? keys.get(t.slug) : Infinity);
   return (Array.isArray(tracks) ? tracks : [])
-    .map((t, i) => ({ t, i, n: Math.max(0, Number(t?.likes)) || 0 }))
-    .sort((a, b) => b.n - a.n || a.i - b.i)
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => keyOf(a.t) - keyOf(b.t) || a.i - b.i)
     .map((x) => x.t);
 }
 // A reorder waits until the page has been still (no touch, scroll or key) for this long, so a
@@ -442,4 +451,33 @@ export function byLine(template, track) {
 export const CONFIRM_HELD_LINE = "Your likes so far count once you enter the code.";
 export function showConfirm({ holiday, signedIn, meLoaded, confirmed, codesOn, closed }) {
   return holiday === true && signedIn === true && meLoaded === true && confirmed === false && codesOn === true && closed !== true;
+}
+
+// ── Find a song by artist (the `search` part; Scooter, 14 Dec 2026). It runs in the page over the songs
+// already shown, and what is typed goes nowhere. A song matches when every word typed starts a word of its
+// title or of a name on it (many titles are the artist's own name), so "aj" finds "AJ" and never the middle
+// of "Kajal". Capitals, accents, emoji and punctuation do not matter.
+export function searchWords(text) {
+  return String(text ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+// The words a song can be found by: its title and the names on it.
+export function songWords(track) {
+  const names = Array.isArray(track?.people) ? track.people.filter((x) => typeof x === "string") : [];
+  return searchWords([track?.label ?? "", ...names].join(" "));
+}
+// `query` as typed; `words` from songWords. An empty query (or one of only punctuation) matches every song.
+export function songMatches(query, words) {
+  const wanted = searchWords(query);
+  return wanted.every((w) => words.some((have) => have.startsWith(w)));
+}
+// The line under the box: null with nothing typed.
+export function searchLine(query, shown, total) {
+  if (!searchWords(query).length) return null;
+  if (!shown) return "No songs match that name. Check the spelling or clear the search.";
+  return shown === total ? `All ${plural(total, "song")} match.` : `${plural(shown, "song")} of ${total} ${shown === 1 ? "matches" : "match"}.`;
 }

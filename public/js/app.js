@@ -8,11 +8,11 @@ import { HOLIDAY, notOpenWords } from "./party-copy.js";
 import { createGallery } from "./gallery.js";
 import { createGate } from "./gate.js";
 import {
-  byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, formatCountdown, formatCount, formatEndsLine, holdFrom,
+  byLine as byWords, canReorder, countdownSpoken, detectPlatform, displayOrder, giveShuffleKeys, formatCountdown, formatCount, formatEndsLine, holdFrom,
   LIKE_WAIT_MS, likeInitial, likeReduce, likeRequest, likeView, nextPollDelay, plural,
-  CONFIRM_HELD_LINE, rulesEndLine, safeMediaUrl, serverNow, serverTimeOf, shareMessage, showConfirm, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
+  CONFIRM_HELD_LINE, rulesEndLine, searchLine, songMatches, songWords, safeMediaUrl, serverNow, serverTimeOf, shareMessage, showConfirm, slugFromHash, smsHref, syncClock, trackLink, voterRecord, voterTokenLive,
 } from "./logic.js";
-import { createControls, createPlayer } from "./player.js";
+import { announcePlay, createControls, createPlayer } from "./player.js";
 
 const els = {
   status: $("tbz-status"),
@@ -42,7 +42,14 @@ const els = {
   confirm: $("tbz-confirm"),
   confirmGo: $("tbz-confirm-go"),
   confirmText: $("tbz-confirm-text"),
+  search: $("tbz-search"),
+  searchInput: $("tbz-search-input"),
+  searchClear: $("tbz-search-clear"),
+  searchLine: $("tbz-search-line"),
 };
+
+// The parts switched on for this page (functions/_lib/parts.js writes them on <html>).
+const parts = new Set((document.documentElement.dataset.parts ?? "").split(/\s+/).filter(Boolean));
 
 const CONFIRM_WORDS = { text: els.confirmText.textContent, button: els.confirmGo.textContent };
 
@@ -68,7 +75,8 @@ const app = {
   cards: new Map(), // slug → card
   linkApplied: null,
   platform: detectPlatform(navigator),
-  order: null, // slugs as shown (most likes first), held while the page is being touched
+  order: null, // slugs as shown (this visit's shuffle), held while the page is being touched
+  shuffle: new Map(), // each song's random place for this visit; never stored, so every visit is new
   lastInput: null, // mono() of the last touch, scroll or key
 };
 
@@ -100,7 +108,7 @@ const player = createPlayer((slug, audio) => {
   if (!card) return;
   card.audio = audio;
   card.renderAudio();
-});
+}, { onStart: (t) => announcePlay(t.slug) }); // a song's link name is public: it is in every share link
 
 // ── The voter
 function renderWho() {
@@ -189,6 +197,16 @@ function applyOwn(card, generatedAt, stored = loadOwn()) {
 }
 
 // ── Likes
+// A quick heart floats up from the button and fades, once, when a vote counts. Decoration only: no
+// text, hidden from screen readers, removed when its animation ends, and gone for reduced motion.
+function floatHeart(btn) {
+  if (!btn || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const span = h("span", { class: "heart-float", "aria-hidden": "true" }, icon("heart"));
+  span.addEventListener("animationend", () => span.remove(), { once: true });
+  setTimeout(() => span.remove(), 1500);
+  btn.append(span);
+}
+
 // One request per track at a time. Taps while it is on the wire only change what is wanted; when
 // the answer lands, a newer wish goes out. So rapid taps cannot double-vote or stick the button.
 async function pumpLike(card) {
@@ -205,18 +223,20 @@ async function pumpLike(card) {
   try {
     const { data, date } = await api("/api/likes", { method: "POST", token: voter.token, body: { track: card.slug, liked: req.liked } });
     const liked = data.liked === true;
+    const newVote = liked && !card.like.serverLiked && app.confirmed !== false; // counts now: not a vote waiting on its code
     card.like = likeReduce(card.like, { type: "confirmed", liked, likes: data.likes, holdUntil: holdFrom(date, now()) });
     if (liked) app.liked.add(card.slug); else app.liked.delete(card.slug);
     keepOwn(card.slug, { likes: card.like.serverCount }, card.like.holdUntil);
     card.renderLike();
+    if (newVote) floatHeart(card.likeBtn);
     return pumpLike(card);
   } catch (err) {
     card.like = likeReduce(card.like, { type: "failed", message: err.message });
     card.renderLike();
     if (err.status === 401) {
       signOut();
-      card.say("Your saved sign-in stopped working. Confirm your details to like this track.", "error");
-      gate.open({ type: "like", slug: card.slug, liked: req.liked }, card.likeBtn, "Your saved sign-in stopped working. Enter your details again to count this like.");
+      card.say("Your saved sign-in stopped working. Confirm your details, then tap the heart again.", "error");
+      gate.open(null, card.likeBtn, "Your saved sign-in stopped working. Enter your details again, then tap the heart to vote.");
     } else if (err.code === "voting_closed") {
       votingClosedByServer();
     } else if (err.code === "unknown_track") {
@@ -232,7 +252,7 @@ async function pumpLike(card) {
 
 function tapLike(card) {
   if (app.closed || app.notOpen || !app.gateOn) return;
-  if (!app.voter) { gate.open({ type: "like", slug: card.slug, liked: true }, card.likeBtn); return; }
+  if (!app.voter) { gate.open(null, card.likeBtn, "Sign in, then tap the heart again to vote."); return; } // the tap that opens it is not counted or kept
   card.say("");
   card.like = likeReduce(card.like, { type: "tap" });
   card.renderLike();
@@ -319,6 +339,7 @@ const gate = createGate({
     if (!label) return "Then your likes and comments are one tap.";
     if (action.type === "like") return `Your like for ${label} counts the moment you finish.`;
     if (action.type === "comment") return `Your comment for ${label} posts the moment you finish.`;
+    if (action.type === "reaction") return "Your reaction goes up the moment you finish.";
     return `Then you can share the track by ${label}.`;
   },
   async runHeld(action) {
@@ -335,6 +356,10 @@ const gate = createGate({
     if (action.type === "comment") {
       const result = await card.thread.post(action.payload);
       return result.ok ? { ok: true, done: "Comment posted" } : { ok: false };
+    }
+    if (action.type === "reaction") {
+      const result = await card.thread.toggleReaction(action.comment, action.reaction, action.on !== false);
+      return result.ok ? { ok: true, done: "Reaction added" } : { ok: false };
     }
     return { ok: true, done: "You’re in", after: () => openShare(card) };
   },
@@ -357,6 +382,8 @@ const threadContext = {
   },
   onClosed: () => votingClosedByServer(),
   onAuthLost: () => signOut(),
+  reactionsOn: () => parts.has("reactions") && app.gateOn,
+  notOpen: () => app.notOpen,
 };
 
 // ── A track card
@@ -490,8 +517,8 @@ function createCard(track) {
 function renderTracks(tracks, generatedAt) {
   const seen = new Set();
   const stored = loadOwn(); // read once per state, not once per card
-  // Most liked first; the order on screen is kept while the page is being touched.
-  const wanted = displayOrder(tracks);
+  // This visit's shuffle; the order on screen is kept while the page is being touched.
+  const wanted = displayOrder(tracks, giveShuffleKeys(tracks, app.shuffle));
   let order = wanted.map((t) => t?.slug);
   if (app.order !== null && !canReorder(app.lastInput, mono())) {
     const offered = new Set(order);
@@ -520,7 +547,37 @@ function renderTracks(tracks, generatedAt) {
   els.list.removeAttribute("aria-busy");
   els.empty.hidden = !none;
   els.vote.hidden = none;
+  applySearch();
 }
+
+// ── Find a song by name (the `search` part). Only hides cards on this screen: every song keeps its
+// hearts, comments, count, order and audio, and a song playing while hidden keeps playing. What is typed
+// is never sent anywhere and never goes into the address.
+function applySearch() {
+  const on = parts.has("search") && app.cards.size > 0;
+  els.search.hidden = !on;
+  const query = on ? els.searchInput.value : "";
+  let shown = 0;
+  for (const card of app.cards.values()) {
+    const match = songMatches(query, songWords(card.track));
+    card.el.hidden = !match;
+    if (match) shown += 1;
+  }
+  const line = searchLine(query, shown, app.cards.size);
+  els.searchLine.textContent = line ?? "";
+  els.searchClear.hidden = !els.searchInput.value;
+}
+function clearSearch() {
+  if (!els.searchInput.value) return;
+  els.searchInput.value = "";
+  applySearch();
+}
+els.searchInput.addEventListener("input", applySearch);
+els.searchInput.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") { ev.preventDefault(); els.searchInput.blur(); }
+  if (ev.key === "Escape") clearSearch();
+});
+els.searchClear.addEventListener("click", () => { clearSearch(); els.searchInput.focus(); });
 
 // ── Deep links: /#<slug> scrolls to that card and marks it
 function applyDeepLink() {
@@ -531,6 +588,7 @@ function applyDeepLink() {
     card.tag.hidden = !linked;
   }
   const card = slug ? app.cards.get(slug) : null;
+  if (card && card.el.hidden && app.linkApplied !== slug) clearSearch();
   els.linkNote.hidden = !(slug && app.loaded && !card && app.cards.size > 0);
   if (!card || app.linkApplied === slug) return;
   app.linkApplied = slug;

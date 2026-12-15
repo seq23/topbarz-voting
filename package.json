@@ -30,7 +30,8 @@
     "first-run": "node scripts/first-run.mjs",
     "make-partner-logos": "node scripts/make-partner-logos.mjs",
     "clean-test-data": "node scripts/clean-test-data.mjs",
-    "demo-song": "node scripts/demo-song.mjs"
+    "demo-song": "node scripts/demo-song.mjs",
+    "check-analytics": "node scripts/check-analytics.mjs"
   },
   "devDependencies": {
     "qrcode": "^1.5.4",

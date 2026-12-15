@@ -7,7 +7,7 @@ import { api } from "./api.js";
 import { $, h } from "./dom.js";
 import { safeMediaUrl } from "./logic.js";
 import { artworkFor, cleanListen, shareIdFromPath } from "./booth-rules.js";
-import { createControls, createPlayer } from "./player.js";
+import { announcePlay, createControls, createPlayer } from "./player.js";
 import { COPY } from "./listen-copy.js";
 import { festive } from "./festive.js";
 
@@ -35,7 +35,7 @@ const player = createPlayer((slug, audio) => {
   if (app.row?.slug !== slug) return;
   app.row.audio = audio;
   app.row.render();
-});
+}, { onStart: () => announcePlay(null) }); // a play is counted; which song, never (the link is private to whoever holds it)
 
 function createRow(song, slug) {
   const row = { slug, audio: { status: "idle", slow: false, time: 0, duration: 0 } };

@@ -888,7 +888,7 @@ test("/track: Hear your track, a code box that takes TBZ1, tbz 1 or 1 (or an old
   assert.match(js, /err\?\.status === 403 \|\| err\?\.code === "not_attached" \? COPY\.notAttached/, "a 403 is said in words");
   assert.match(js, /body: \{ email: track\.you\.email, public: next \}/, "the share switch sends the email");
   assert.match(js, /"x-email": track\.you\.email/, "so does the artwork, in a header (the body is the picture)");
-  assert.match(js, /import \{ createControls, createPlayer \} from "\.\/player\.js"/, "the vote's player, not a fork");
+  assert.match(js, /import \{[^}]*\bcreateControls\b[^}]*\bcreatePlayer\b[^}]*\} from "\.\/player\.js"/, "the vote's player, not a fork");
   assert.ok(!/new Audio\(/.test(js), "no audio element of its own");
   assert.match(js, /els\.download\.href = track\.download_url/);
   assert.match(html, /<a id="tbz-download" class="btn" download><\/a>/, "a real download link, no href until there is a track");
@@ -943,7 +943,7 @@ test("/listen/<share id>: the artwork or the mark, the name as the title, the vo
   assert.match(html, /<h2 id="tbz-listen-title" class="listen-title" tabindex="-1"><\/h2>/);
   assert.match(html, /<a id="tbz-listen-ig" class="btn" href="https:\/\/www\.instagram\.com\/topbarz\.xyz" rel="noopener"><\/a>/);
   assert.match(html, /<h1 class="slogan">JUMP IN THE BOOTH<\/h1>/);
-  assert.match(js, /import \{ createControls, createPlayer \} from "\.\/player\.js"/, "the vote's player, not a fork");
+  assert.match(js, /import \{[^}]*\bcreateControls\b[^}]*\bcreatePlayer\b[^}]*\} from "\.\/player\.js"/, "the vote's player, not a fork");
   assert.ok(!/new Audio\(/.test(js));
   assert.match(js, /shareIdFromPath\(location\.pathname\)/);
   assert.match(js, /api\(`\/api\/booth\/listen\/\$\{id\}`/);

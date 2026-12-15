@@ -25,12 +25,12 @@ export const PARTY_PRIVACY = {
   <h2>When you vote</h2>
   <ul>
     <li>Your name, email and city, the first time you like, comment or share, and whether you ticked "Send me Top Barz updates" (it starts unticked).</li>
-    <li>We use them to count your vote (one like per song for each email), to email you a 6-digit code so we know the email is yours, to send contest results, to spot unfair voting, and to send updates only if you ticked the box.</li>
+    <li>We use them to count your vote (one like per song for each email), to email you a 6-digit code so we know the email is yours, <span id="tbz-privacy-results">to send contest results,</span> to spot unfair voting, and to send updates only if you ticked the box.</li>
     <li>Your first name shows next to a comment you post. Nothing else.</li>
     <li>A scrambled form of your network address limits repeat sign-ups; the address itself is not stored.</li>
   </ul>
   <h2>Other services</h2>
-  <ul>
+  <ul id="tbz-privacy-services">
     <li>The site is served by Cloudflare.</li>
     <li>Code emails are sent by Resend, which is given your email address to deliver the code.</li>
     <li>GIFs come from GIPHY: a GIF search is sent to GIPHY, and a GIF loads from GIPHY's servers.</li>

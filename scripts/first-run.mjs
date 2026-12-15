@@ -301,8 +301,8 @@ async function playParts() {
   };
   const parts = (t) => /<html[^>]* data-parts="([^"]*)"/.exec(t)?.[1] ?? null;
   const together = await html("/?preview=all");
-  if (parts(together.text) !== "search reactions voter-prize analytics top-voted photo-drift" || !together.text.includes('class="preview-bar"')) fail(`the preview's bare address does not show every part with the switcher (data-parts="${parts(together.text)}")`);
-  for (const [only, needle] of [["search", 'id="tbz-search"'], ["reactions", "data-parts"], ["top-voted", 'id="tbz-order-top"'], ["photo-drift", "data-parts"], ["voter-prize", "Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz."]]) {
+  if (parts(together.text) !== "search reactions voter-prize analytics top-voted" || !together.text.includes('class="preview-bar"')) fail(`the preview's bare address does not show every part with the switcher (data-parts="${parts(together.text)}")`);
+  for (const [only, needle] of [["search", 'id="tbz-search"'], ["reactions", "data-parts"], ["top-voted", 'id="tbz-order-top"'], ["voter-prize", "Voter prize: one eligible voter will win a discounted brunch at Dick &amp; Jane's, courtesy of Top Barz."]]) {
     const r = await html(`/?preview=${only}`);
     if (r.status !== 200 || parts(r.text) !== only || !r.text.includes(needle) || !r.cookie.includes(`tbz_preview=${only}`)) fail(`/?preview=${only} does not show ${only} alone (${r.status}, data-parts="${parts(r.text)}")`);
     if (only !== "voter-prize" && r.text.includes("courtesy of Top Barz")) fail(`/?preview=${only} shows the voter prize`);
@@ -310,10 +310,10 @@ async function playParts() {
   const app = await (await fetch(`${base}/js/app.js`)).text();
   const logic = await (await fetch(`${base}/js/logic.js`)).text();
   const gal = await (await fetch(`${base}/js/gallery.js`)).text();
-  if (!app.includes('orderMode: "shuffled"') || !logic.includes('mode === "top"') || !gal.includes("driftPhotos") || /(placeholder|lorem|coming soon)/i.test(app + gal)) fail("the Top Voted or photo drift scripts are missing or carry a placeholder");
+  if (!app.includes('orderMode: "shuffled"') || !logic.includes('mode === "top"') || /(placeholder|lorem|coming soon)/i.test(app + gal)) fail("the Top Voted script is missing or carry a placeholder");
   const st0 = await req("/api/state");
-  if (/top-voted|photo-drift|orderMode/.test(st0.text)) fail("/api/state mentions the new parts");
-  ok("each preview has its own link and shows only its part (search, reactions, voter prize, Top Voted, photo drift), and the bare address shows them together");
+  if (/top-voted|orderMode/.test(st0.text)) fail("/api/state mentions the new parts");
+  ok("each preview has its own link and shows only its part (search, reactions, voter prize, Top Voted), and the bare address shows them together");
   const rules = await html("/holiday-rules", "tbz_preview=voter-prize");
   for (const want of ["Voter prize (separate from the winning-track prize)", "redeemed within sixty (60) days", "For review: when the 60 days start", "For review: how the voter is drawn", "For review: which voters are eligible", "For review: how and when the voter is notified and announced", "The prize is a discounted brunch at the next Blitz &amp; Bubbles event"]) {
     if (!rules.text.includes(want)) fail(`the official rules on the voter-prize preview lack: ${want}`);

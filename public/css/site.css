@@ -686,8 +686,6 @@ dialog::backdrop { background: var(--color-backdrop); }
 .is-holiday .btn, .is-square-ui .btn { border-radius: 0; }
 /* The GIFs drift by (public/js/gallery.js): no snapping and no centring while they move. */
 .strip.is-drifting { scroll-snap-type: none; }
-/* `photo-drift` part: the next arrow is the cue on a phone, whenever the strip scrolls. */
-html[data-parts~="photo-drift"] .gallery .arrow-next:not([hidden]) { display: grid; }
 .strip.is-drifting li:first-child, .strip.is-drifting li:last-child { margin: 0; }
 /* /track: who has access to the song. */
 .access-line { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--color-ink); }

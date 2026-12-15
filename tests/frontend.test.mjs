@@ -1368,16 +1368,13 @@ test("Top Voted: sorts a copy by the server's like totals, ties keep their shuff
   assert.match(orderLine("top"), /most-voted/);
 });
 
-test("Top Voted and the photo drift are wired: buttons, part gate, search and share links untouched", () => {
+test("Top Voted is wired: buttons, part gate, search and share links untouched", () => {
   const app = fs.readFileSync(path.join(PUBLIC, "js/app.js"), "utf8");
   const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8");
-  const gallery = fs.readFileSync(path.join(PUBLIC, "js/gallery.js"), "utf8");
   assert.match(html, /id="tbz-order-top"[^>]*aria-pressed="false"/);
   assert.match(html, /id="tbz-order"[^>]*hidden/, "hidden until the part is on");
   assert.match(app, /parts\.has\("top-voted"\) \? app\.orderMode : "shuffled"/, "without the part the order is always the shuffle");
   assert.match(app, /orderMode: "shuffled"/, "the default is the shuffle");
   assert.doesNotMatch(app, /localStorage[^;]*orderMode|orderMode[^;]*localStorage/, "the choice is never stored");
   assert.match(app, /applySearch\(\);\n  renderOrder\(\);/, "search still filters after every reorder");
-  assert.ok(gallery.includes("(driftPhotos && phoneWidth())) && photos.length > 1 && !reducedMotion()"), "photos drift only on a phone, never with reduced motion");
-  assert.match(gallery, /prefers-reduced-motion: reduce\)", "\(max-width/, "a changed motion setting rebuilds the strip");
 });

@@ -16,6 +16,7 @@ import { COPY as JOIN } from "../public/js/join-copy.js";
 import { COPY as TEAM } from "../public/js/team-copy.js";
 import { COPY as TRACK } from "../public/js/track-copy.js";
 import { HOLIDAY, notOpenWords } from "../public/js/party-copy.js";
+import { CONTACT_INBOX, SITE_HOST } from "../public/js/site.js";
 import { ROOT } from "./helpers.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -308,13 +309,21 @@ test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are 
   // The two changes to his rules, both in section 5, Sequoia's rulings of 10 Dec 2026: the winner
   // announcement date ("make the winner announcement Mon Dec 21") and the tie-break sentence ("yes add the
   // tie-break line"). Every other word is his.
+  // The third, the domain move of 18 Dec 2026 (topbarz.xyz expired and is parked; topbarz.com is live): the voting
+  // website and the contact address in his two papers are the ones in public/js/site.js. His .txt files keep his
+  // words; the pages say where the site and the inbox are now. Nothing else of his changes.
+  const moved = (t, hosts, inboxes) => {
+    assert.equal(t.split("voting.topbarz.xyz").length - 1, hosts, "his paper names the voting website this many times");
+    assert.equal(t.split("info@topbarz.xyz").length - 1, inboxes, "his paper names the contact address this many times");
+    return t.replaceAll("voting.topbarz.xyz", SITE_HOST).replaceAll("info@topbarz.xyz", CONTACT_INBOX);
+  };
   const ruling = (rel, t) => {
-    if (!rel.endsWith("official-rules.txt")) return t;
+    if (!rel.endsWith("official-rules.txt")) return moved(t, 0, 1);
     const parts = t.split("announce the winner by Thursday, December 17, 2026.");
     assert.equal(parts.length, 2, "his rules name the announcement date once (section 5)");
     const tie = "No unpublished tie-break or replacement-winner rule will be introduced after voting begins.";
     assert.equal(t.split(tie).length, 2, "his section 5 sentence the tie-break follows");
-    return parts.join("announce the winner by Monday, December 21, 2026.").replace(tie, `${tie} If two or more eligible tracks tie for the most valid votes, the tied track that was entered first wins.`);
+    return moved(parts.join("announce the winner by Monday, December 21, 2026.").replace(tie, `${tie} If two or more eligible tracks tie for the most valid votes, the tied track that was entered first wins.`), 2, 1);
   };
   for (const [page, source] of [["public/holiday-rules.html", "docs/holiday-papers/official-rules.txt"], ["public/holiday-terms.html", "docs/holiday-papers/guest-recording-terms.txt"]]) {
     const want = ruling(source, plain(read(source)));
@@ -332,7 +341,8 @@ test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are 
 });
 
 test("the QR sign encodes exactly the sign-up address, and the committed SVG is what the generator makes", async () => {
-  assert.equal(JOIN_URL, "https://voting.topbarz.xyz/join");
+  assert.equal(JOIN_URL, `https://${SITE_HOST}/join`);
+  assert.equal(JOIN_URL, "https://voting.topbarz.com/join", "the printed sign is the .com address");
   assert.equal(read("public/img/join-qr.svg"), await joinQrSvg());
   assert.match(read("public/join-qr.html"), /<img class="qr-code" src="\/img\/join-qr\.svg"/);
 });
@@ -417,7 +427,8 @@ test("the papers are one tap from every guest page while the party is on; the te
   assert.ok(!/not sold, shared/.test(note), "never 'not shared': the winner's prize is arranged with Blitz & Bubbles");
   assert.match(note, /film, photograph and record your session/, "the booth's filming, as the terms say");
   assert.match(note, /href="\/holiday-terms"/);
-  assert.match(note, /info@topbarz\.xyz/, "the contact the rules name");
+  assert.ok(note.includes(`href="mailto:${CONTACT_INBOX}">${CONTACT_INBOX}</a>`), "the contact the rules name");
+  assert.ok(!note.includes("info@topbarz.xyz"), "never the parked address");
   assert.match(note, /18 or older/);
   assert.match(note, /answers to any extra questions/, "the team can add its own sign-up questions (#34): the note covers the answers");
   // Share and the entry are separate choices (rules section 2): the note never says a song stays private until entered.

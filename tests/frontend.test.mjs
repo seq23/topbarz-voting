@@ -1143,7 +1143,7 @@ const SHARED = {
   // The contest entry's page (9 Oct 2026) takes the DOM helpers and the booth's file and email rules.
   "app.js+entry.js": ["dom.js"],
   "entry.js+select.js": ["dom.js"],
-  "booth.js+entry.js": ["booth-rules.js", "dom.js"],
+  "booth.js+entry.js": ["booth-rules.js", "dom.js", "site.js"],
   "entry.js+track.js": ["booth-rules.js", "dom.js"],
   "entry.js+listen.js": ["booth-rules.js", "dom.js"],
   // The holiday party's two pages (17 Nov 2026): /join and /team take the helpers, the festive look

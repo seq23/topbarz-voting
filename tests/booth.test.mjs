@@ -1409,7 +1409,7 @@ test("/track-qr: one big QR that encodes exactly the canonical address + /track,
   // The generator writes this exact file from that exact address (run it again: nothing changes).
   const run = spawnSync(process.execPath, [path.join(ROOT, "scripts/make-track-qr.mjs")], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /encoding https:\/\/voting\.topbarz\.xyz\/track$/m);
+  assert.match(run.stdout, new RegExp(`encoding ${SITE_ORIGIN.replace(/\./g, "\\.")}/track$`, "m"));
   assert.equal(src("public/img/track-qr.svg"), svg, "the committed SVG is what the generator makes");
   assert.equal(JSON.parse(src("package.json")).scripts["make-track-qr"], "node scripts/make-track-qr.mjs");
   assert.ok("qrcode" in JSON.parse(src("package.json")).devDependencies, "the generator's library is a dev dependency, never shipped");

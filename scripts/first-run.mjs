@@ -22,11 +22,12 @@
 // is off there).
 import { PARTY_VOTING_ENDS_AT } from "../functions/_lib/config.js";
 import { HOLIDAY } from "../public/js/party-copy.js";
+import { LIVE_HOSTS } from "../public/js/site.js";
 const PARTY_END = new Date(Date.parse(PARTY_VOTING_ENDS_AT)).toISOString();
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const base = String(arg("url") ?? process.env.FIRST_RUN_URL ?? "").replace(/\/$/, "");
 if (!/^https?:\/\//.test(base)) { console.error("FIRST_RUN FAILED: give the preview address: --url https://… (or FIRST_RUN_URL)"); process.exit(2); }
-if (/voting\.topbarz\.xyz|^https:\/\/topbarz-voting\.pages\.dev/.test(base)) { console.error("FIRST_RUN FAILED: this plays test sign-ups; run it on a preview, never production"); process.exit(2); }
+if (LIVE_HOSTS.includes(new URL(base).hostname) || /^https:\/\/topbarz-voting\.pages\.dev/.test(base)) { console.error("FIRST_RUN FAILED: this plays test sign-ups; run it on a preview, never production"); process.exit(2); }
 
 let step = 0;
 const ok = (what) => console.log(`  ${String(++step).padStart(2)} ok  ${what}`);
@@ -325,8 +326,9 @@ async function playParts() {
   if (!/Google Analytics counts visits and song plays/.test(priv.text) || !priv.text.includes("Global Privacy Control")) fail("the privacy note on the analytics preview does not describe the tracking");
   for (const p of ["/team", "/upload"]) if (/analytics\.js/.test((await html(p)).text)) fail(`${p} loads analytics`);
   const tagFile = await (await fetch(`${base}/js/tag.js`)).text();
-  if (!tagFile.includes('LIVE_HOST = "voting.topbarz.xyz"')) fail("the tag frame's live-site guard is missing");
-  ok("analytics: the privacy note describes it, the staff pages never load it, and it sends only from voting.topbarz.xyz (never from this preview)");
+  const siteFile = await (await fetch(`${base}/js/site.js`)).text();
+  if (!tagFile.includes("LIVE_HOSTS.includes(location.hostname)") || !LIVE_HOSTS.every((h) => siteFile.includes(`"${h}"`))) fail("the tag frame's live-site guard is missing");
+  ok(`analytics: the privacy note describes it, the staff pages never load it, and it sends only from ${LIVE_HOSTS.join(" and ")} (never from this preview)`);
   const st = await req("/api/state");
   if (/reaction/.test(st.text)) fail("/api/state mentions reactions");
   const slug = st.json?.tracks?.[0]?.slug;

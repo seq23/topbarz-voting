@@ -12,6 +12,8 @@ import { VOTER_PRIZE } from "../functions/_lib/voter-prize.js";
 import { cleanPath, pageFacts, playName } from "../public/js/analytics.js";
 import { searchLine, songMatches, songWords } from "../public/js/logic.js";
 import { HOLIDAY } from "../public/js/party-copy.js";
+import { LIVE_HOSTS } from "../public/js/site.js";
+import { pathToFileURL } from "node:url";
 import { ROOT } from "./helpers.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -67,10 +69,47 @@ test("staff pages and the printed signs never load analytics; the public pages a
   for (const f of fs.readdirSync(path.join(ROOT, "public")).filter((x) => x.endsWith(".html"))) assert.doesNotMatch(read(`public/${f}`), /googletagmanager|gtag\/js/, `${f} loads Google directly`);
 });
 
+// Runs public/js/tag.js for real, as the page at `hostname` would (fake browser objects), sends it one page view
+// from its parent page, and says whether it went on to load Google's tag and what it kept in tbzTagLog.
+let tagRun = 0;
+async function runTag(hostname, { framed = true } = {}) {
+  const loaded = [];
+  let onMessage;
+  const win = { postMessage() {}, addEventListener: (type, fn) => { if (type === "message") onMessage = fn; } };
+  win.parent = framed ? { postMessage() {} } : win; // a page opened on its own is its own parent
+  const origin = `https://${hostname}`;
+  Object.assign(globalThis, {
+    window: win,
+    location: { hostname, origin },
+    history: { replaceState() {} },
+    document: { title: "", head: { append: (el) => loaded.push(el.src) }, createElement: () => ({}) },
+  });
+  try {
+    await import(`${pathToFileURL(path.join(ROOT, "public/js/tag.js")).href}?run=${++tagRun}`);
+    onMessage({ source: win.parent, origin, data: { tbz: 1, event: "page_view", page_location: `${origin}/`, page_referrer: "", page_title: "Top Barz | Vote" } });
+    return { loaded, log: win.tbzTagLog };
+  } finally {
+    for (const k of ["window", "location", "history", "document"]) delete globalThis[k];
+  }
+}
+
+test("analytics: the tag loads Google's tag on every live host, and on no other address", async () => {
+  assert.deepEqual([...LIVE_HOSTS].sort(), ["voting.topbarz.com", "voting.topbarz.xyz"], "the two live hosts");
+  for (const host of LIVE_HOSTS) {
+    const r = await runTag(host);
+    assert.equal(r.loaded.length, 1, `${host}: Google's tag loads`);
+    assert.match(r.loaded[0], /^https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-GKE9LGDHK5$/);
+  }
+  for (const host of ["topbarz-voting.pages.dev", "staging.topbarz-voting.pages.dev", "localhost", "topbarz.com", "www.topbarz.com", "evil.voting.topbarz.com", "voting.topbarz.com.evil.example", "voting.topbarz.dev"]) {
+    const r = await runTag(host);
+    assert.deepEqual(r.loaded, [], `${host}: a preview, a stranger or a lookalike never reaches the property's numbers`);
+    assert.equal(r.log.length, 1, `${host}: what it would have sent is still kept for the checks`);
+  }
+  for (const host of LIVE_HOSTS) assert.deepEqual((await runTag(host, { framed: false })).loaded, [], `${host}: opened on its own (not inside a page's frame) it sends nothing`);
+});
+
 test("analytics: the tag sends only from the live site, with the one measurement id, and ads off", () => {
   const tag = read("public/js/tag.js");
-  assert.match(tag, /const LIVE_HOST = "voting\.topbarz\.xyz"/);
-  assert.match(tag, /location\.hostname === LIVE_HOST/);
   assert.match(tag, /if \(!live\) return;/);
   assert.match(tag, /G-GKE9LGDHK5/);
   assert.match(tag, /ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied"/);
@@ -87,12 +126,14 @@ test("analytics: the page address is cleaned: no code, share id, query or fragme
   assert.equal(cleanPath("/track.html"), "/track");
   assert.equal(cleanPath("/team"), "/other");
   assert.equal(cleanPath("/booth/TBZ12"), "/other");
-  const f = pageFacts("https://voting.topbarz.xyz/listen/0a1b2c3d4e5f6a7b?code=TBZ4&email=a%40b.c#x", "https://l.instagram.com/?u=https%3A%2F%2Fvoting.topbarz.xyz%2F&e=secret");
-  assert.deepEqual(f, { page_location: "https://voting.topbarz.xyz/listen", page_referrer: "https://l.instagram.com/", page_title: "Top Barz | Shared song" });
-  assert.equal(pageFacts("https://voting.topbarz.xyz/?q=jane#brian", "https://voting.topbarz.xyz/track?code=1234").page_referrer, "https://voting.topbarz.xyz/track");
-  assert.equal(pageFacts("https://voting.topbarz.xyz/", "").page_referrer, "");
-  assert.equal(pageFacts("https://voting.topbarz.xyz/", "android-app://com.google.android.gm/").page_referrer, "");
-  for (const v of [JSON.stringify(f)]) assert.doesNotMatch(v, /TBZ|code|email|0a1b|secret|#/);
+  for (const host of LIVE_HOSTS) {
+    const f = pageFacts(`https://${host}/listen/0a1b2c3d4e5f6a7b?code=TBZ4&email=a%40b.c#x`, `https://l.instagram.com/?u=https%3A%2F%2F${host}%2F&e=secret`);
+    assert.deepEqual(f, { page_location: `https://${host}/listen`, page_referrer: "https://l.instagram.com/", page_title: "Top Barz | Shared song" }, host);
+    assert.equal(pageFacts(`https://${host}/?q=jane#brian`, `https://${host}/track?code=1234`).page_referrer, `https://${host}/track`);
+    assert.equal(pageFacts(`https://${host}/`, "").page_referrer, "");
+    assert.equal(pageFacts(`https://${host}/`, "android-app://com.google.android.gm/").page_referrer, "");
+    for (const v of [JSON.stringify(f)]) assert.doesNotMatch(v, /TBZ|code|email|0a1b|secret|#/);
+  }
   assert.equal(playName("brian-2"), "brian-2");
   assert.equal(playName("jane@example.com"), null);
   assert.equal(playName("TBZ4 "), null);

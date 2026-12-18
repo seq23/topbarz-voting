@@ -1,6 +1,7 @@
 // The privacy note while the holiday party is on (/privacy; functions/privacy.js writes it into the
 // page). Server-only, so it never weighs on the voting page's scripts. Checked line by line against
 // Scooter's final Official Rules (section 8) and Guest Recording Terms (sections 3, 4 and 7), 10 Dec 2026.
+import { CONTACT_INBOX } from "./config.js";
 export const PARTY_PRIVACY = {
   pageTitle: "Privacy note | Top Barz",
   description: "What the Top Barz Christmas party collects at sign-up and in the vote, why, and who sees it.",
@@ -36,7 +37,7 @@ export const PARTY_PRIVACY = {
     <li>GIFs come from GIPHY: a GIF search is sent to GIPHY, and a GIF loads from GIPHY's servers.</li>
   </ul>
   <h2>Questions, or want your details removed?</h2>
-  <p>Email <a href="mailto:info@topbarz.xyz">info@topbarz.xyz</a>, or message <a href="https://www.instagram.com/topbarz.xyz" rel="noopener">@topbarz.xyz</a> on Instagram.</p>
+  <p>Email <a href="mailto:${CONTACT_INBOX}">${CONTACT_INBOX}</a>, or message <a href="https://www.instagram.com/topbarz.xyz" rel="noopener">@topbarz.xyz</a> on Instagram.</p>
   <p>The contest's <a href="/holiday-rules">official rules</a> say how entries and votes are used (section 8).</p>
   <p><a class="btn btn-small" href="/">Back to the vote</a></p>`,
 };

@@ -3,6 +3,7 @@
 // follow for go-live"). The thank-you, the contest and the prize are his words. {n} in `memberTitle`
 // is the person's place in the list; {name} in `uploading` is the file's name; {entry} in
 // `doneEntry` is the entry number. The page's elements are empty in entry.html and filled from here.
+import { CONTACT_INBOX, SITE_HOST } from "./site.js";
 export const COPY = {
   headline: "Thank you for jumping in the booth",
   thanks: [
@@ -26,7 +27,7 @@ export const COPY = {
     before: "The winner gets two hours of studio time at ",
     studio: { text: "Studio 404", href: "https://www.instagram.com/studio404nyc" },
     middle: ", plus one general admission ticket to CultureCon 2027, provided by Top Barz Inc. Winners should email ",
-    email: "info@topbarz.xyz",
+    email: CONTACT_INBOX,
     after: ".",
   },
   // The only eligibility line on the page; the full restriction is in the official rules (/rules).
@@ -57,10 +58,10 @@ export const COPY = {
   // The four questions Scooter asked for (9 Oct 2026, second preview), in his order; the group answer is his words. The rest follow.
   faq: [
     { q: "How long is the contest?", a: "Voting starts Sunday, October 11, at 10 AM ET and closes that night at 11:59 PM PT." },
-    { q: "What's the prize?", a: "Two hours of studio time at Studio 404, plus one general admission ticket to CultureCon 2027, provided by Top Barz Inc. Winners should email info@topbarz.xyz." },
+    { q: "What's the prize?", a: `Two hours of studio time at Studio 404, plus one general admission ticket to CultureCon 2027, provided by Top Barz Inc. Winners should email ${CONTACT_INBOX}.` },
     { q: "Who can vote?", a: "Anyone with an email address. Each email gets one like per track, and we send a code to confirm it." },
     { q: "What if we recorded in a group?", a: "Please list everyone in the group." },
-    { q: "Where are the official rules?", a: "On the official rules page, voting.topbarz.xyz/rules.", link: { text: "Read the official rules", href: "/rules" } },
+    { q: "Where are the official rules?", a: `On the official rules page, ${SITE_HOST}/rules.`, link: { text: "Read the official rules", href: "/rules" } },
   ],
   submit: "Enter",
   uploading: "Uploading {name}",

@@ -187,3 +187,7 @@ export function verificationStatus(env) {
   if (!env?.RESEND_API_KEY) return { available: false, reason: "no_key" };
   return { available: true };
 }
+
+// Where the site lives (the canonical address, every live host, the contact address): written once in
+// public/js/site.js, which the browser reads too. tests/site-hosts.test.mjs fails if a page or script names another.
+export { SITE_HOST, SITE_ORIGIN, LIVE_HOSTS, MAIN_HOST, MAIN_SITE, CONTACT_INBOX } from "../../public/js/site.js";

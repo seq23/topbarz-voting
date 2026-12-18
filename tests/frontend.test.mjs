@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { softMin } from "./soft-limit.mjs";
 import { VERIFICATION, VOTING_ENDS_AT } from "../functions/_lib/config.js";
+import { CONTACT_INBOX, LIVE_HOSTS, MAIN_HOST, SITE_HOST, SITE_ORIGIN } from "../public/js/site.js";
 import {
   PENDING_KEEP_MS, codeDigits, heldToKeep, pendingRecord, readPending, resendLabel, secondsUntil,
   countdownParts, countdownSpoken, detectPlatform, formatClock, formatCountdown, formatEndsLine, gatePayload, holdFrom,
@@ -37,15 +38,16 @@ const TOKEN = `v2.42.4102444800.${"a".repeat(43)}`; // ends 1 Jan 2100
 
 // ── Share ────────────────────────────────────────────────────────────────────────────────────
 test("share: the message is '<label> wants you to vote on their track from the Top Barz experience' + the track's link", () => {
-  const link = trackLink("https://voting.topbarz.xyz", "brian");
-  assert.equal(link, "https://voting.topbarz.xyz/#brian");
+  for (const host of LIVE_HOSTS) assert.equal(trackLink(`https://${host}`, "brian"), `https://${host}/#brian`, `the link is on the live address the sharer is on: ${host}`);
+  const link = trackLink(SITE_ORIGIN, "brian");
+  assert.equal(link, `${SITE_ORIGIN}/#brian`);
   assert.equal(trackLink("https://staging.topbarz-voting.pages.dev/", "jane-r"), "https://staging.topbarz-voting.pages.dev/#jane-r", "the link is on the site the sharer is on");
-  assert.equal(shareMessage("Brian", link), "Brian wants you to vote on their track from the Top Barz experience https://voting.topbarz.xyz/#brian");
+  assert.equal(shareMessage("Brian", link), `Brian wants you to vote on their track from the Top Barz experience ${SITE_ORIGIN}/#brian`);
   assert.equal(shareMessage("@handle", link).startsWith("@handle wants you to vote on their track"), true, "'their': no pronoun is collected");
 });
 
 test("share: iOS and Android get their own sms: form; a desktop gets none (it copies the link)", () => {
-  const message = shareMessage("Carlos & Damien", trackLink("https://voting.topbarz.xyz", "carlos-damien"));
+  const message = shareMessage("Carlos & Damien", trackLink(SITE_ORIGIN, "carlos-damien"));
   const ios = smsHref("ios", message);
   const android = smsHref("android", message);
   assert.ok(ios.startsWith("sms:&body="), "iOS: sms:&body=");
@@ -866,7 +868,7 @@ test("touch: every control is a thumb-sized target, and has a pressed and an off
   assert.match(cssRule(".tap-inline"), /padding-block: 13px; margin-block: -13px;/, "a link inside a sentence");
   const index = read("index.html");
   assert.equal([...index.matchAll(/<a class="tap-inline"/g)].length, 2);
-  assert.match(/<p class="foot-links">[\s\S]*?<\/p>/.exec(index)[0], /@topbarz\.xyz on Instagram<\/a>\s*<a href="https:\/\/www\.topbarz\.xyz\/">topbarz\.xyz<\/a>\s*<a href="\/privacy">Privacy note<\/a>/);
+  assert.match(/<p class="foot-links">[\s\S]*?<\/p>/.exec(index)[0], new RegExp(`@topbarz\\.xyz on Instagram</a>\\s*<a href="https://${MAIN_HOST.replaceAll(".", "\\.")}/">${MAIN_HOST.replace(/^www\./, "").replaceAll(".", "\\.")}</a>\\s*<a href="/privacy">Privacy note</a>`));
   assert.match(cssRule(".chip"), /min-height: var\(--tap\);/);
   for (const sel of [".btn:active", ".chip:active:not(:disabled)", ".play:active", ".arrow:active:not(:disabled)", ".link-btn:active", ".panel-close:active", ".shot:active img"]) assert.ok(cssRule(sel), `${sel} is styled`);
   for (const sel of [".btn:disabled", ".chip:disabled", ".arrow:disabled", ".link-btn:disabled", ".field input:disabled"]) assert.ok(cssRule(sel), `${sel} is styled`);
@@ -1068,15 +1070,15 @@ test("copy: Top Barz, JUMP IN THE BOOTH, 11:59 PM PDT, for them and their friend
     // October (CultureCon) is PDT; the party's December window is PST, named only by the zone fallback.
     assert.ok(!/\bPST\b/.test(file === "js/logic.js" ? text.replace('"GMT-8": "PST"', "") : text), `${file}: California time on Oct 11 is PDT, never PST`);
     assert.ok(!/them and friends/i.test(text), `${file}: "for them and their friends"`);
-    // The brand name in words is always "Top Barz". (topbarz.xyz and topbarz-voting are addresses.)
-    const words = text.replace(/topbarz\.xyz|topbarz-voting/g, "");
+    // The brand name in words is always "Top Barz". (topbarz.com, topbarz.xyz and topbarz-voting are addresses.)
+    const words = text.replace(/topbarz\.(?:xyz|com)|topbarz-voting/g, "");
     for (const m of words.matchAll(/top[\s_-]*barz/gi)) assert.equal(m[0], "Top Barz", `${file}: "${m[0]}" should be "Top Barz"`);
     // The one exception: the event's own name as Scooter's final rules and terms write it, word for
     // word, inside those two papers ("Top Barz: Jump in The Booth" holiday party).
     const own = /^holiday-(rules|terms)\.html$/.test(file) ? text.replaceAll("“Top Barz: Jump in The Booth”", "") : text;
     for (const m of own.matchAll(/jump\s+in\s+the\s+booth/gi)) assert.equal(m[0], "JUMP IN THE BOOTH", `${file}: the slogan is capitals`);
     // No address of a real person. The only ones are the form's placeholder and the winners' address Scooter named (9 Oct 2026).
-    for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/g)) assert.ok(["you@example.com", "info@topbarz.xyz"].includes(m[0]), `${file}: an email address is on the page: ${m[0]}`);
+    for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/g)) assert.ok(["you@example.com", CONTACT_INBOX].includes(m[0]), `${file}: an email address is on the page: ${m[0]}`);
   }
 
   const index = read("index.html");
@@ -1106,8 +1108,9 @@ test("link preview: Open Graph tags and a 1200x630 image", async () => {
   const index = read("index.html");
   const meta = (prop) => new RegExp(`<meta (?:property|name)="${prop}" content="([^"]+)">`).exec(index)?.[1];
   assert.equal(meta("og:title"), "Vote for your favorite CultureCon track | Top Barz");
-  assert.equal(meta("og:url"), "https://voting.topbarz.xyz/");
-  assert.equal(meta("og:image"), "https://voting.topbarz.xyz/img/og.png");
+  assert.equal(meta("og:url"), `${SITE_ORIGIN}/`);
+  assert.equal(meta("og:image"), `${SITE_ORIGIN}/img/og.png`);
+  assert.equal(SITE_ORIGIN, "https://voting.topbarz.com", "link previews point at the .com address");
   assert.equal(meta("twitter:card"), "summary_large_image");
   assert.ok(meta("og:description")?.trim() && meta("og:image:alt"));
   softMin(meta("og:description").length, 40, "og:description length"); // our own words: warns, never fails (no-petty-tests)
@@ -1140,7 +1143,7 @@ const SHARED = {
   // The contest entry's page (9 Oct 2026) takes the DOM helpers and the booth's file and email rules.
   "app.js+entry.js": ["dom.js"],
   "entry.js+select.js": ["dom.js"],
-  "booth.js+entry.js": ["booth-rules.js", "dom.js"],
+  "booth.js+entry.js": ["booth-rules.js", "dom.js", "site.js"],
   "entry.js+track.js": ["booth-rules.js", "dom.js"],
   "entry.js+listen.js": ["booth-rules.js", "dom.js"],
   // The holiday party's two pages (17 Nov 2026): /join and /team take the helpers, the festive look
@@ -1162,7 +1165,7 @@ const SHARED = {
 // The scripts of the two vote-side pages (the same eleven files as before the booth existed),
 // and the scripts that belong only to the booth's three pages (/booth, /track, /listen).
 const VOTE_SCRIPTS = ["api.js", "app.js", "comments.js", "dom.js", "gallery.js", "gate.js", "logic.js", "pick.js", "player.js", "reactions.js", "select-copy.js", "select.js"];
-const BOOTH_ONLY_SCRIPTS = ["booth-copy.js", "booth-rules.js", "booth.js", "listen-copy.js", "listen.js", "track-copy.js", "track.js"];
+const BOOTH_ONLY_SCRIPTS = ["booth-copy.js", "booth-rules.js", "booth.js", "listen-copy.js", "listen.js", "site.js", "track-copy.js", "track.js"];
 // … and the three scripts that belong only to the contest entry page (/entry).
 const ENTRY_SCRIPTS = ["entry-copy.js", "entry-rules.js", "entry.js"];
 // … and the scripts of the holiday party (17 Nov 2026): the festive look and its words, the
@@ -1252,7 +1255,8 @@ test("safety: text is never written as markup, nothing runs inline, and the page
     assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html), `${page}: no inline script`);
     assert.ok(!/<style\b|\sstyle="/.test(html), `${page}: no inline style`);
     assert.ok(!/\son[a-z]+="/.test(html), `${page}: no inline handlers`);
-    assert.ok(!/(?:src|href)="https?:\/\/(?!www\.topbarz\.xyz\/|www\.instagram\.com\/topbarz\.xyz|voting\.topbarz\.xyz\/|docs\.google\.com\/document\/d\/1VqrGTQdvbFbqno4Wx_J5xC6PlFBHFdTdTeMalDTueks\/edit")/.test(html), `${page}: nothing is loaded from another site (the one link out is the official rules, on /entry)`);
+    const esc = (h) => h.replaceAll(".", "\\.");
+    assert.ok(!new RegExp(`(?:src|href)="https?://(?!${esc(MAIN_HOST)}/|www\\.instagram\\.com/topbarz\\.xyz|${esc(SITE_HOST)}/|docs\\.google\\.com/document/d/1VqrGTQdvbFbqno4Wx_J5xC6PlFBHFdTdTeMalDTueks/edit")`).test(html), `${page}: nothing is loaded from another site (the one link out is the official rules, on /entry)`);
   }
   const headers = read("_headers");
   const csp = /Content-Security-Policy: (.+)/.exec(headers)?.[1] ?? "";

@@ -1,8 +1,9 @@
 // Every word of copy on the engineer's page (/upload, the upload station; /booth until 9 Dec 2026), in ONE place: edit this object and nothing else.
 //   {name} in `uploading` becomes the file's name. The page's elements are empty in booth.html.
+import { SITE_HOST } from "./site.js";
 export const COPY = {
   headline: "Upload station",
-  intro: "Drop the finished file here. You get one code for everyone on the song (like TBZ1): read it to them. They scan the QR sign, enter that same code at voting.topbarz.xyz/track and hear and download their song.",
+  intro: `Drop the finished file here. You get one code for everyone on the song (like TBZ1): read it to them. They scan the QR sign, enter that same code at ${SITE_HOST}/track and hear and download their song.`,
   dashboard: "← Team dashboard",
   zone: "Drop the file here, or tap to choose",
   zoneHint: "WAV, MP3, M4A, AIFF or FLAC, up to 100 MB",

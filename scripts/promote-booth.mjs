@@ -15,6 +15,7 @@
 // again: the same bytes are the same key, the slug never changes, a label given once is kept.
 // Only vote_opt_in is read from booth_people: no email leaves the table here.
 import { execFile } from "node:child_process";
+import { SITE_ORIGIN } from "../public/js/site.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,7 +26,7 @@ import { assignSlugs, slugify } from "./lib/names.mjs";
 
 const run = promisify(execFile);
 const TYPES = { wav: "audio/wav", mp3: "audio/mpeg", m4a: "audio/mp4", aif: "audio/aiff", aiff: "audio/aiff", flac: "audio/flac" };
-const SITE = { production: "https://voting.topbarz.xyz", preview: "https://staging.topbarz-voting.pages.dev", local: "http://localhost:8788" };
+const SITE = { production: SITE_ORIGIN, preview: "https://staging.topbarz-voting.pages.dev", local: "http://localhost:8788" };
 
 stopOnError();
 const args = parseArgs(process.argv.slice(2), { env: "value", code: "value", label: "value", "dry-run": "flag" });

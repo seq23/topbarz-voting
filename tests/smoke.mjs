@@ -6,6 +6,7 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import { CONTACT_INBOX } from "../public/js/site.js";
 import os from "node:os";
 import path from "node:path";
 import { signTeamToken } from "../functions/_lib/team.js";
@@ -483,7 +484,7 @@ try {
   ok(shortRules.includes("potential winner") && !/most likes when voting closes wins|One like per track for each email/.test(shortRules), "the voting page's short rules are the official rules in brief, CultureCon's lines gone");
   const priv = await fetch(base + "/privacy");
   const privText = await priv.text();
-  ok(priv.status === 200 && !/culturecon/i.test(privText) && !privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team") && privText.includes('href="/holiday-terms"') && privText.includes("info@topbarz.xyz"), "with the party on, /privacy is the party's note (what /join collects, who sees it, the guest terms, the contact the rules name) with no CultureCon and no DRAFT");
+  ok(priv.status === 200 && !/culturecon/i.test(privText) && !privText.includes("DRAFT") && privText.includes("phone number") && privText.includes("signed-in Top Barz team") && privText.includes('href="/holiday-terms"') && privText.includes(CONTACT_INBOX), "with the party on, /privacy is the party's note (what /join collects, who sees it, the guest terms, the contact the rules name) with no CultureCon and no DRAFT");
   // The words editor (Scooter, 11 Dec 2026: "it reflect once i hit save"): a save is on both pages at the
   // next load, as text; the locked lines stay; a member without the right is refused; put back = as shipped.
   const crew = { "content-type": "application/json", authorization: `Bearer ${crewToken}` };

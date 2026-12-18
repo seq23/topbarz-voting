@@ -1,11 +1,11 @@
 // Runs inside /tag, the empty frame public/js/analytics.js puts on the public pages. It is the only place
 // Google's tag ever loads. It sends only what the page posts to it, field by field, and only from the live
-// site (voting.topbarz.xyz), so previews and tests never reach the property's numbers: off the live site it
+// site (any host in LIVE_HOSTS, public/js/site.js: voting.topbarz.com and voting.topbarz.xyz), so previews and tests never reach the property's numbers: off the live site it
 // keeps what it would have sent in `window.tbzTagLog`, for the checks (scripts/check-analytics.mjs).
+import { LIVE_HOSTS } from "./site.js";
 const MEASUREMENT_ID = "G-GKE9LGDHK5";
-const LIVE_HOST = "voting.topbarz.xyz";
 const EVENTS = new Set(["page_view", "track_play"]);
-const live = location.hostname === LIVE_HOST && window.parent !== window;
+const live = LIVE_HOSTS.includes(location.hostname) && window.parent !== window;
 window.tbzTagLog = [];
 
 window.dataLayer = window.dataLayer || [];

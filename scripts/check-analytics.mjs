@@ -8,8 +8,8 @@
 //       Off the live site the tag must send nothing: any request to Google fails the run. The frame's own
 //       record of what it would have sent is read and checked field by field.
 //   node scripts/check-analytics.mjs --url http://127.0.0.1:<port> --as-live
-//       The live behaviour, without touching his numbers: the browser is told that voting.topbarz.xyz is
-//       this local server, so Google's real tag loads and runs exactly as on the live site, and every
+//       The live behaviour, without touching his numbers: the browser is told that the live address
+//       (public/js/site.js; add --host voting.topbarz.xyz to check the other live host) is this local server, so Google's real tag loads and runs exactly as on the live site, and every
 //       collect request it makes is caught here and answered locally (never reaching Google). Fails on any
 //       made-up detail in any of them (plain, URL-encoded, base64 or SHA-256), and unless a page_view and a
 //       track_play were both sent.
@@ -19,13 +19,17 @@
 // Prints one line starting CHECK_ANALYTICS OK, or CHECK_ANALYTICS FAILED: <why> (exit 1).
 // Needs Playwright: npm install --no-save --ignore-scripts playwright@1.62.1 (and npx playwright install chromium once).
 import { createHash } from "node:crypto";
+import { LIVE_HOSTS, SITE_ORIGIN } from "../public/js/site.js";
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
-const LIVE = "https://voting.topbarz.xyz";
+const LIVE = SITE_ORIGIN;
+// --host picks which live address --as-live pretends to be (default: the canonical one). Only a live host is accepted.
+const liveHost = arg("host") ?? new URL(SITE_ORIGIN).hostname;
 const production = arg("env") === "production";
 const asLive = process.argv.includes("--as-live");
 const given = String(arg("url") ?? (production ? LIVE : "")).replace(/\/$/, "");
 const fail = (why) => { console.error(`CHECK_ANALYTICS FAILED: ${why}`); process.exit(1); };
+if (!LIVE_HOSTS.includes(liveHost)) fail(`--host must be one of ${LIVE_HOSTS.join(", ")}`);
 if (!/^https?:\/\//.test(given)) fail("give an address: --url <preview or local>, or --env production");
 
 let chromium;
@@ -42,9 +46,9 @@ needles.push(sha(`+1${FAKE.phone}`), sha(`1${FAKE.phone}`), encodeURIComponent(F
 const leaks = (text) => needles.filter((n) => n && text.toLowerCase().includes(n.toLowerCase()));
 
 const port = asLive ? new URL(given).port || "80" : "";
-const base = asLive ? `http://voting.topbarz.xyz:${port}` : given;
+const base = asLive ? `http://${liveHost}:${port}` : given;
 // CHECK_ANALYTICS_CHROMIUM: a Chromium already on this machine, when Playwright's own is not downloaded.
-const browser = await chromium.launch({ ...(process.env.CHECK_ANALYTICS_CHROMIUM ? { executablePath: process.env.CHECK_ANALYTICS_CHROMIUM } : {}), args: asLive ? [`--host-resolver-rules=MAP voting.topbarz.xyz ${new URL(given).hostname}`] : [] });
+const browser = await chromium.launch({ ...(process.env.CHECK_ANALYTICS_CHROMIUM ? { executablePath: process.env.CHECK_ANALYTICS_CHROMIUM } : {}), args: asLive ? [`--host-resolver-rules=MAP ${liveHost} ${new URL(given).hostname}`] : [] });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const google = []; // every request to a Google host: { url, body, status }
 const GOOGLE = /(^|\.)(google-analytics\.com|analytics\.google\.com|googletagmanager\.com|doubleclick\.net|google\.com)$/;

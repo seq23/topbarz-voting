@@ -2,7 +2,7 @@ name = "topbarz-voting"
 compatibility_date = "2026-09-25"
 pages_build_output_dir = "public"
 
-# ── PRODUCTION (branch `main` → https://topbarz-voting.pages.dev and voting.topbarz.xyz) ──────────
+# ── PRODUCTION (branch `main` → https://topbarz-voting.pages.dev and voting.topbarz.com and voting.topbarz.xyz) ──────────
 # The voting end time is NOT here: it lives in functions/_lib/config.js (one place). Production
 # must never carry VOTING_ENDS_AT or ALLOW_END_OVERRIDE (tests/config.test.mjs fails if it does).
 [vars]

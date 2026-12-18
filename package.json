@@ -23,6 +23,7 @@
     "backup-songs": "node scripts/backup-songs.mjs",
     "promote-booth": "node scripts/promote-booth.mjs",
     "promote-entry": "node scripts/promote-entry.mjs",
+    "sync-origin": "node scripts/sync-site-origin.mjs",
     "make-track-qr": "node scripts/make-track-qr.mjs",
     "make-join-qr": "node scripts/make-join-qr.mjs",
     "add-team": "node scripts/add-team.mjs",

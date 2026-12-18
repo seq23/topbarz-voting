@@ -21,6 +21,7 @@ import { COPY } from "../public/js/entry-copy.js";
 import { MAX_MEMBERS, checkEntry, cleanPhone as pagePhone, cleanText as pageText, entryBody, entryView, failureWords } from "../public/js/entry-rules.js";
 import { MAX_UPLOAD_BYTES, UPLOAD_EXTENSIONS, cleanEmail as pageEmail } from "../public/js/booth-rules.js";
 import { entriesCsv, entryMembersCsv } from "../scripts/export.mjs";
+import { CONTACT_INBOX } from "../public/js/site.js";
 import { ROOT, acceptedBeforeLimit, call, freshIp, makeEnv } from "./helpers.mjs";
 
 const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -401,7 +402,7 @@ test("the words: the thank-you, the contest and the prize are Scooter's; the bra
   assert.deepEqual(COPY.agree, { before: "I agree to the ", link: "official rules", href: "/rules", after: "" }, "\"I agree to the official rules\", with \"official rules\" linked to /rules");
   assert.equal(COPY.zone, "Upload your Top Barz song");
   const prize = COPY.prize;
-  assert.equal(prize.before + prize.studio.text + prize.middle + prize.email + prize.after, "The winner gets two hours of studio time at Studio 404, plus one general admission ticket to CultureCon 2027, provided by Top Barz Inc. Winners should email info@topbarz.xyz.", "the prize is one paragraph");
+  assert.equal(prize.before + prize.studio.text + prize.middle + prize.email + prize.after, "The winner gets two hours of studio time at Studio 404, plus one general admission ticket to CultureCon 2027, provided by Top Barz Inc. Winners should email info@topbarz.com.", "the prize is one paragraph");
   assert.equal(prize.studio.href, "https://www.instagram.com/studio404nyc", "Studio 404 links to the studio's Instagram");
   assert.ok(!src("public/entry.html").includes("<ul"), "no split-up prize lines");
   assert.match(src("public/css/site.css"), /\.faq p \{ color: var\(--color-warm\); \}/, "FAQ answers are orange");
@@ -416,7 +417,7 @@ test("the words: the thank-you, the contest and the prize are Scooter's; the bra
   for (const label of [COPY.firstName, COPY.lastName, COPY.city, COPY.email, COPY.phone]) assert.ok(label);
   const all = src("public/js/entry-copy.js") + src("public/entry.html") + src("public/js/entry.js") + src("public/js/entry-rules.js");
   assert.ok(!/spit\s+(your|ur|yo)\s+bars/i.test(all), 'never "spit your bars"');
-  for (const m of all.replace(/topbarz\.xyz|topbarz-voting/g, "").matchAll(/top[\s_-]*barz/gi)) assert.equal(m[0], "Top Barz");
+  for (const m of all.replace(/topbarz\.(?:xyz|com)|topbarz-voting/g, "").matchAll(/top[\s_-]*barz/gi)) assert.equal(m[0], "Top Barz");
   for (const m of all.matchAll(/jump\s+in\s+the\s+booth/gi)) assert.equal(m[0], "JUMP IN THE BOOTH");
   assert.ok(!/\bPST\b|\bEST\b/.test(all), "Oct 11 is daylight time: ET, never EST");
   assert.ok(src("functions/_lib/config.js").includes('"2026-10-11T14:00:00Z"'), "10 AM ET on Oct 11 is 14:00 UTC");
@@ -446,7 +447,7 @@ test("the rules page (/rules): the official rules in the site's own page, no dra
   assert.match(html, /<h2 class="page-title">Official Rules<\/h2>/);
   assert.ok(html.includes("Only tracks recorded at the Top Barz Studio Experience at CultureCon are eligible: edited, re-recorded or any other tracks are not eligible."));
   assert.ok(html.includes("The uploaded file must be the exact track that appears on the voting platform"));
-  assert.ok(html.includes("2 (two) free hours of studio time") && html.includes("provided by Top Barz Inc.") && html.includes("info@topbarz.xyz"));
+  assert.ok(html.includes("2 (two) free hours of studio time") && html.includes("provided by Top Barz Inc.") && html.includes(CONTACT_INBOX) && !html.includes("info@topbarz.xyz"), "the rules name the live contact address, never the parked one");
   assert.ok(!/NOT FOR PUBLICATION|DRAFT|\[(?:OPEN|VERIFY|TOP BARZ|LEGAL|INSERT|Studio 404 comment)|docs\.google|authuser/.test(html), "no review notes, no private Google link");
   assert.ok(!/spit your bars/i.test(html));
 });

@@ -7,7 +7,7 @@
 #      https://staging.topbarz-voting.pages.dev (its own D1 and R2: test tracks, test votes).
 #      Then the live check (scripts/smoke-live.mjs). If it fails, production is not touched.
 #   2. PRODUCTION — production database migrated, `--branch main` →
-#      https://topbarz-voting.pages.dev and voting.topbarz.xyz. Then the same live check.
+#      https://topbarz-voting.pages.dev and voting.topbarz.com and voting.topbarz.xyz. Then the same live check.
 # workflow_dispatch re-ships main's head (or a given sha) the same way; it is refused unless that
 # sha has a green Validate run. `~/bin/land` waits for this run after a merge; it never races it.
 name: Deploy

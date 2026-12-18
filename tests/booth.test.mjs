@@ -28,6 +28,7 @@ import { signVoterToken } from "../functions/_lib/token.js";
 import { isScooterTaylor, isTestName } from "../functions/_lib/exclusions.js";
 import { computeTally } from "../functions/_lib/tally.js";
 import { COPY as BOOTH_COPY } from "../public/js/booth-copy.js";
+import { LIVE_HOSTS, SITE_HOST, SITE_ORIGIN } from "../public/js/site.js";
 import {
   ART_SIDE, CODE_LENGTH, EMAIL_MAX as PAGE_EMAIL_MAX, MAX_UPLOAD_BYTES, UPLOAD_EXTENSIONS, artworkFor, cleanEmail as pageCleanEmail, cleanListen, cleanPeople, cleanTrack, codeFrom as pageCodeFrom, codeFromSearch, codeGroups, formatSize, openedWords, peopleWords, refuseFile, safeArtUrl, safeBoothUrl, shareIdFromPath, shareRoute, squareCrop, todayRows, uploadFailure, voteWords, isCode as pageIsCode,
 } from "../public/js/booth-rules.js";
@@ -992,7 +993,7 @@ test("a share id is 16 hex characters from the platform's random source: never t
   assert.ok(!/code/.test(shareId.toString()), "the code is not in the id's making");
   for (const good of ["0123456789abcdef", "ffffffffffffffff"]) assert.equal(isShareId(good), true, good);
   for (const bad of ["2468", "0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", " 0123456789abcdef", "0123456789abcdeg", "", null, 1234567890123456]) assert.equal(isShareId(bad), false, String(bad));
-  assert.equal(listenLink("https://voting.topbarz.xyz", "0123456789abcdef"), "https://voting.topbarz.xyz/listen/0123456789abcdef");
+  for (const host of LIVE_HOSTS) assert.equal(listenLink(`https://${host}`, "0123456789abcdef"), `https://${host}/listen/0123456789abcdef`, `a song link opens on whichever live address the page is at: ${host}`);
   assert.equal(listenLink("http://localhost:8788/", "0123456789abcdef"), "http://localhost:8788/listen/0123456789abcdef");
   assert.equal(shareIdFromPath("/listen/0123456789abcdef"), "0123456789abcdef");
   assert.equal(shareIdFromPath("/listen/0123456789abcdef/"), "0123456789abcdef");
@@ -1365,8 +1366,10 @@ test("POST /api/booth/tracks/<code>/art: a JPEG or PNG by type AND first bytes, 
   assert.deepEqual(squareCrop(640, 640), { sx: 0, sy: 0, side: 640, out: 640 });
   assert.deepEqual(squareCrop(0, 0), { sx: 0, sy: 0, side: 1, out: 1 });
   assert.equal(ART_SIDE, 1024);
-  assert.deepEqual(artworkFor("/media/booth/art/abababababababab-0123456789.jpg", "https://voting.topbarz.xyz/track"), [{ src: "https://voting.topbarz.xyz/media/booth/art/abababababababab-0123456789.jpg", sizes: "1024x1024", type: "image/jpeg" }]);
-  assert.deepEqual(artworkFor(null, "https://voting.topbarz.xyz/track"), []);
+  for (const host of LIVE_HOSTS) {
+    assert.deepEqual(artworkFor("/media/booth/art/abababababababab-0123456789.jpg", `https://${host}/track`), [{ src: `https://${host}/media/booth/art/abababababababab-0123456789.jpg`, sizes: "1024x1024", type: "image/jpeg" }], host);
+    assert.deepEqual(artworkFor(null, `https://${host}/track`), []);
+  }
   const player = src("public/js/player.js");
   assert.match(player, /const artwork = Array\.isArray\(track\.artwork\) && track\.artwork\.length \? \{ artwork: track\.artwork \} : \{\};/);
   assert.match(player, /new MediaMetadata\(\{ title: [^}]*, \.\.\.artwork \}\)/, "the lock screen gets the artwork when there is one");
@@ -1374,8 +1377,8 @@ test("POST /api/booth/tracks/<code>/art: a JPEG or PNG by type AND first bytes, 
 });
 
 test("the share message and how it goes: the sheet when there is one, else a text on a phone, else the clipboard", () => {
-  const link = "https://voting.topbarz.xyz/listen/0123456789abcdef";
-  assert.equal(boothShareMessage(TRACK_COPY.shareMessage, link), "I made a song at the Top Barz experience. Check it out: https://voting.topbarz.xyz/listen/0123456789abcdef");
+  const link = `${SITE_ORIGIN}/listen/0123456789abcdef`;
+  for (const host of LIVE_HOSTS) assert.equal(boothShareMessage(TRACK_COPY.shareMessage, `https://${host}/listen/0123456789abcdef`), `I made a song at the Top Barz experience. Check it out: https://${host}/listen/0123456789abcdef`);
   assert.equal(shareRoute({ share: () => {} }, "desktop"), "share", "a browser with a share sheet uses it, wherever it is");
   assert.equal(shareRoute({ share: () => {} }, "ios"), "share");
   assert.equal(shareRoute({}, "ios"), "sms");
@@ -1388,14 +1391,15 @@ test("the share message and how it goes: the sheet when there is one, else a tex
   assert.equal(smsHref("desktop", "x"), null);
 });
 
-test("/track-qr: one big QR that encodes exactly https://voting.topbarz.xyz/track, the line under it, the address in words; no script", () => {
+test("/track-qr: one big QR that encodes exactly the canonical address + /track, the line under it, the address in words; no script", () => {
   const html = src("public/track-qr.html");
   const svg = src("public/img/track-qr.svg");
-  assert.equal(TRACK_URL, "https://voting.topbarz.xyz/track");
-  assert.match(html, /<img class="qr-code" src="\/img\/track-qr\.svg" width="37" height="37" alt="QR code that opens voting\.topbarz\.xyz\/track">/);
+  assert.equal(TRACK_URL, `${SITE_ORIGIN}/track`);
+  assert.equal(TRACK_URL, "https://voting.topbarz.com/track", "the printed sign is the .com address");
+  assert.ok(html.includes(`<img class="qr-code" src="/img/track-qr.svg" width="37" height="37" alt="QR code that opens ${SITE_HOST}/track">`));
   assert.equal([...html.matchAll(/<img\b/g)].length, 2, "the logo and the one QR");
   assert.match(html, /<p class="qr-text">Scan\. Enter the code your engineer gives you \(like TBZ1\)\. Hear and download your track\.<\/p>/);
-  assert.match(html, /<p class="qr-url">https:\/\/voting\.topbarz\.xyz\/track<\/p>/);
+  assert.ok(html.includes(`<p class="qr-url">${SITE_ORIGIN}/track</p>`));
   assert.ok(!/<script/.test(html), "no script on the sign");
   assert.match(html, /<meta name="robots" content="noindex">/);
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 37 37" shape-rendering="crispEdges">/, "a 29-module QR (version 3) with a 4-module quiet zone");
@@ -1405,7 +1409,7 @@ test("/track-qr: one big QR that encodes exactly https://voting.topbarz.xyz/trac
   // The generator writes this exact file from that exact address (run it again: nothing changes).
   const run = spawnSync(process.execPath, [path.join(ROOT, "scripts/make-track-qr.mjs")], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /encoding https:\/\/voting\.topbarz\.xyz\/track$/m);
+  assert.match(run.stdout, new RegExp(`encoding ${SITE_ORIGIN.replace(/\./g, "\\.")}/track$`, "m"));
   assert.equal(src("public/img/track-qr.svg"), svg, "the committed SVG is what the generator makes");
   assert.equal(JSON.parse(src("package.json")).scripts["make-track-qr"], "node scripts/make-track-qr.mjs");
   assert.ok("qrcode" in JSON.parse(src("package.json")).devDependencies, "the generator's library is a dev dependency, never shipped");

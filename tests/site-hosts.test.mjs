@@ -76,3 +76,11 @@ test("first-run refuses every live host (and the Pages address) before touching 
     assert.match(r.stderr, /FIRST_RUN FAILED: this plays test sign-ups; run it on a preview, never production/, url);
   }
 });
+
+test("check-analytics --as-live only pretends to be a live host", () => {
+  const run = (host) => spawnSync(process.execPath, ["scripts/check-analytics.mjs", "--url", "http://127.0.0.1:9", "--as-live", "--host", host], { cwd: ROOT, encoding: "utf8", timeout: 20000 });
+  const bad = run("evil.example");
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /--host must be one of/);
+  for (const h of LIVE_HOSTS) assert.doesNotMatch(run(h).stderr, /--host must be one of/, h);
+});

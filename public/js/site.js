@@ -9,6 +9,11 @@
 export const SITE_HOST = "voting.topbarz.com";
 export const SITE_ORIGIN = `https://${SITE_HOST}`;
 export const LIVE_HOSTS = ["voting.topbarz.com", "voting.topbarz.xyz"];
+// Hosts that send every visit to the same page on SITE_ORIGIN (Sequoia, 20 Dec 2026: "redirect everything to
+// .com so there is no break in usage and flow and experience ... while leaving the possibility for .xyz to be
+// re turned on in the future"). A temporary redirect (302/307), never a permanent one, so a browser never
+// remembers it: to turn .xyz back on as a working twin, empty this list; nothing else changes.
+export const REDIRECT_HOSTS = ["voting.topbarz.xyz"];
 export const MAIN_HOST = "www.topbarz.com"; // the main site; it serves on both .com and .xyz
 export const MAIN_SITE = `https://${MAIN_HOST}/`;
 export const CONTACT_INBOX = "info@topbarz.com";

@@ -5,7 +5,7 @@
 // on the server: the file is made from D1 at the moment of the tap.
 import { END_SETTING_SQL, START_SETTING_SQL, votingPhase } from "./config.js";
 import { teamSongs } from "./contest.js";
-import { guestFlags, laneOf, partyTrackClause } from "./party.js";
+import { guestFlags, laneOf, PARTY_TRACK_PREFIX, partyTrackClause } from "./party.js";
 import { ANSWERS_SQL, ASKED_SQL } from "./questions.js";
 import { countedLikesClause } from "./state.js";
 
@@ -81,6 +81,21 @@ export const votesSql = (env, endsAtMs) => `SELECT t.id AS track_id,
 export const VOTES_HEADER = ["track_id", "song_code", "vote_time_utc", "voter_id", "city"];
 export const voteRows = (rows) => rows.map((r) => [r.track_id, r.song_code ?? "", r.vote_time, r.voter_id, r.city ?? ""]);
 
+// ── The voters (Scooter, 20 Dec 2026: "the full list of everyone who voted in the Top Barz holiday
+// contest, one row per person ... the name, email, city, and whether they checked the box to get Top
+// Barz updates when they voted. Please keep the contact details in the backend and don't publish
+// anything"). One row per voter who liked a holiday song at least once (a booth song, undone likes
+// included: they voted), signed-in team only, made at the tap like the line file. "Vote counted"
+// says whether their likes count on the page (email code entered before the close, not flagged).
+export const votersSql = (env, endsAtMs) => `SELECT v.id, v.name, v.email, v.city, v.marketing_opt_in,
+  MIN(e.created_at) AS first_vote,
+  CASE WHEN ${countedLikesClause(env, "e", endsAtMs)} THEN 1 ELSE 0 END AS counted
+  FROM voters v JOIN like_events e ON e.voter_id = v.id JOIN tracks t ON t.id = e.track_id
+  WHERE e.action = 'like' AND t.source_name LIKE '${PARTY_TRACK_PREFIX}%'
+  GROUP BY v.id ORDER BY first_vote, v.id`;
+export const VOTERS_HEADER = ["Name", "Email", "City", "Wants Top Barz updates", "Vote counted", "First vote (UTC)"];
+export const voterRows = (rows) => rows.map((r) => [r.name, r.email, r.city, Number(r.marketing_opt_in) === 1 ? "yes" : "no", Number(r.counted) === 1 ? "yes" : "no", r.first_vote ?? ""]);
+
 const stamp = (now) => new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, "-");
 const csvResponse = (body, name) => new Response(body, {
   status: 200,
@@ -107,4 +122,8 @@ export async function songsCsv(env, now = Date.now(), origin = "") {
   const [songs, counts] = await Promise.all([teamSongs(env.DB), env.DB.prepare(songCountsSql(env, endsAt)).all()]);
   const byCode = new Map((counts.results ?? []).map((r) => [r.code, r]));
   return csvResponse(toCsv(SONGS_HEADER, songRows(songs, byCode, origin)), `topbarz-songs-${stamp(now)}.csv`);
+}
+export async function votersCsv(env, now = Date.now()) {
+  const rows = (await env.DB.prepare(votersSql(env, await partyEnd(env, now))).all()).results ?? [];
+  return csvResponse(toCsv(VOTERS_HEADER, voterRows(rows)), `topbarz-voters-${stamp(now)}.csv`);
 }

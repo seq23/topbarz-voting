@@ -198,11 +198,11 @@ if (busy) {
 const line = await req("/api/party/team/line");
 if (line.status !== 401 || line.json?.error !== "team_sign_in") fail(`the team's line without signing in answered ${line.status}`);
 ok("the team's line refuses anyone not signed in (401 team_sign_in)");
-for (const file of ["line.csv", "songs.csv", "votes.csv"]) {
+for (const file of ["line.csv", "songs.csv", "votes.csv", "voters.csv"]) {
   const r = await req(`/api/party/team/export/${file}`);
   if (r.status !== 401 || /@/.test(r.text)) fail(`the ${file} download without signing in answered ${r.status}`);
 }
-ok("the team's three downloads (line.csv, songs.csv, votes.csv) refuse anyone not signed in, with no detail");
+ok("the team's four downloads (line.csv, songs.csv, votes.csv, voters.csv) refuse anyone not signed in, with no detail");
 // The voting page's one-tap "Confirm my email" (13 Dec 2026): only a voter's own token sends a code, and
 // only to that voter's email on file; a typed email in the body is never mailed.
 const confirmAnon = await req("/api/voters/confirm", { method: "POST", body: { email: "first-run.someone@example.com" } });

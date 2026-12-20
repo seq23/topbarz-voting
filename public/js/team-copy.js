@@ -125,10 +125,11 @@ export const COPY = {
   // The downloads (Scooter, 20 Nov 2026). The line has phone numbers and emails: keep the file to the team.
   exportTitle: "Download the data",
   songDownload: "Download",
-  exportIntro: "Three spreadsheets (CSV), made the moment you tap. The line: everyone who signed up, with name, phone, email, city and Instagram. The songs: each song's code, title, who is on it, whether it is in the vote, its likes and comments, and a link to download its audio. The confirmed votes: one row per vote that counts now (the song's track ID and code, when the vote was cast, a voter number for counting unique voters, and the city the voter typed), with no names, emails or phone numbers; each song's rows add up to the likes on the voting page. Each song's audio downloads from its link in the songs file, or from Download on the Songs tab. The line file has phone numbers and emails: keep it to the team. Every song is also kept in the site's storage and copied to a private Google Drive folder every night through 31 Dec.",
+  exportIntro: "Four spreadsheets (CSV), made the moment you tap. The line: everyone who signed up, with name, phone, email, city and Instagram. The songs: each song's code, title, who is on it, whether it is in the vote, its likes and comments, and a link to download its audio. The confirmed votes: one row per vote that counts now (the song's track ID and code, when the vote was cast, a voter number for counting unique voters, and the city the voter typed), with no names, emails or phone numbers; each song's rows add up to the likes on the voting page. The voters: one row per person who voted, with name, email, city, whether they ticked the box for Top Barz updates, and whether their vote counts. Each song's audio downloads from its link in the songs file, or from Download on the Songs tab. The line and voters files have emails (and the line, phone numbers): keep them to the team, and email only the voters who said yes to updates. Every song is also kept in the site's storage and copied to a private Google Drive folder every night through 31 Dec.",
   exportLine: "Download the line",
   exportSongs: "Download the songs",
   exportVotes: "Download the confirmed votes",
+  exportVoters: "Download the voters",
   exportMaking: "Making the file…",
   exportSaved: "Saved {file}. Look in your downloads.",
   exportFailed: "The file did not download. Check the Wi-Fi and tap again.",

@@ -12,7 +12,7 @@ import * as voters from "../functions/api/voters.js";
 import * as verify from "../functions/api/voters/verify.js";
 import * as confirm from "../functions/api/voters/confirm.js";
 import { voterSendBudget } from "../functions/_lib/config.js";
-import { VOTES_HEADER, voteRows, votesSql } from "../functions/_lib/party-export.js";
+import { VOTERS_HEADER, VOTES_HEADER, voteRows, votesSql } from "../functions/_lib/party-export.js";
 import { buildState } from "../functions/_lib/state.js";
 import { signTeamToken } from "../functions/_lib/team.js";
 import { signVoterToken } from "../functions/_lib/token.js";
@@ -248,5 +248,45 @@ test("confirmed-votes CSV: team only; one row per standing, confirmed vote; no p
   // The script's file comes from the same query.
   const viaScript = (await env.DB.prepare(votesSql({ HOLIDAY_EVENT: "on" }, Date.parse(end))).all()).results;
   assert.equal(voteRows(viaScript).length, 3);
+  await env.DB.prepare("DELETE FROM settings WHERE key = 'party_voting_ends_at'").run();
+});
+
+// The voters (Scooter, 20 Dec 2026: "the full list of everyone who voted ... one row per person ...
+// name, email, city, and whether they checked the box to get Top Barz updates ... keep the contact
+// details in the backend and don't publish anything").
+test("voters CSV: team only; one row per person who liked a holiday song; name, email, city, opt-in, counted", async () => {
+  await env.DB.prepare("DELETE FROM like_events").run();
+  const end = "2026-12-18T07:59:00.000Z";
+  await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('party_voting_ends_at', ?1)").bind(end).run();
+  const s1 = await partySong(), s2 = await partySong();
+  const culturecon = await partySong({ party: false });
+  const yes = await voter("v1@example.com", { city: "Memphis" });
+  const undone = await voter("v2@example.com", { city: "Atlanta" });
+  const pending = await voter("v3@example.com", { verified: 0 });
+  const octoberOnly = await voter("v4@example.com");
+  await env.DB.prepare("UPDATE voters SET marketing_opt_in = 1 WHERE id = ?1").bind(yes).run();
+  await event(yes, s1.id, "like"); await event(yes, s2.id, "like"); await event(yes, s1.id, "unlike");
+  await event(undone, s2.id, "like"); await event(undone, s2.id, "unlike");
+  await event(pending, s1.id, "like");
+  await event(octoberOnly, culturecon.id, "like");
+
+  const get = (token) => call(party.onRequest, env, { path: "/api/party/team/export/voters.csv", token, params: P("team/export/voters.csv") });
+  for (const token of [undefined, "v1.forged.token", await signVoterToken(env, yes)]) {
+    const refused = await get(token);
+    assert.equal(refused.status, 401, "team only");
+    assert.ok(!refused.text.includes("example.com"), "no email to anyone not on the team");
+  }
+  const res = await get(await teamToken());
+  assert.equal(res.status, 200, res.text);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.match(res.headers.get("content-disposition"), /attachment; filename="topbarz-voters-/);
+  const [header, ...rows] = parseCsv(res.text);
+  assert.deepEqual(header, VOTERS_HEADER);
+  assert.deepEqual(rows.map((r) => r.slice(0, 5)), [
+    ["Private Person", "v1@example.com", "Memphis", "yes", "yes"],
+    ["Private Person", "v2@example.com", "Atlanta", "no", "yes"],
+    ["Private Person", "v3@example.com", "Memphis", "no", "no"],
+  ], "one row each, first vote first; a CultureCon-only voter is not in the holiday list");
+  for (const r of rows) assert.ok(r[5].endsWith("Z"), "first vote in UTC");
   await env.DB.prepare("DELETE FROM settings WHERE key = 'party_voting_ends_at'").run();
 });

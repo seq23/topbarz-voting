@@ -205,6 +205,8 @@ export const SET_STATUS_SQL = "UPDATE party_sessions SET status = ?2, done_at = 
 export const REMOVE_SQL = "UPDATE party_sessions SET removed_at = ?2, removed_by = ?3, status_at = ?2 WHERE id = ?1 AND status = 'waiting' AND done_at IS NULL AND removed_at IS NULL RETURNING status, done_at, removed_at, status_at";
 export const PUT_BACK_SQL = "UPDATE party_sessions SET removed_at = NULL, removed_by = NULL, status_at = ?2 WHERE id = ?1 AND status = 'waiting' AND done_at IS NULL AND removed_at IS NOT NULL RETURNING status, done_at, removed_at, status_at";
 export const STATUS_EVENT_SQL = "INSERT INTO party_status_events (session_id, from_status, to_status, member_id, at) VALUES (?1, ?2, ?3, ?4, ?5)";
+// In the same batch, only log a transition if the preceding guarded UPDATE changed the session.
+export const REMOVAL_EVENT_SQL = "INSERT INTO party_status_events (session_id, from_status, to_status, member_id, at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1";
 export const TEXTED_SQL = "UPDATE party_sessions SET texted_at = ?2 WHERE id = ?1 RETURNING texted_at";
 // ── Takes: who is on the song (Scooter, 18 Nov 2026: "The brand ambassador taps each person into
 // the booth and out when the song is done. Those taps define who's on the song."; 19 Nov 2026: "When

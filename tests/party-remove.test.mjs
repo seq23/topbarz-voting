@@ -104,6 +104,33 @@ test("Remove from line: out of the waiting line, never done; everyone behind mov
   assert.ok(events.every((e) => e.member_id > 0));
 });
 
+test("Remove and Put back roll back when the audit write fails, and a retry records one event", async () => {
+  const token = await teamToken();
+  const email = "audit-test@example.com";
+  assert.equal((await guest("Test Audit", email)).status, 201);
+  const id = await sessionOf(email);
+  const session = () => env.DB.prepare("SELECT status_at, removed_at, removed_by FROM party_sessions WHERE id = ?1").bind(id).first();
+  const events = async () => (await env.DB.prepare("SELECT from_status, to_status FROM party_status_events WHERE session_id = ?1 ORDER BY id").bind(id).all()).results;
+  const expected = [];
+
+  for (const [from, to] of [["waiting", "removed"], ["removed", "waiting"]]) {
+    const before = await session();
+    await env.DB.prepare("CREATE TRIGGER reject_status_event BEFORE INSERT ON party_status_events BEGIN SELECT RAISE(ABORT, 'test audit failure'); END").run();
+    try {
+      assert.equal((await move(email, from, to, token)).status, 500);
+      assert.deepEqual(await session(), before, `${from} to ${to} must roll back`);
+      assert.deepEqual(await events(), expected);
+    } finally {
+      await env.DB.prepare("DROP TRIGGER reject_status_event").run();
+    }
+
+    assert.equal((await move(email, from, to, token)).status, 200);
+    assert.equal((await move(email, from, to, token)).status, 409);
+    expected.push({ from_status: from, to_status: to });
+    assert.deepEqual(await events(), expected);
+  }
+});
+
 test("only someone waiting: in the booth, at the upload station or done answers 409 remove_waiting_only and nothing changes", async () => {
   const token = await teamToken();
   await guest("Fay Lin", "fay@example.com");

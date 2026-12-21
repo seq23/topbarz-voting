@@ -53,7 +53,7 @@ import { END_SETTING_SQL, LIMITS, PARTY_END_KEY, PARTY_START_KEY, PARTY_VOTING_E
 import { HttpError, fail, ipHash, json, readJson, route } from "../../_lib/http.js";
 import {
   ADD_GIF_SQL, ADD_PHOTO_SQL, GIFS_SHOWN_SQL, PHOTOS_SQL, PHOTO_MAX_BYTES, REMOVE_ALL_GIFS_SQL, REMOVE_PHOTO_SQL, RESTORE_GIFS_SQL, RESTORE_PHOTO_SQL, SET_GIFS_SHOWN_SQL, THUMB_MAX_BYTES, gifsShown, isJpeg, parsePhotoSizes, parseWindow, toPhoto,
-  CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVE_GIF_SQL, REMOVE_SQL, PUT_BACK_SQL, REMOVED, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TEXTED_SQL, VISIT_SQL,
+  CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVAL_EVENT_SQL, REMOVE_GIF_SQL, REMOVE_SQL, PUT_BACK_SQL, REMOVED, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TEXTED_SQL, VISIT_SQL,
   firstOf, guestFlags, guestKey, holidayOn, isGuestKey, laneOf, lineOrder, parsePartyGif, parseSignUp, parseStatusChange, randomSessionCode, toGif,
 } from "../../_lib/party.js";
 import { lineCsv, songsCsv, votersCsv, votesCsv } from "../../_lib/party-export.js";
@@ -242,10 +242,13 @@ async function setStatus(context, id, m) {
     if (!take || take.track_id) throw new HttpError(409, "already_uploaded", "This person's song is already uploaded. To put them on a different song, use Change who's on it under Songs.");
   }
   const joining = to === "booth" && from === "waiting" ? await whichTake(db) : null;
+  const removal = to === REMOVED || from === REMOVED;
   let row;
-  if (to === REMOVED) row = await db.prepare(REMOVE_SQL).bind(id, now, m.id).first();
-  else if (from === REMOVED) row = await db.prepare(PUT_BACK_SQL).bind(id, now).first();
-  else {
+  if (removal) {
+    const update = to === REMOVED ? db.prepare(REMOVE_SQL).bind(id, now, m.id) : db.prepare(PUT_BACK_SQL).bind(id, now);
+    const [updated] = await db.batch([update, db.prepare(REMOVAL_EVENT_SQL).bind(id, from, to, m.id, now)]);
+    row = updated.results[0];
+  } else {
     const [toStatus, toDone] = LANE_COLUMNS[parsed.value.status];
     const [fromStatus, fromDone] = LANE_COLUMNS[parsed.value.from];
     row = await db.prepare(SET_STATUS_SQL).bind(id, toStatus, toDone ? now : null, now, fromStatus, fromDone ? 0 : 1).first();
@@ -255,10 +258,11 @@ async function setStatus(context, id, m) {
     if (!current) throw new HttpError(404, "no_session", "That group is not in the line.");
     throw new HttpError(409, "changed", "Someone else changed this group a moment ago. The line has been refreshed.", { status: laneOf(current) });
   }
-  await db.prepare(STATUS_EVENT_SQL).bind(id, from, to, m.id, now).run();
-  if (to === REMOVED || from === REMOVED) return json({ session: { id, status: laneOf(row), status_at: new Date(row.status_at).toISOString() } }); // a waiting person is on no recording
-  if (joining) await joinTake(db, id, joining, now);
-  else await moveTake(db, id, to, now);
+  if (!removal) {
+    await db.prepare(STATUS_EVENT_SQL).bind(id, from, to, m.id, now).run();
+    if (joining) await joinTake(db, id, joining, now);
+    else await moveTake(db, id, to, now);
+  }
   return json({ session: { id, status: laneOf(row), status_at: new Date(row.status_at).toISOString() } });
 }
 // Into the booth: which recording this person is on. Someone of the open recording still in the

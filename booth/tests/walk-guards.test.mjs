@@ -21,7 +21,7 @@ function fresh() {
   walk.watch(page, "booth");
   return { walk, page };
 }
-test.after(() => fs.rmSync(path.join(OUT, "guard-selftest"), { recursive: true, force: true }));
+test.after(() => { for (const d of ["guard-selftest", "guard-webkit", "guard-chromium"]) fs.rmSync(path.join(OUT, d), { recursive: true, force: true }); });
 
 test("a clean journey has no findings", () => {
   const { walk, page } = fresh();
@@ -72,6 +72,34 @@ test("the audio cancel is allowed only for media", () => {
   assert.deepEqual(walk.findings(), []);
   page.fire("requestfailed", failed("/s/abc/audio", "fetch", "net::ERR_ABORTED"));
   assert.equal(walk.findings().length, 1);
+});
+
+test("a take's own blob load may be cancelled, a cancelled load of anything else under the booth's root may not", () => {
+  const { walk, page } = fresh();
+  page.fire("requestfailed", failed("/0b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "media", "net::ERR_ABORTED"));
+  assert.deepEqual(walk.findings(), []);
+  page.fire("requestfailed", failed("/0b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fetch", "net::ERR_ABORTED"));
+  page.fire("requestfailed", failed("/js/booth.js", "media", "net::ERR_ABORTED"));
+  assert.equal(walk.findings().length, 2, walk.findings().join("\n"));
+});
+
+test("WebKit's one refused stylesheet per screenshot is let through, any more is a finding, and Chromium gets no such allowance", () => {
+  const refused = msg("error", "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.");
+  const wk = new Walk("guard-webkit");
+  const wkPage = standIn();
+  wk.watch(wkPage, "booth");
+  wk.shots = 2;
+  wkPage.fire("console", refused);
+  wkPage.fire("console", refused);
+  assert.deepEqual(wk.findings(), []);
+  wkPage.fire("console", refused);
+  assert.match(wk.findings().join("\n"), /WALK_ERROR the page refused 3 stylesheets but only 2 screenshots/);
+  const cr = new Walk("guard-chromium");
+  const crPage = standIn();
+  cr.watch(crPage, "booth");
+  cr.shots = 5;
+  crPage.fire("console", refused);
+  assert.equal(cr.findings().length, 1, "a refused stylesheet in Chromium is the booth's own");
 });
 
 test("a refusal the walk was meant to provoke but never saw is a finding", () => {

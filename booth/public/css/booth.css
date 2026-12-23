@@ -181,7 +181,7 @@ button:disabled { cursor: not-allowed; }
 
 
 /* ── Booth shell (P0): the test label, the door, the sign-in. Tap targets 64px on the iPad; 320px wide is the floor. ───────── */
-.test-label { position: sticky; top: 0; z-index: var(--z-skip); padding: var(--space-2) var(--space-3); background: var(--color-warm); color: var(--color-warm-ink); text-align: center; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.04em; }
+.test-label { position: static; z-index: var(--z-skip); padding: var(--space-2) var(--space-3); background: var(--color-warm); color: var(--color-warm-ink); text-align: center; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.04em; }
 .shell { max-width: 640px; margin: 0 auto; padding: var(--space-8) var(--space-4) var(--space-16); display: grid; gap: var(--space-4); }
 .shell-title { font: 400 var(--text-display)/1.1 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); }
 .shell-sub { color: var(--color-ink-2); font-size: var(--text-lead); }

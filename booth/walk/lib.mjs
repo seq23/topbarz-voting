@@ -15,6 +15,7 @@ export const ALLOWED = [
   { name: "bad-promo-code", url: /^\/api\/checkout\/promo$/, status: [400, 403, 404, 422], reason: "the walk applies a code that does not exist to read the message" },
   { name: "take-start-dropped", url: /^\/api\/session\/takes\/start$/, status: "failed", reason: "the walk drops the network once as a take begins, to read what the booth says" },
   { name: "audio-range-cancelled", url: /^\/(s\/[^/]+\/audio|media\/)/, status: "failed", type: "media", reason: "the browser cancels the audio request it no longer needs when the walk pauses the player" },
+  { name: "take-blob-cancelled", url: /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, status: "failed", type: "media", reason: "the browser cancels the load of a take's own recording (a blob address) when the walk pauses that take to try the next one" },
 ];
 
 // The microphone is a quiet tone from a second audio context: WebKit on a build machine has no real one, and a tone is all the booth needs to hear.
@@ -47,6 +48,8 @@ export class Walk {
     fs.mkdirSync(this.dir, { recursive: true });
     this.steps = [];
     this.problems = [];
+    this.shots = 0;
+    this.styleNoise = 0;
     this.seen = new Set();
     this.required = [];
     this.linksDone = new Set();
@@ -59,7 +62,12 @@ export class Walk {
     const origin = () => new URL(page.url() === "about:blank" ? "http://localhost" : page.url()).origin;
     // A failed load is also logged by the browser as a console error ("Failed to load resource"); the network events below already report
     // it with its URL, so that duplicate line is dropped. Every other console error is a finding.
-    page.on("console", (m) => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) this.problems.push({ who, kind: "console", text: m.text().slice(0, 200) }); });
+    // WebKit logs one "Refused to apply a stylesheet" per screenshot: Playwright adds a style to the page to take the picture and the booth's own
+    // policy (style-src 'self') refuses it. It is counted here and may never exceed the screenshots taken (findings()), so a stylesheet the booth
+    // itself adds still fails the walk. Chromium logs nothing of the kind, so it is allowed nowhere else.
+    page.on("console", (m) => {
+      if (m.type() === "error" && /webkit/.test(this.project) && /^Refused to apply a stylesheet/.test(m.text())) { this.styleNoise += 1; return; }
+      if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) this.problems.push({ who, kind: "console", text: m.text().slice(0, 200) }); });
     page.on("pageerror", (e) => this.problems.push({ who, kind: "pageerror", text: String(e.message).slice(0, 200) }));
     page.on("response", (r) => {
       if (r.status() < 400 || new URL(r.url()).origin !== origin()) return;
@@ -86,13 +94,18 @@ export class Walk {
       const r = await page.request.get(href, { maxRedirects: 5 }).catch((e) => ({ status: () => 0, error: e }));
       if (r.status() === 0 || r.status() >= 400) this.problems.push({ who, kind: "dead-link", text: `${id}: ${new URL(href).pathname} answers ${r.status()}` });
     }
-    const audios = await page.evaluate(async () => Promise.all([...document.querySelectorAll("audio")].map(async (a) => {
-      if (a.readyState < 1) await new Promise((res) => { a.addEventListener("loadedmetadata", res, { once: true }); a.addEventListener("error", res, { once: true }); setTimeout(res, 8000); });
-      const out = { src: a.currentSrc || a.src, duration: a.duration, error: a.error?.code || 0 };
-      a.muted = true;
-      try { await a.play(); await new Promise((res) => setTimeout(res, 600)); out.played = a.currentTime > 0; a.pause(); a.currentTime = 0; } catch (e) { out.played = false; out.why = String(e.name); }
-      return out;
-    })));
+    // One at a time: the booth pauses every other take when one starts, as it should, so playing them together proves nothing.
+    const audios = await page.evaluate(async () => {
+      const res = [];
+      for (const a of document.querySelectorAll("audio")) {
+        if (a.readyState < 1) await new Promise((done) => { a.addEventListener("loadedmetadata", done, { once: true }); a.addEventListener("error", done, { once: true }); setTimeout(done, 8000); });
+        const out = { src: a.currentSrc || a.src, duration: a.duration, error: a.error?.code || 0 };
+        a.muted = true;
+        try { await a.play(); await new Promise((r) => setTimeout(r, 600)); out.played = a.currentTime > 0; a.pause(); a.currentTime = 0; } catch (e) { out.played = false; out.why = String(e.name); }
+        res.push(out);
+      }
+      return res;
+    });
     for (const a of audios) if (a.error || !(a.duration > 0) || !a.played) this.problems.push({ who, kind: "audio", text: `${id}: ${a.src.slice(0, 100)} duration ${a.duration}, error ${a.error}, played ${a.played} ${a.why || ""}` });
   }
   async step(page, who, id, note = "") {
@@ -102,6 +115,7 @@ export class Walk {
     if (!id.startsWith("STOPPED-HERE")) await this.checkPage(page, who, id);
     // The scroll check saves the filmstrip: <screen>-<project>-<step>.png, step 0 is the screen as it arrived.
     const sc = await scrollCheck(page, { dir: this.dir, base: `${n}-${who}-${id}-${this.project}` });
+    this.shots += sc.frames.length;
     this.steps.push({ n, who, id, note, shot: sc.frames[0], frames: sc.frames, scroll: { scrolled: sc.scrolled, cls: sc.cls, problems: sc.problems, warnings: sc.warnings }, ms: now - this.last, ...a, viewport: page.viewportSize() });
     this.last = Date.now();
   }
@@ -132,6 +146,7 @@ export class Walk {
       for (const p of s.scroll.problems) out.push(`${s.n} ${s.id}: ${p}`);
     }
     for (const p of this.problems) out.push(`WALK_ERROR ${p.who} ${p.kind}: ${p.text}`);
+    if (this.styleNoise > this.shots) out.push(`WALK_ERROR the page refused ${this.styleNoise} stylesheets but only ${this.shots} screenshots were taken: the booth itself adds a stylesheet its policy blocks`);
     for (const name of this.required) if (!this.seen.has(name)) out.push(`the refusal "${name}" never happened, so the step that provokes it did not do its job`);
     return out;
   }

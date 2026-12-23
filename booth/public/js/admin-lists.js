@@ -1,0 +1,73 @@
+// All songs, and all locations. Also the one song row and the one location card the booth page shows.
+import { h, post } from "/js/common.js";
+import { act, ask, dollars, load, toast, when } from "/js/admin-ui.js";
+
+const MAIL = { accepted: "Sent", team_only: "Not sent (test mode, team only)", unconfigured: "Not sent (email is not set up)", failed: "Not delivered", cap: "Not sent (daily test limit)", waiting_upload: "Waiting for the upload", sending: "Sending" };
+const REASONS = ["Customer asked for help", "Checking sound quality", "Checking a reported song"];
+
+export function songRow(s, again) {
+  const player = h("div");
+  const play = async () => {
+    const reason = s.visibility === "public" ? null : await ask({ title: "This song is private", text: "Your name and the reason are written down.", choices: REASONS, yes: "Play it" });
+    if (s.visibility !== "public" && !reason) return;
+    const r = await post("/api/admin/listen", { take: s.take, reason });
+    if (!r.ok) return toast(r.message || "That did not work. Try again.", true);
+    const el = h("audio", { controls: true, src: r.url });
+    player.replaceChildren(el);
+    el.play().catch(() => {});
+  };
+  return h("li", { "data-song": s.take }, h("b", {}, s.title || "Untitled"), h("p", {}, `${s.name || "Someone"} at ${s.booth_name}, ${when(s.created_at)}`),
+    h("p", { class: "a-soft" }, [s.beat || "No beat", s.duration_ms ? `${Math.round(s.duration_ms / 1000)} seconds` : null, s.contest, `${s.votes} vote${s.votes === 1 ? "" : "s"}`, `Played by the team ${s.team_plays} time${s.team_plays === 1 ? "" : "s"}`, s.visibility === "public" ? "Public" : "Private"].filter(Boolean).join(". ")),
+    h("p", { "data-delivery": "" }, `${s.uploaded ? "Uploaded" : "UPLOAD NOT FINISHED"}. Email: ${s.delivered_at ? "Sent" : MAIL[s.email_status] || "Not asked for"}.`),
+    h("div", { class: "a-row" }, s.uploaded && h("button", { class: "link-btn", type: "button", onclick: play }, "Play"), !s.uploaded && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/command", { booth: s.slug, type: "retry_uploads" }).then(again) }, "Retry upload"),
+      h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: s.take, action: "resend" }).then(again) }, "Resend"), s.visibility === "public" && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: s.take, action: "hide" }).then(again) }, "Hide from public page"), h("a", { href: `#/booth/${s.slug}/activity` }, "Open the visit")), player);
+}
+
+export async function songsPage(box, { query }) {
+  const f = { booth: "", status: "", search: "", beat: "", contest: "", from: "", to: "" };
+  const list = h("div"), bar = h("div", { class: "a-controls" });
+  let booths = null, timer;
+  async function draw() {
+    const q = new URLSearchParams({ view: query().get("view") });
+    for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);
+    const r = await load(`/api/admin/songs?${q}`);
+    if (!r) return;
+    if (!booths) {
+      booths = (await load(`/api/admin/overview?${query()}`))?.booths || [];
+      const pick = (label, key, options) => h("label", { class: "a-pick" }, h("span", {}, label), h("select", { onchange: (e) => { f[key] = e.target.value; draw(); } }, [["", "All"], ...options].map(([v, t]) => h("option", { value: v }, t))));
+      const day = (label, key) => h("label", { class: "a-pick" }, h("span", {}, label), h("input", { type: "date", onchange: (e) => { f[key] = e.target.value; draw(); } }));
+      bar.replaceChildren(h("label", { class: "a-pick" }, h("span", {}, "Search"), h("input", { type: "search", oninput: (e) => { f.search = e.target.value; clearTimeout(timer); timer = setTimeout(draw, 300); } })), pick("Status", "status", [["upload", "Failed uploads"], ["undelivered", "Never delivered"], ["public", "Public"]]),
+        pick("Booth", "booth", booths.map((b) => [b.slug, b.name])), pick("Beat", "beat", r.filters.beats.map((b) => [b.id, b.name])), pick("Contest", "contest", r.filters.contests.map((c) => [c.id, c.name])), day("From", "from"), day("To", "to"));
+    }
+    list.replaceChildren(r.songs.length ? h("ul", { class: "a-songs" }, r.songs.map((s) => songRow(s, draw))) : h("p", {}, "No songs match."));
+  }
+  box.replaceChildren(h("div", { class: "a-stack" }, h("h2", {}, "All songs"), bar, list));
+  await draw();
+}
+
+const FIELDS = [["address", "Address"], ["open_hours", "Open hours"], ["booth_spot", "Where the booth sits"], ["access_notes", "How to reach the outlet, breaker and router"], ["wifi_name", "Wi-Fi name"], ["wifi_manager", "Who manages the Wi-Fi"], ["installed_on", "Installed on"], ["equipment", "Equipment and serial numbers"], ["warranty", "Warranty and last service"], ["notes", "Notes"]];
+const BANK = { not_connected: "Not connected", more_info_needed: "Needs more information", ready: "Ready", paid: "Paid", failed: "Failed" };
+export function locationCard(v, role, again, open = false) {
+  const canEdit = role !== "hq_viewer" && !v.made_up;
+  const save = async (body) => { if ((await act("/api/admin/location", { booth: v.slug, ...body })).ok) again(); };
+  const person = (c) => h("li", { "data-contact": c.role }, h("b", {}, c.role), c.hidden ? " Contact details are hidden for your account." : h("span", {}, ` ${c.name} `, h("span", { class: "a-row" }, c.phone && h("a", { class: "btn btn-small", href: `tel:${c.phone}` }, `Call ${c.phone}`), c.phone && h("a", { class: "btn btn-small btn-ghost", href: `sms:${c.phone}` }, "Text"), c.email && h("a", { class: "btn btn-small btn-ghost", href: `mailto:${c.email}` }, "Email"))));
+  const form = (title, fields, onsend) => { const inputs = fields.map(([k, label, value, kids]) => [k, kids || h("input", { type: "text", value: value || "", maxlength: "1000" }), label]);
+    return h("details", {}, h("summary", {}, title), h("form", { class: "a-form", onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(Object.fromEntries(inputs.map(([k, el]) => [k, el.value]))); } }, inputs.map(([, el, label]) => h("label", { class: "a-field" }, label, el)), h("button", { class: "btn btn-small", type: "submit" }, "Save"))); };
+  const summary = h("summary", {}, v.name, h("small", {}, ` ${v.city}, ${v.state}${v.made_up ? ". SAMPLE, do not call" : ""}`));
+  const parts = [v.missing.length > 0 && h("p", { class: "a-warn" }, `Missing ${v.missing.join(" and ")}.`), h("ul", { class: "a-list" }, v.contacts.map(person)),
+    h("dl", { class: "a-facts" }, [...FIELDS.map(([k, l]) => [l, v[k]]), ["Time zone", v.timezone], ["The bar's share", `${v.venue_share_bps / 100}%`], ["Bank", BANK[v.bank_state]], v.owed_cents !== null && ["Next payout", dollars(Math.max(0, v.owed_cents))]].filter((x) => x && x[1]).map(([k, t]) => h("div", {}, h("dt", {}, k), h("dd", {}, t)))),
+    v.address && h("a", { href: `geo:0,0?q=${encodeURIComponent(`${v.address}, ${v.city}, ${v.state}`)}` }, "Get directions"),
+    h("h3", {}, "Repairs"), v.repairs.length ? h("ul", { class: "a-list" }, v.repairs.map((r) => h("li", {}, h("time", {}, when(r.created_at)), ` ${r.note} `, h("small", {}, r.by_name || "")))) : h("p", {}, "No repairs written down."),
+    canEdit && form("Add or change a contact", [["slot", "Which one", "", h("select", {}, [["main", "Main contact"], ["backup", "Backup contact"], ["after_hours", "After hours"]].map(([k, t]) => h("option", { value: k }, t)))], ["name", "Name"], ["phone", "Phone"], ["email", "Email"]], (contact) => save({ contact })),
+    canEdit && form("Change the details", FIELDS.map(([k, l]) => [k, l, v[k]]), (details) => save({ details })), canEdit && form("Write down a repair", [["repair", "What broke, and how it was fixed"]], (r) => save(r))];
+  return h("details", { class: "a-place", open, "data-place": v.slug }, summary, parts);
+}
+export async function locationsPage(box, { query, open }) {
+  const list = h("div", { class: "a-stack" });
+  async function draw() {
+    const r = await load(`/api/admin/locations?view=${query().get("view")}`);
+    if (r) list.replaceChildren(...r.locations.map((v) => locationCard(v, r.me.role, draw, v.slug === open)));
+  }
+  box.replaceChildren(h("div", { class: "a-stack" }, h("h2", {}, "All locations"), h("p", { class: "a-soft" }, "Never write a Wi-Fi password here."), list));
+  await draw();
+}

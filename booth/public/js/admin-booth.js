@@ -1,0 +1,73 @@
+// One booth, up close: Overview, Diagnostics, Fix it, Activity, Songs, Location.
+import { h } from "/js/common.js";
+import { act, ago, ask, dollars, load, pill, when } from "/js/admin-ui.js";
+import { locationCard, songRow } from "/js/admin-lists.js";
+
+const TABS = [["overview", "Overview"], ["diagnostics", "Diagnostics"], ["fix", "Fix it"], ["activity", "Activity"], ["songs", "Songs"], ["location", "Location"]];
+const COMMANDS = [["mic_test", "Test the mic"], ["play_test_sound", "Play a test sound"], ["reload", "Reload the iPad app"], ["retry_uploads", "Retry stuck uploads"], ["reset_session", "Reset the current session"], ["open_door", "Open the door"]];
+const STATE = { queued: "Sent", received: "Received by the iPad", finished: "Finished", failed: "Failed" };
+const STATUS = { ok: ["good", "OK"], problem: ["down", "Problem"], unknown: ["off", "Not checked"], simulated: ["off", "Simulated"], unavailable: ["off", "Not available"] };
+const EVENTS = {
+  sale: (d) => `${d.name || "Someone"} paid ${dollars(d.price_cents || 0)}`, door_opened: (d) => `Door opened for ${d.name || "a customer"}`, door_opened_by_team: () => "Door opened by the team (simulated)", code_refused: () => "A wrong or used code was typed", code_blocked: () => "Too many wrong codes",
+  code_while_occupied: () => "A code was typed while the booth was in use", code_expired: () => "A code expired", door_timeout: () => "The door opened but nobody started", left_before_start: () => "They left before starting", session_started: () => "Session started", take_started: (d) => `Recording ${d.attempt_no || ""} started`, take_uploaded: (d) => `Recording ${d.attempt_no || ""} uploaded`,
+  song_finished: () => "Song finished", song_sent: () => "Song emailed", song_not_sent: (d) => `Song not emailed (${String(d.status || "").replace(/_/g, " ")})`, session_finished: () => "Session finished", session_left: () => "They left the session", session_timeout: () => "The session ran out of time", session_reset_by_team: () => "Session reset by the team", song_played: () => "A song was played by the team",
+  problem_found: (d) => `Problem: ${d.text || d.problem}`, problem_fixed: (d) => `Fixed: ${d.problem}`, command_finished: (d) => `iPad: ${d.note || d.command}`, command_failed: (d) => `iPad could not: ${d.note || d.command}`, price_change: (d) => `Price set to ${dollars(d.price_cents || 0)}`, new_code_given: () => "New code given", refunded: () => "Visit refunded (simulated)",
+};
+const words = (a) => (EVENTS[a.type] ? EVENTS[a.type](a.detail || {}) : `${a.type.startsWith("admin:") ? `${a.by_name || "Team"}: ` : ""}${a.type.replace("admin:", "").replace(/_/g, " ")}${a.detail?.command ? ` (${a.detail.command.replace(/_/g, " ")})` : ""}`) + (a.reason ? `. Why: ${a.reason}` : "");
+
+export async function boothPage(box, { slug, tab, query }) {
+  let d = null, order = null;
+  const body = h("div", { class: "a-stack" }), head = h("div"), send = (type) => act("/api/admin/command", { booth: slug, type }).then(refresh);
+  const checks = (list) => h("ul", { class: "a-checks" }, list.map((c) => h("li", { "data-check": c.name }, h("b", {}, c.name), pill(...STATUS[c.status]), h("p", {}, c.text), h("small", {}, c.at ? `Last heard ${ago(c.at)}` : ""))));
+  const problems = () => d.health.problems.map((p) => h("article", { class: "a-problem" }, h("h3", {}, p.what), h("p", {}, p.customers), h("p", {}, p.first), h("p", {}, h("a", { href: `#/booth/${slug}/location` }, "Who to call"))));
+  const views = {
+    overview: () => [h("dl", { class: "a-nums" }, [["Revenue", dollars(d.revenue_cents)], ["Sessions", String(d.sessions)], ["Price now", d.price_cents === null ? "Sample" : dollars(d.price_cents)], ["Live now", d.live_now || "Nothing"]].map(([k, v]) => h("div", { class: "a-num" }, h("dt", {}, k), h("dd", {}, h("b", {}, v))))),
+      h("p", {}, d.hours.some(Boolean) ? `Busiest hour in the last 30 days: ${new Date(2000, 0, 1, d.hours.indexOf(Math.max(...d.hours))).toLocaleTimeString("en-US", { hour: "numeric" })} (${d.booth.timezone.replace(/_/g, " ")})` : "No sessions in the last 30 days."), ...problems()],
+    diagnostics: () => [checks(d.checks), !d.checks.length && h("p", {}, "This is a sample booth. There is nothing to check.")],
+    fix: () => [...problems(), h("button", { class: "btn", type: "button", onclick: () => act("/api/admin/check", { booth: slug }).then(refresh) }, "Run full check"),
+      d.last_run && h("section", { "data-run": "" }, h("h3", {}, `Last full check, ${ago(d.last_run.at)}`), checks(d.last_run.results)),
+      h("div", { class: "a-row" }, COMMANDS.map(([t, label]) => h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: () => send(t) }, label)), h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: () => send(d.booth.paused ? "resume_sales" : "pause_sales") }, d.booth.paused ? "Restart sales" : "Pause sales")),
+      h("p", { class: "a-soft" }, "Nothing here can keep a person in the booth."), h("h3", {}, "What was sent"), d.commands.length ? h("ul", { class: "a-list", "data-commands": "" }, d.commands.map((c) => h("li", { "data-command": c.type }, h("b", {}, c.type.replace(/_/g, " ")), ` ${STATE[c.state]}. ${c.result || ""}`, h("small", {}, ` ${c.by_name || ""} ${ago(c.created_at)}`)))) : h("p", {}, "Nothing yet."),
+      h("h3", {}, "Help a customer"), visits()],
+    activity: () => [order && h("p", {}, "One visit only. ", h("button", { class: "link-btn", type: "button", onclick: () => { order = null; draw(); } }, "Show everything")),
+      h("ol", { class: "a-list" }, timeline().map((a) => h("li", {}, h("time", {}, when(a.at)), ` ${words(a)} `, a.detail?.order_id && !order && h("button", { class: "link-btn", type: "button", onclick: () => { order = a.detail.order_id; draw(); } }, "Follow this visit"))))],
+    songs: () => [h("div", { "data-songs": "" })], location: () => [h("div", { "data-location": "" })],
+  };
+  // One visit from payment to delivery: its own lines, and the lines of the recording session between its start and its end.
+  function timeline() {
+    if (!order) return d.activity;
+    const mine = d.activity.filter((a) => a.detail?.order_id === order), ids = new Set(mine.map((a) => a.detail.session_id).filter(Boolean));
+    return d.activity.filter((a) => a.detail?.order_id === order || ids.has(a.detail?.session_id)).reverse();
+  }
+  function visits() {
+    if (!d.visits.length) return h("p", {}, "No visits yet.");
+    const help = async (v, action) => { const reason = await ask({ title: action === "refund" ? "Refund this visit" : "Give a new code", input: "Why", yes: "Continue" }); if (reason) act("/api/admin/order", { order: v.order_id, action, reason }).then(refresh); };
+    return h("ul", { class: "a-list", "data-visits": "" }, d.visits.map((v) => h("li", {}, h("b", {}, v.name || "Customer"), ` ${when(v.created_at)}, ${dollars(v.price_cents)}${v.status === "refunded" ? ", refunded" : ""}. ${v.code ? `Code ${v.code}, ` : "Code "}${String(v.code_state || "none").replace(/_/g, " ")}. ${v.takes} recording${v.takes === 1 ? "" : "s"}. ${v.email || ""}`,
+      !d.booth.made_up && h("div", { class: "a-row" }, h("button", { class: "link-btn", type: "button", onclick: () => help(v, "new_code") }, "New code"), v.take && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: v.take, action: "resend" }).then(refresh) }, "Resend song"), d.me.role === "hq_owner" && v.status === "paid" && h("button", { class: "link-btn", type: "button", onclick: () => help(v, "refund") }, "Refund")))));
+  }
+  function draw() {
+    head.replaceChildren(h("p", {}, h("a", { href: "#/" }, "All booths")), h("h2", {}, d.booth.name), h("p", { class: "a-soft" }, `${d.booth.venue}, ${d.booth.city}`), h("p", { class: "a-health", "data-health": d.health.state }, pill(d.health.state, d.health.word), " ", d.health.reason),
+      h("nav", { class: "a-tabs", "aria-label": "This booth" }, TABS.map(([k, t]) => h("a", { href: `#/booth/${slug}/${k}`, "aria-current": k === tab ? "page" : null }, t))));
+    body.replaceChildren(...(views[tab] || views.overview)().flat().filter(Boolean));
+  }
+  async function lists() {
+    const q = query();
+    if (tab === "songs") { q.set("booth", slug); const r = await load(`/api/admin/songs?${new URLSearchParams({ view: q.get("view"), booth: slug })}`); body.replaceChildren(r?.songs.length ? h("ul", { class: "a-songs" }, r.songs.map((s) => songRow(s, lists))) : h("p", {}, "No songs here yet.")); }
+    if (tab === "location") { const r = await load(`/api/admin/locations?view=${q.get("view") === "sample" || d.booth.made_up ? "sample" : "live"}`); const v = r?.locations.find((x) => x.slug === slug); if (v) body.replaceChildren(locationCard(v, r.me.role, lists, true)); }
+  }
+  async function refresh() {
+    const r = await load(`/api/admin/booth?slug=${encodeURIComponent(slug)}&${query()}`);
+    if (!r) return;
+    d = r;
+    if (body.contains(document.activeElement) && document.activeElement !== document.body && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const listTab = tab === "songs" || tab === "location";
+    if (listTab && body.childElementCount && head.childElementCount) return; // these two load once; their own buttons reload them
+    const focus = body.contains(document.activeElement) ? [...body.querySelectorAll("button,a")].indexOf(document.activeElement) : -1;
+    draw();
+    if (focus >= 0) body.querySelectorAll("button,a")[focus]?.focus({ preventScroll: true });
+    if (listTab) await lists();
+  }
+  box.replaceChildren(h("div", { class: "a-stack" }, head, body));
+  await refresh();
+  return refresh;
+}

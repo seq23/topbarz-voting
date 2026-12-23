@@ -50,12 +50,18 @@ export async function buildSeedSql(data, { passwords = {}, emails = {}, now = ne
   });
   const settings = { ...(data.session_rules || {}) };
   if (data.health_rules) {
+    Object.assign(data.health_rules, data.health_rules.test_mode); // this app only ever runs in test mode
     if (data.health_rules.checkin_seconds !== undefined) settings.health_checkin_seconds = data.health_rules.checkin_seconds;
     if (data.health_rules.down_after_seconds !== undefined) settings.health_down_after_seconds = data.health_rules.down_after_seconds;
   }
   for (const [key, value] of Object.entries(settings)) {
     need(Number.isInteger(value) && value >= 0, `setting ${key} must be a whole number`);
     out.push(`INSERT INTO settings (scope, key, value, updated_at) VALUES ('global', ${q(key)}, ${q(String(value))}, ${q(now)}) ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`);
+  }
+  // The made-up network lives in the database it was seeded into, so /admin/demo can load and clear it without a file.
+  if (data.sample_booths || data.sample_history) {
+    const spec = JSON.stringify({ booths: data.sample_booths || [], history: data.sample_history || null, venue: { share_bps: Math.round(v.venue_share_percent * 100), share_basis: v.share_basis } });
+    out.push(`INSERT INTO meta (key, value, updated_at) VALUES ('sample_spec', ${q(spec)}, ${q(now)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`);
   }
   const people = [
     { id: "acct-hq-owner", role: "hq_owner", name: "HQ owner", venue_id: null, email: emails.hq_owner || "hq-owner@booth.invalid", password: passwords.hq_owner },

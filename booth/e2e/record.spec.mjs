@@ -12,7 +12,7 @@ test.setTimeout(120_000);
 async function enter(page) {
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
-  await page.goto(`/pay/${booth}?here=1`);
+  await page.locator("[data-action=pay-here]").click({ timeout: 15000 }); // the way a customer gets there
   await fillPay(page, { promo: "FREETEST" });
   await page.getByRole("button", { name: "Get my code, free" }).click();
   await page.getByRole("button", { name: "Enter the booth" }).click();
@@ -155,7 +155,7 @@ test("the microphone is refused: plain steps, no attempt lost, and trying again 
   });
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
-  await page.goto(`/pay/${booth}?here=1`);
+  await page.locator("[data-action=pay-here]").click({ timeout: 15000 }); // the way a customer gets there
   await fillPay(page, { promo: "FREETEST" });
   await page.getByRole("button", { name: "Get my code, free" }).click();
   await page.getByRole("button", { name: "Enter the booth" }).click();

@@ -81,6 +81,9 @@ async function empty(page) { await page.request.post("/api/session/finish", { da
 
 test("the whole customer path, gate to song link on a phone", async ({ page, browser }, info) => {
   const walk = new Walk(info.project.name);
+  let phoneCtx = null;
+  let phone = null;
+  try {
   walk.watch(page, "booth");
   await page.addInitScript(FAKE_MIC);
 
@@ -100,8 +103,8 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   await walk.step(page, "booth", "door-idle", "QR, price, and the two ways in");
 
   // 2. The phone scans the QR.
-  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const phone = await phoneCtx.newPage();
+  phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  phone = await phoneCtx.newPage();
   walk.watch(phone, "phone");
   await phone.goto(await page.locator("[data-pay-url]").getAttribute("data-pay-url"));
   await expect(phone.locator("[data-price]")).toBeVisible();
@@ -187,9 +190,15 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   await walk.step(page, "booth", "thanks");
   await expect(page.locator("[data-action=code]")).toBeVisible({ timeout: 25_000 });
   await walk.step(page, "booth", "reset-for-next-person");
-  await empty(page);
-  await phoneCtx.close();
-
-  walk.finish();
+  } catch (e) {
+    // Whatever stopped the walk is itself a finding: keep what the screen showed at that moment.
+    await walk.step(page, "booth", "STOPPED-HERE", String(e.message).split("\n")[0].slice(0, 200)).catch(() => {});
+    if (phone) await walk.step(phone, "phone", "STOPPED-HERE-phone").catch(() => {});
+    throw e;
+  } finally {
+    walk.finish();
+    await empty(page).catch(() => {});
+    await phoneCtx?.close().catch(() => {});
+  }
   expect(walk.findings(), "the walk found problems: see walk-out/<project>/walk.md").toEqual([]);
 });

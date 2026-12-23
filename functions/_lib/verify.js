@@ -8,6 +8,7 @@
 //     resend cooldown are counted over true rolling windows.
 // The rules about who gets a token are in functions/api/voters.js and functions/api/voters/verify.js.
 import { VERIFICATION, voterSendBudget } from "./config.js";
+import { holidayOn } from "./party.js";
 
 const enc = new TextEncoder();
 const toHex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -139,10 +140,13 @@ export async function domainReceivesMail(env, domain, nowS) {
 }
 
 // Reads the send counters and takes one send from the budget in ONE transaction, so two requests
-// racing can never both send, and a refusal always knows its true reason.
-export async function takeSendSlot(env, voterId, nowS) {
+// racing can never both send, and a refusal always knows its true reason. `address` (the hashed
+// request address, for a voter's sign-up or confirm) is held to its own daily share outside the party;
+// a full share is refused like a spent budget.
+export async function takeSendSlot(env, voterId, nowS, address = null) {
   const V = VERIFICATION;
   const db = env.DB;
+  const addressMax = address && !holidayOn(env) ? V.sendsPerAddressPerDay : voterSendBudget(env);
   const [statsRes, codeRes, slotRes] = await db.batch([
     db.prepare(
       `SELECT
@@ -153,12 +157,13 @@ export async function takeSendSlot(env, voterId, nowS) {
     ).bind(voterId, nowS - 86400, nowS - 3600),
     db.prepare("SELECT expires_at, attempts FROM email_codes WHERE voter_id = ?1").bind(voterId),
     db.prepare(
-      `INSERT INTO email_sends (voter_id, sent_at) SELECT ?1, ?2 WHERE
+      `INSERT INTO email_sends (voter_id, sent_at, ip_hash) SELECT ?1, ?2, ?8 WHERE
         (SELECT COUNT(*) FROM email_sends WHERE counted = 1 AND sent_at > ?3) + (SELECT COUNT(*) FROM team_code_sends WHERE counted = 1 AND sent_at > ?3) < ?4
         AND (SELECT COUNT(*) FROM email_sends WHERE counted = 1 AND voter_id = ?1 AND sent_at > ?5) < ?6
         AND NOT EXISTS (SELECT 1 FROM email_sends WHERE counted = 1 AND voter_id = ?1 AND sent_at > ?7)
+        AND (SELECT COUNT(*) FROM email_sends WHERE counted = 1 AND ip_hash = ?8 AND sent_at > ?3) < ?9
        RETURNING id`,
-    ).bind(voterId, nowS, nowS - 86400, voterSendBudget(env), nowS - 3600, V.sendsPerEmailPerHour, nowS - V.resendCooldown),
+    ).bind(voterId, nowS, nowS - 86400, voterSendBudget(env), nowS - 3600, V.sendsPerEmailPerHour, nowS - V.resendCooldown, address, addressMax),
   ]);
   const stats = statsRes.results[0];
   const code = codeRes.results[0] ?? null;

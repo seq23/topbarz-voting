@@ -85,7 +85,7 @@ test("a returning voter gets their likes back", async () => {
   const again = await signUp(env, voters, { email: "returning@example.com" });
   assert.deepEqual(again.liked, ["brian"]);
   const mine = await call(me.onRequest, env, { path: "/api/me", token: again.token });
-  assert.deepEqual(mine.body, { voter: { first_name: "Jane" }, liked: ["brian"], confirmed: false }, "codes off here: never confirmed by a code");
+  assert.deepEqual(mine.body, { voter: { first_name: "Jane" }, liked: ["brian"], confirmed: false, held: false }, "codes off here: never confirmed by a code");
 });
 
 test("a voter cannot be spoofed: forged, tampered and foreign-secret tokens are all refused", async () => {

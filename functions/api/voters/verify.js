@@ -12,6 +12,7 @@
 import { LIMITS, VERIFICATION, verificationStatus } from "../../_lib/config.js";
 import { HttpError, ipHash, json, readJson, route } from "../../_lib/http.js";
 import { assertUnderLimit, limitStatement } from "../../_lib/ratelimit.js";
+import { HELD_REASONS } from "../../_lib/tally.js";
 import { bearer, requireVoter, signVoterToken } from "../../_lib/token.js";
 import { parseEmail } from "../../_lib/validate.js";
 import { codeMatches } from "../../_lib/verify.js";
@@ -19,6 +20,11 @@ import { openSession } from "../voters.js";
 
 const expired = () => new HttpError(410, "code_expired", "That code has expired. Send a new one.");
 const exhausted = () => new HttpError(410, "code_exhausted", "Too many wrong tries. Send a new code.");
+// A voter let in without a code keeps that reason once verified: tally.js (likesHeld) then judges their
+// likes by when the code was entered, so one entered after voting closed adds no vote (Scooter,
+// 19 Nov 2026).
+const VERIFIED_SQL = `UPDATE voters SET verified = 1, verified_at = COALESCE(verified_at, ?2),
+  unverified_reason = CASE WHEN unverified_reason IN (${HELD_REASONS.map((r) => `'${r}'`).join(", ")}) THEN unverified_reason END WHERE id = ?1`;
 
 export const onRequest = route({
   async POST(context) {
@@ -68,7 +74,7 @@ export const onRequest = route({
     }
 
     await db.batch([
-      db.prepare("UPDATE voters SET verified = 1, verified_at = COALESCE(verified_at, ?2), unverified_reason = NULL WHERE id = ?1").bind(voter.id, new Date(nowMs).toISOString()),
+      db.prepare(VERIFIED_SQL).bind(voter.id, new Date(nowMs).toISOString()),
       db.prepare("DELETE FROM email_codes WHERE voter_id = ?1").bind(voter.id),
     ]);
     // "Returning" = this voter had been let in before (verified earlier, or let in without a code).

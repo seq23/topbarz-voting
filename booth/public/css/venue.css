@@ -1,0 +1,48 @@
+/* The bar's dashboard (P3). Phone first; loaded only by venue.html, on top of booth.css. */
+.venue { gap: var(--space-8); }
+.venue section { display: grid; gap: var(--space-3); }
+.venue [data-actions] { display: grid; gap: var(--space-8); }
+.venue h2 { font: 400 var(--text-head)/1.17 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); }
+.venue h3 { font-size: var(--text-label); font-weight: 700; }
+.v-fresh, .v-small { color: var(--color-ink-2); font-size: var(--text-sm); }
+.v-fresh.is-stale { color: var(--color-error); }
+.v-switch { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--color-field-line); }
+.v-switch button { min-height: 48px; border: 0; background: none; }
+.v-switch button[aria-pressed=true] { background: var(--color-warm); color: var(--color-warm-ink); font-weight: 700; }
+.v-sample { padding: var(--space-3); border: 2px dashed var(--color-warm); color: var(--color-warm); font-weight: 700; }
+.v-totals { display: grid; gap: var(--space-3); }
+.v-total { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); padding: var(--space-4); border: 2px solid var(--color-rule); background: var(--color-paper-2); }
+.v-total h3 { align-self: center; }
+.v-total .v-big { font: 400 1.75rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+.v-total dl { grid-column: 1 / -1; margin: 0; display: grid; gap: 2px; }
+.v-total dl div, .v-money div { display: flex; justify-content: space-between; gap: var(--space-3); }
+.v-total dd, .v-money dd { margin: 0; font-variant-numeric: tabular-nums; }
+.v-total dt, .v-money dt { color: var(--color-ink-2); }
+.v-status { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; }
+.v-status b { display: block; }
+.v-status .is-down { color: var(--color-error); }
+.v-feed { display: grid; }
+.v-feed li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--color-field-line); }
+.v-feed li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.v-feed time { color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+.v-feed .is-new { animation: tbz-glow 1.2s ease-out 1; }
+.v-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; align-items: end; height: 96px; border-bottom: 2px solid var(--color-field-line); }
+.v-hours i { background: var(--color-accent); min-height: 1px; }
+.v-form { display: grid; gap: var(--space-4); }
+.v-form .field input { min-height: 48px; }
+.v-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.v-two input { min-width: 0; }
+.v-days { display: flex; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0; padding: 0; }
+.v-days legend { padding: 0 0 var(--space-2); font-size: var(--text-sm); text-transform: uppercase; color: var(--color-ink-2); }
+.v-days label { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 var(--space-2); border: 2px solid var(--color-field-line); }
+.v-price-now { font: 400 1.75rem/1.1 var(--font-display); }
+.v-msg { min-height: 1.5em; }
+.v-msg.is-bad { color: var(--color-error); }
+.v-money { margin: 0; display: grid; gap: var(--space-2); }
+.v-sim { border-style: dashed; }
+.venue audio { width: 100%; }
+.venue details > summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--color-accent); text-decoration: underline; }
+.venue .btn { width: 100%; }
+.venue .v-status .btn { width: auto; }
+@media (min-width: 720px) { .venue { max-width: 760px; } .v-totals { grid-template-columns: repeat(3, 1fr); } .v-total { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .v-feed .is-new { animation: none; } }

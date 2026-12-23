@@ -120,6 +120,29 @@ Known gap, deliberate: `/api/device/pair` and `/api/device/heartbeat` have no ra
 
 **Decision (panel, 22 Dec 2026): the booth mixes the song itself** (an OfflineAudioContext, a 16-bit 44.1 kHz WAV) instead of the server the spec asks for, because Workers have no ffmpeg. The raw voice and the mix are both kept (`live/<session>/<take>-vocal.wav`, `-mix.wav`), so a server remix and a smaller AAC file can come in Phase 2.
 
+## The bar's dashboard (P3)
+
+Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api/connect` in the table above. All of it needs the bar's own account; the venue comes from the session and nothing else.
+
+| Route | Methods | Who | What |
+|---|---|---|---|
+| `/venue` | GET page | venue owner, manager | the page; it holds no data itself |
+| `/api/venue/live?view=live\|sample` | GET | owner, manager | the whole dashboard, asked every 2 seconds |
+| `/api/venue/price` `{booth, price_cents}` | POST | owner, manager | a new `prices` row from now; 400 `price_range` |
+| `/api/venue/schedule` `{booth, name, days, start, end, price_cents}` or `{stop}` | POST | owner, manager | a happy hour in the bar's time; stopping keeps the row |
+| `/api/venue/pause` `{booth, paused}` | POST | owner, manager | `booths.sales_paused` |
+| `/api/venue/contest` `{name, prompt, prize, ends}` or `{end}` | POST | owner, manager | the quick contest; 409 `already_live`; 400 `real_prize_refused` |
+| `/api/venue/song?take=&view=` | GET | owner, manager | plays a PUBLIC song of this bar; a private one is 404 |
+| `/api/connect?view=` | GET | owner only | available, on the way, paid out, the bank's state |
+| `/api/connect/onboard` `{result}`, `/api/connect/payout` `{fail?}` | POST | owner only | SIMULATED; no Stripe call exists here |
+
+- **Sessions = paid orders**, so a FREETEST or brand-paid session counts as one session and $0. Totals read the split saved on each order. "Top Barz's share" is before card fees unless the bar pays them.
+- **Live and sample** are two views of the same queries; each query takes `sample` as its own argument. P5's `scripts/sample.mjs` fills the sample side.
+- **`sponsorship_lines` contract (P4):** a row with a `venue_id` is what THAT BAR earns. What the brand pays Top Barz goes in a row with `venue_id` NULL. Sponsorship is shown on its own line and is not part of a payout.
+- **Contest contract (P4):** the dashboard writes one `contests` row (`kind` `bar`, `status` `live`, `ends_at` in UTC); a contest past `ends_at` counts as ended even while its row says `live`. P4 adds the flyer, entries, votes, the leaderboard and the winner to `public/js/venue-contest.js`.
+- **Payouts** are worked out when someone looks (no cron): a simulated payout is `pending` until `settles_at` (`sim_payout_seconds`), then becomes `settles_as`. The amount is computed inside the INSERT, so two taps pay once. `connect_accounts.state` holds `not_connected`, `more_info_needed` or `ready`; `paid` and `failed` are read from the latest payout.
+- `boothStatus()` in `functions/_lib/venue/report.js` keeps the same rule as the door's `boothHealth()`; when P5 owns health, both should read one function.
+
 ## Tests
 
 - `npm run e2e:prepare` first: it migrates and seeds the LOCAL database, loads one test beat and makes takes 4 seconds long.

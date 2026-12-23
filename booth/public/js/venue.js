@@ -1,0 +1,134 @@
+// The bar's dashboard. One answer every 2 seconds fills the page; the forms are built once, so typing is never wiped by an update.
+import { api, h, money, poll, post, showTestLabel } from "/js/common.js";
+import { startContest } from "/js/venue-contest.js";
+import { ago, busiestLine, dollarsToCents } from "/js/venue-format.js";
+import { startPayout } from "/js/venue-payout.js";
+
+showTestLabel();
+const $ = (sel) => document.querySelector(sel);
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+let view = "live";
+let seen = null; // feed lines already shown in this view, so only a new one glows
+let stop = () => {};
+
+function say(el, text, bad = false) { el.textContent = text; el.classList.toggle("is-bad", bad); }
+
+function totalCard(title, t) {
+  const row = (label, cents) => h("div", {}, h("dt", {}, label), h("dd", {}, money(cents)));
+  return h("article", { class: "v-total", "data-total": title.toLowerCase().replace(/\s+/g, "-") },
+    h("h3", {}, title), h("p", { class: "v-big" }, money(t.sales_cents)),
+    h("dl", {}, row("Your share", t.venue_cents), row("Top Barz's share", t.platform_cents), t.venue_fee_cents ? row("Card fees", t.venue_fee_cents) : null,
+      h("div", {}, h("dt", {}, "Sessions"), h("dd", { "data-sessions": true }, String(t.sessions)))));
+}
+
+function drawFeed(r) {
+  const keys = r.feed.map((f) => `${f.at}|${f.text}`);
+  const lines = r.feed.map((f, i) => h("li", { class: seen && !seen.has(keys[i]) ? "is-new" : null }, h("span", {}, f.text), h("time", { datetime: f.at }, ago(f.at, r.now))));
+  $("[data-feed]").replaceChildren(...(lines.length ? lines : [h("li", {}, view === "sample" ? "No sample data is loaded yet." : "Nothing yet. The first sale shows up here by itself.")]));
+  seen = new Set(keys);
+}
+
+function drawHours(hours) {
+  $("[data-busiest]").textContent = busiestLine(hours);
+  const top = Math.max(1, ...hours);
+  $("[data-hours]").replaceChildren(...hours.map((n) => { const bar = h("i"); bar.style.height = `${(n / top) * 100}%`; return bar; }));
+}
+
+function drawSong(song) {
+  const player = $("[data-player]");
+  $("[data-song]").textContent = song ? `${song.title}, by ${song.name}${song.votes ? `. ${song.votes} ${song.votes === 1 ? "vote" : "votes"}` : ""}` : "No public songs yet. A song shows here once its singer makes it public.";
+  const src = song ? `/api/venue/song?take=${encodeURIComponent(song.take)}&view=${view}` : "";
+  if (!song) { player.pause(); player.hidden = true; player.removeAttribute("src"); }
+  else if (player.getAttribute("src") !== src && player.paused) { player.src = src; player.hidden = false; }
+}
+
+// ── Booth status and the price: one card per booth, built once, then only its words change. ──
+const cards = new Map();
+function boothCard(b) {
+  const words = h("span"); const pause = h("button", { type: "button", class: "btn btn-small btn-ghost" });
+  const line = h("li", { class: "v-status", "data-booth": b.slug }, h("div", {}, h("b", {}, b.name), words), pause);
+  const now = h("p", { class: "v-price-now", "data-price-now": b.slug }); const why = h("p", { class: "v-small" });
+  const msg = h("p", { class: "v-msg", role: "status" }); const list = h("ul");
+  const price = h("input", { name: "price", inputmode: "decimal", autocomplete: "off", required: true });
+  const send = async (path, body, done) => {
+    say(msg, "Saving.");
+    const r = await post(path, body);
+    say(msg, r.ok ? done : r.message || "That did not save. Check the internet and try again.", !r.ok);
+    if (r.ok) refresh();
+    return r.ok;
+  };
+  pause.addEventListener("click", async () => {
+    pause.disabled = true;
+    await send("/api/venue/pause", { booth: b.slug, paused: !card.data.paused }, card.data.paused ? "Sales are back on." : "Sales are paused. Anyone holding a code can still use it.");
+    pause.disabled = false;
+  });
+  const cents = (text) => { const c = dollarsToCents(text); if (c === null) say(msg, "Type a price like 5 or 5.50.", true); return c; };
+  const form = h("form", { class: "v-form", novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    const price_cents = cents(price.value);
+    if (price_cents !== null && await send("/api/venue/price", { booth: b.slug, price_cents }, `Price set to ${money(price_cents)}. The booth shows it within 5 seconds.`)) price.value = "";
+  } }, h("label", { class: "field" }, h("span", {}, "New price in dollars"), price), h("button", { class: "btn", type: "submit" }, "Set the price"));
+  const field = (label, props) => h("label", { class: "field" }, h("span", {}, label), h("input", { required: true, ...props }));
+  const happy = h("form", { class: "v-form", novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    const f = new FormData(happy);
+    const price_cents = cents(f.get("price"));
+    if (price_cents === null) return;
+    if (await send("/api/venue/schedule", { booth: b.slug, name: f.get("name"), days: f.getAll("day"), start: f.get("start"), end: f.get("end"), price_cents }, "Happy hour saved.")) happy.reset();
+  } }, field("Name", { name: "name", maxlength: "40", placeholder: "Happy hour" }),
+    h("fieldset", { class: "v-days" }, h("legend", {}, "Days"), DAYS.map((d) => h("label", {}, h("input", { type: "checkbox", name: "day", value: d }), d))),
+    h("div", { class: "v-two" }, field("From", { name: "start", type: "time" }), field("Until", { name: "end", type: "time" })),
+    field("Price in dollars", { name: "price", inputmode: "decimal", autocomplete: "off" }), h("button", { class: "btn btn-ghost", type: "submit" }, "Save happy hour"));
+  const box = h("div", { class: "card" }, h("h3", {}, b.name), now, why, form, msg, list, h("details", {}, h("summary", {}, "Schedule a happy hour"), happy));
+  const card = { data: b, update(next, venue) {
+    card.data = next;
+    words.textContent = next.status.text; words.className = next.status.state === "down" ? "is-down" : "";
+    pause.textContent = next.paused ? "Restart sales" : "Pause sales";
+    now.textContent = money(next.price_cents);
+    const active = next.schedules.find((s) => s.id === next.schedule_now);
+    why.textContent = active ? `${active.name} until ${active.end}. The usual price is ${money(next.base_cents)}.` : `The price right now. You can pick ${money(venue.min_price_cents)} to ${money(venue.max_price_cents)}.`;
+    const key = JSON.stringify(next.schedules);
+    if (list.dataset.key !== key) {
+      list.dataset.key = key;
+      list.replaceChildren(...next.schedules.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${money(s.price_cents)}`), `${s.days.split(",").join(", ")}, ${s.start} to ${s.end}`),
+        h("button", { type: "button", class: "btn btn-small btn-ghost", "aria-label": `Stop ${s.name}`, onclick: () => send("/api/venue/schedule", { stop: s.id }, "Happy hour stopped.") }, "Stop"))));
+    }
+  } };
+  $("[data-status]").append(line); $("[data-prices]").append(box);
+  return card;
+}
+
+const contest = startContest($("[data-contest]"), { refresh: () => refresh(), say });
+const payout = startPayout($("[data-payout]"), { say });
+
+async function tick() {
+  const asked = view;
+  const r = await api(`/api/venue/live?view=${asked}`);
+  if (asked !== view) return; // the switch was tapped while this was on its way
+  const fresh = $("[data-fresh]");
+  fresh.classList.toggle("is-stale", !r.ok);
+  if (r.status === 401 || r.status === 403) { stop(); fresh.replaceChildren("You are signed out. ", h("a", { href: "/login?step=account&next=/venue" }, "Sign in again")); return; }
+  if (!r.ok) { fresh.textContent = r.message || "Not connected. These numbers may be old. Trying again."; return; }
+  fresh.textContent = "Live. This page updates by itself.";
+  $("[data-venue]").textContent = r.venue.name;
+  $("[data-totals]").replaceChildren(totalCard("Today", r.totals.today), totalCard("This week", r.totals.week), totalCard("This month", r.totals.month));
+  $("[data-split]").textContent = `Your share of each new sale is ${r.venue.share_bps / 100}%.`;
+  $("[data-sponsors]").replaceChildren(...r.sponsors.map((s) => h("li", {}, `${s.label}: ${money(s.amount_cents)} this month, kept apart from session sales.`)));
+  drawFeed(r); drawHours(r.hours); drawSong(r.top_song);
+  for (const b of r.booths) { if (!cards.has(b.slug)) cards.set(b.slug, boothCard(b)); cards.get(b.slug).update(b, r.venue); }
+  contest.update(r);
+  $("[data-paid]").hidden = r.role !== "venue_owner";
+  if (r.role === "venue_owner") await payout.update(asked, () => asked === view);
+}
+const refresh = () => { stop(); stop = poll(tick, 2000); };
+
+for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => {
+  view = b.dataset.view; seen = null;
+  for (const o of document.querySelectorAll("[data-view]")) o.setAttribute("aria-pressed", String(o === b));
+  $("[data-sample-note]").hidden = view !== "sample";
+  $("[data-actions]").hidden = view === "sample"; // nothing real can be changed while made-up numbers are on screen
+  $("[data-status]").hidden = view === "sample";
+  $("[data-player]").pause();
+  refresh();
+});
+refresh();

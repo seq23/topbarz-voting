@@ -1,3 +1,4 @@
+// Runs after record.spec.mjs on purpose (file names run in order): its seed resets the short e2e takes that the recording tests rely on.
 // The voter's phone: a person scans the bar's contest code, lands on the contest with no sign-in and no booth password, sees the
 // contest and its (empty) song list without sideways scroll, and sees it is over once the bar ends it. Runs at 320, a phone and a tablet.
 import { execFileSync } from "node:child_process";

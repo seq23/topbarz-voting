@@ -52,5 +52,7 @@
 .a-team-row { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-line, var(--color-ink-2)); border-radius: var(--radius-2, 8px); min-width: 0; overflow-wrap: anywhere; }
 .a-team-row p { margin: 0; }
 .a-team-row select, [data-invite] select, [data-invite] input { max-width: 100%; }
+/* A thumb-sized select (checked at 320 px: the unstyled ones were 19 px tall). */
+.a-team-row select, .a-select { min-height: var(--tap); min-width: 0; padding: 0 var(--space-2); background: var(--color-paper-2); color: var(--color-ink); border: 2px solid var(--color-field-line); border-radius: 0; font: inherit; font-size: 1rem; }
 [data-link] input { width: 100%; box-sizing: border-box; min-height: var(--tap); }
 @media (min-width: 760px) { .a-team-row { grid-template-columns: 1fr auto; align-items: center; } }

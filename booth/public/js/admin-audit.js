@@ -19,8 +19,8 @@ function row(r) {
 export async function auditPage(box) {
   const list = h("ul", { class: "a-team" });
   const more = h("button", { class: "btn btn-small btn-ghost", type: "button", hidden: true }, "Older");
-  const action = h("select", { "aria-label": "Show only this action" });
-  const actor = h("select", { "aria-label": "Show only this person" });
+  const action = h("select", { class: "a-select", "aria-label": "Show only this action" });
+  const actor = h("select", { class: "a-select", "aria-label": "Show only this person" });
   let cursor = null, filled = false;
   async function draw(append) {
     const q = new URLSearchParams();

@@ -1,6 +1,6 @@
 {
   "sites": { "voting": "https://voting.topbarz.com", "preview": "https://staging.topbarz-voting.pages.dev" },
-  "allow_errors": [{ "name": "Refused to apply a stylesheet because its hash", "reason": "WebKit phone scroll run only: the scroll check tool's own screenshot/style is refused by this site's style-src self; no such error in Chromium or in the walked journeys (seq-bin #429 comment 8004488623); remove once the tool stops injecting it" }],
+  "allow_errors": [{ "name": "Refused to apply a stylesheet because its hash", "reason": "WebKit phone scroll run only: the scroll check tool's own screenshot/style is refused by this site's style-src self; no such error in Chromium or in the walked journeys (seq-bin #429 comment 8004488623); remove once the tool stops injecting it" }, { "name": "static.cloudflareinsights.com/beacon.min.js", "reason": "Cloudflare Pages adds its Web Analytics beacon to the live page; this site's CSP (script-src self, by design) blocks it, so it sends nothing and every visitor's console shows one red line. Real finding on production: the fix is to switch off Web Analytics auto-setup for the topbarz-voting Pages project in the Cloudflare dashboard (an account setting, not a repo change); never loosen the CSP for it. Remove this entry once switched off." }],
   "buy_paths": ["/", "/track"],
   "journeys": [
     {

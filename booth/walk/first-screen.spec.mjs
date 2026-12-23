@@ -7,18 +7,21 @@ import { Walk, booth, empty } from "./lib.mjs";
 test("the first screens at 320 px wide", async ({ page }, info) => {
   const walk = new Walk(info.project.name);
   try {
-    walk.watch(page, "phone");
+    walk.watch(page, "booth");
     await page.goto(`/booth/${booth}`);
-    await walk.step(page, "phone", "arrive-gate", "first screen at 320");
+    await walk.step(page, "booth", "arrive-gate", "first screen at 320");
     await page.getByLabel("Booth password").fill(GATE);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.locator("[data-pay-url]")).toBeVisible({ timeout: 20_000 });
-    await walk.step(page, "phone", "door-idle", "door, price and QR at 320");
-    await page.goto(await page.locator("[data-pay-url]").getAttribute("data-pay-url"));
-    await expect(page.locator("[data-price]")).toBeVisible();
-    await walk.step(page, "phone", "pay-arrive", "price on the first screen at 320");
+    await walk.step(page, "booth", "door-idle", "door, price and QR at 320");
+    // The customer's phone is a second page: the booth page is the booth, and leaving it would tell the server the booth closed (409 booth_down).
+    const phone = await page.context().newPage();
+    walk.watch(phone, "phone");
+    await phone.goto(await page.locator("[data-pay-url]").getAttribute("data-pay-url"));
+    await expect(phone.locator("[data-price]")).toBeVisible();
+    await walk.step(phone, "phone", "pay-arrive", "price on the first screen at 320");
   } catch (e) {
-    await walk.step(page, "phone", "STOPPED-HERE", String(e.message).split("\n")[0].slice(0, 200)).catch(() => {});
+    await walk.step(page, "booth", "STOPPED-HERE", String(e.message).split("\n")[0].slice(0, 200)).catch(() => {});
     throw e;
   } finally {
     walk.finish();

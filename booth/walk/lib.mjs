@@ -16,6 +16,7 @@ export const ALLOWED = [
   { name: "take-start-dropped", url: /^\/api\/session\/takes\/start$/, status: "failed", reason: "the walk drops the network once as a take begins, to read what the booth says" },
   { name: "audio-range-cancelled", url: /^\/(s\/[^/]+\/audio|media\/)/, status: "failed", type: "media", reason: "the browser cancels the audio request it no longer needs when the walk pauses the player" },
   { name: "take-blob-cancelled", url: /^(https?:\/\/[^/]+)?\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, status: "failed", type: "media", reason: "the browser cancels the load of a take's own recording (a blob address) when the walk pauses that take to try the next one" },
+  { name: "navigation-cancelled", url: /^\/(api\/session\/beat|fonts\/[^/]+\.woff2)$/, status: "failed", error: /^(Load request cancelled|net::ERR_ABORTED)$/, reason: "the browser reports a load it cancelled itself when the booth page moves on to the next screen while the beat poll or a font is still on its way" },
 ];
 
 // The microphone is a quiet tone from a second audio context: WebKit on a build machine has no real one, and a tone is all the booth needs to hear.
@@ -60,6 +61,7 @@ export class Walk {
   // image or a dead link is a finding, unless it is one of the refusals the walk causes on purpose (ALLOWED, each named with its reason).
   watch(page, who) {
     const origin = () => new URL(page.url() === "about:blank" ? "http://localhost" : page.url()).origin;
+    const where = () => `after step ${this.steps.at(-1)?.id ?? "start"}, page ${new URL(page.url() === "about:blank" ? "http://localhost" : page.url()).pathname}`;
     // A failed load is also logged by the browser as a console error ("Failed to load resource"); the network events below already report
     // it with its URL, so that duplicate line is dropped. Every other console error is a finding.
     // WebKit logs one "Refused to apply a stylesheet" per screenshot: Playwright adds a style to the page to take the picture and the booth's own
@@ -67,17 +69,17 @@ export class Walk {
     // itself adds still fails the walk. Chromium logs nothing of the kind, so it is allowed nowhere else.
     page.on("console", (m) => {
       if (m.type() === "error" && /webkit/.test(this.project) && /^Refused to apply a stylesheet/.test(m.text())) { this.styleNoise += 1; return; }
-      if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) this.problems.push({ who, kind: "console", text: m.text().slice(0, 200) }); });
-    page.on("pageerror", (e) => this.problems.push({ who, kind: "pageerror", text: String(e.message).slice(0, 200) }));
+      if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) this.problems.push({ who, kind: "console", text: `${m.text().slice(0, 200)} (${where()})` }); });
+    page.on("pageerror", (e) => this.problems.push({ who, kind: "pageerror", text: `${String(e.message).slice(0, 200)} (${where()})` }));
     page.on("response", (r) => {
       if (r.status() < 400 || new URL(r.url()).origin !== origin()) return;
       this.hit({ who, kind: "http", status: r.status(), url: new URL(r.url()).pathname, text: `${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}` });
     });
-    page.on("requestfailed", (r) => this.hit({ who, kind: "requestfailed", status: "failed", url: new URL(r.url()).pathname, type: r.resourceType(), text: `${r.method()} ${new URL(r.url()).pathname}: ${r.failure()?.errorText}` }));
+    page.on("requestfailed", (r) => this.hit({ who, kind: "requestfailed", status: "failed", url: new URL(r.url()).pathname, type: r.resourceType(), error: r.failure()?.errorText, text: `${r.method()} ${new URL(r.url()).pathname}: ${r.failure()?.errorText} (${where()})` }));
   }
   // A refusal the walk is allowed to see is looked up by name; anything else is a finding.
   hit(e) {
-    const ok = ALLOWED.find((a) => a.url.test(e.url) && (a.status === e.status || (Array.isArray(a.status) && a.status.includes(e.status))) && (!a.type || a.type === e.type));
+    const ok = ALLOWED.find((a) => a.url.test(e.url) && (a.status === e.status || (Array.isArray(a.status) && a.status.includes(e.status))) && (!a.type || a.type === e.type) && (!a.error || a.error.test(e.error ?? "")));
     if (ok) { this.seen.add(ok.name); return; }
     this.problems.push({ who: e.who, kind: e.kind, text: e.text });
   }

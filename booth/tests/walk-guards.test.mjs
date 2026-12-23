@@ -85,6 +85,24 @@ test("a take's own blob load may be cancelled, a cancelled load of anything else
   assert.equal(walk.findings().length, 2, walk.findings().join("\n"));
 });
 
+test("a beat poll or a font the browser cancelled on moving on is let through; the same URL failing, or another route cancelled, is not", () => {
+  const { walk, page } = fresh();
+  page.fire("requestfailed", failed("/api/session/beat", "fetch", "Load request cancelled"));
+  page.fire("requestfailed", failed("/fonts/epilogue-latin.woff2", "font", "Load request cancelled"));
+  page.fire("requestfailed", failed("/api/session/beat", "fetch", "net::ERR_ABORTED"));
+  assert.deepEqual(walk.findings(), []);
+  page.fire("requestfailed", failed("/api/session/beat", "fetch", "net::ERR_CONNECTION_REFUSED")); // the poll really failing
+  page.fire("requestfailed", failed("/fonts/epilogue-latin.woff2", "font", "net::ERR_FAILED")); // the font really failing
+  page.fire("requestfailed", failed("/api/session/song", "fetch", "Load request cancelled")); // a song save cancelled
+  assert.equal(walk.findings().length, 3, walk.findings().join("\n"));
+});
+
+test("a console or page error names the step and the page it happened on", () => {
+  const { walk, page } = fresh();
+  page.fire("pageerror", new Error("boom"));
+  assert.match(walk.findings()[0], /after step start, page \/booth\/sample/);
+});
+
 test("WebKit's one refused stylesheet per screenshot is let through, any more is a finding, and Chromium gets no such allowance", () => {
   const refused = msg("error", "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.");
   const wk = new Walk("guard-webkit");

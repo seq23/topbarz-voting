@@ -35,14 +35,14 @@ export async function runSession({ slug, room }) {
 
   // ── 1. Welcome and the microphone ──
   function welcome(problem) {
-    const go = h("button", { class: "btn btn-huge", type: "button", "data-action": "start", onclick: start }, s.takes.length ? "Carry on" : "Start");
+    const go = h("button", { class: "btn btn-huge", type: "button", "data-action": "start", onclick: start }, s.takes.length ? "Carry on" : problem ? "Try again" : "Start");
     draw(heading(`WELCOME, ${s.name.toUpperCase()}`),
       problem || [h("p", { class: "door-line" }, "Put on the headphones."), h("p", { class: "door-line" }, "The booth needs the microphone to record you. Tap START, then ALLOW.")],
       go, exit());
   }
   const micHelp = (e) => (e?.name === "NotFoundError"
     ? [errorLine("No microphone was found."), h("p", { class: "door-line" }, "Check that it is plugged in, then tap the button.")]
-    : [errorLine("The microphone is off for this page."), h("ol", { class: "steps" }, ["Tap the page menu at the left of the address bar.", "Tap Website Settings, then Microphone, then Allow.", "Tap the button below. If it still says no, reload this page. Your attempts are safe."].map((t) => h("li", {}, t)))]);
+    : [errorLine("The microphone is off for this page."), h("ol", { class: "steps" }, ["Tap the page menu at the left of the address bar.", "Tap Website Settings, then Microphone, then Allow.", "Tap TRY AGAIN below. If it still says no, reload this page. Your attempts are safe."].map((t) => h("li", {}, t)))]);
 
   async function start(e) {
     e.currentTarget.disabled = true;

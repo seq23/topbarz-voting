@@ -10,6 +10,8 @@ const draw = (...nodes) => root.replaceChildren(...nodes.flat().filter(Boolean))
 const title = (venue) => [h("p", { class: "slogan" }, "JUMP IN THE BOOTH"), h("h1", { class: "shell-title" }, venue)];
 const address = (id) => `/pay/${slug}?${new URLSearchParams({ checkout: id, ...(here ? { here: "1" } : {}) })}`;
 let stopWatching = null;
+// The booth's check-in file is behind the gate: only the booth's own iPad (?here=1, signed in) may ask for it. A customer's phone, which has only the pay pass, never does.
+if (here) import("/js/heartbeat.js").catch(() => {});
 
 function stopped(message, venue) {
   draw(title(venue || "Top Barz booth"), h("p", { class: "form-error", role: "alert" }, message), h("button", { class: "btn btn-huge", type: "button", onclick: () => location.assign(`/pay/${slug}${here ? "?here=1" : ""}`) }, "Try again"),
@@ -29,6 +31,14 @@ function form(o) {
   const email = h("input", { name: "email", type: "email", inputmode: "email", autocomplete: auto("email"), autocapitalize: "off", maxlength: "254", required: true });
   const ticks = o.consents.map((c) => ({ kind: c.kind, box: h("input", { type: "checkbox", name: c.kind, required: c.required }), wording: c.wording }));
   const promo = h("input", { name: "promo", autocomplete: "off", autocapitalize: "characters", maxlength: "30", "aria-label": "Promo code" });
+  // Going back from the simulated card sheet keeps what the person typed. A shared iPad (?here=1) never keeps it: the next person sees a clean form.
+  if (!here && o.kept) {
+    name.value = o.kept.name;
+    email.value = o.kept.email;
+    for (const t of ticks) t.box.checked = !!o.kept.ticks[t.kind];
+    promo.value = o.kept.promo;
+    if (o.kept.promoUsed !== undefined) promo.dataset.used = o.kept.promoUsed;
+  }
   const applyPromo = async () => {
     say("");
     const r = await post("/api/checkout/promo", { checkout: o.checkout.id, code: promo.value });
@@ -59,7 +69,7 @@ function form(o) {
       return say(r.message || (r.status === 0 ? "No internet. Try again." : "That did not go through. Try again."));
     }
     if (r.next === "stripe") location.assign(r.url);
-    else if (r.next === "simulate") simulated(o, price);
+    else if (r.next === "simulate") simulated(o, price, { name: name.value, email: email.value, ticks: Object.fromEntries(ticks.map((t) => [t.kind, t.box.checked])), promo: promo.value, promoUsed: promo.dataset.used });
     else watch(o.checkout.id);
   });
   const ahead = o.people_ahead;
@@ -70,7 +80,7 @@ function form(o) {
     f, here && h("a", { class: "link-btn", href: `/booth/${slug}` }, "Back to the door"));
 }
 
-function simulated(o, price) {
+function simulated(o, price, kept) {
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const pay = h("button", { class: "btn btn-huge", type: "button", onclick: async () => {
     pay.disabled = true;
@@ -81,7 +91,7 @@ function simulated(o, price) {
     error.hidden = false;
   } }, `Pay ${money(price)} (simulated)`);
   draw(h("h1", { class: "shell-title" }, "SIMULATED PAYMENT"), h("p", { class: "door-line" }, "Stripe is not connected yet. No card is asked for and nothing is charged."), h("p", { class: "price" }, money(price)), error, pay,
-    h("button", { class: "link-btn", type: "button", onclick: () => form({ ...o, checkout: { ...o.checkout, price_cents: price } }) }, "Go back"));
+    h("button", { class: "link-btn", type: "button", onclick: () => form({ ...o, kept, checkout: { ...o.checkout, price_cents: price } }) }, "Go back"));
 }
 
 // The code screen. It keeps asking, because it changes when the door opens and when their turn comes.

@@ -57,6 +57,38 @@ jobs:
       - name: Journeys (gate, pay, door, record, song link, bar, headquarters)
         run: npm run test:e2e
 
+  walk:
+    # The customer walk, a real end-to-end journey: gate, price, simulated checkout, door code, Start, beats, three takes, mix, download,
+    # song link on a phone, in WebKit AND Chromium at phone 390, tablet 820, the booth's iPad 1024 and desktop 1440, plus the first
+    # screens at 320. Every screen gets the scroll check (SCROLL_JUMP), the tap-target, text-size, sideways-scroll and console checks.
+    # The filmstrip (filmstrip.html), every screenshot, the report and a video per walk are kept as the booth-walk artifact.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Migrate and seed the local database
+        run: npm run -s e2e:prepare
+      - name: Browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Walk
+        run: npm run test:walk
+      - name: Build the filmstrip
+        if: always()
+        run: npm run -s walk:filmstrip
+      - name: Keep the walk (filmstrip, screenshots, report, video)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: booth-walk
+          path: booth/walk-out
+          retention-days: 30
+
   preview:
     # A pull request from a fork gets no secrets, so only same-repo pull requests deploy a preview.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

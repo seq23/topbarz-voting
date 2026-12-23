@@ -37,12 +37,12 @@ test("the five numbers show without scrolling on a phone; week and month change 
   for (const n of ["revenue", "keeps", "top", "sessions", "online"]) await expect(page.locator(`[data-${n}]`)).toBeInViewport({ ratio: 1 });
   await noOverflow(page);
   const read = async () => ({ money: await page.locator("[data-revenue]").textContent(), cells: await page.locator("[data-booths] [data-cell=Revenue]").allTextContents() });
-  await page.locator("[data-range]").selectOption("month");
-  await expect.poll(async () => (await read()).money).not.toBe("$0.00");
-  const month = await read();
-  await page.locator("[data-range]").selectOption("today");
-  await expect.poll(async () => (await read()).money).not.toBe(month.money);
-  expect((await read()).cells).not.toEqual(month.cells);
+  const pick = async (range) => { await page.locator("[data-range]").selectOption(range); await expect(page.locator(`[data-shown="${range}"]`)).toBeVisible({ timeout: 10000 }); return read(); }; // the page says which dates it is showing
+  const month = await pick("month");
+  expect(month.money).not.toBe("$0.00");
+  const today = await pick("today");
+  expect(today.money).not.toBe(month.money);
+  expect(today.cells).not.toEqual(month.cells);
   await page.locator("[data-range]").selectOption("all");
   await expect.poll(async () => { const n = (await page.locator("[data-booths] [data-cell=Revenue]").allTextContents()).map((t) => Number(t.match(/\$([\d,.]+)/)[1].replace(/,/g, ""))); return n[0] > 0 && n.every((v, i) => i === 0 || n[i - 1] >= v); }).toBe(true);
   await page.goto("/admin#/booth/sample/fix");

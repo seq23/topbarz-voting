@@ -93,7 +93,7 @@ async function tick() {
   const key = `${location.hash}|${query()}`;
   if (page === "") {
     const r = await load(`/api/admin/overview?${query()}`);
-    if (r && key === `${location.hash}|${query()}`) { data = r; current = null; drawHome(); }
+    if (r && key === `${location.hash}|${query()}`) { data = r; current = null; drawHome(); slots.root.dataset.shown = query().get("range"); }
     return;
   }
   if (current?.key === key) return void (await current.refresh?.());

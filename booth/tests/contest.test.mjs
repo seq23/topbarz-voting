@@ -173,6 +173,8 @@ test("the sponsor's report holds counts only: no email, no phone, no voter, and 
   assert.equal(rep.body.totals.voters, 1);
   assert.equal(rep.body.data_kind, "live_test");
   for (const secret of ["zed-secret", "voter.invalid", "singer.invalid", "Zed"]) assert.ok(!rep.text.includes(secret), secret);
+  assert.ok(!/@/.test(rep.text), "no email-shaped text anywhere in the report");
+  assert.ok(!/\d{3}[ -.]?\d{3,4}[ -.]?\d{4}/.test(rep.text.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "")), "no phone-shaped number in the report");
   const demo = await launch({ sample: true, name: "Demo", booths: ["sample-2"] });
   const demoRep = await send(env, { path: `/api/report/${demo.body.report_path.split("/").pop()}`, cookies: { booth_gate: await gateCookie(env, new Date()) } });
   assert.equal(demoRep.body.data_kind, "sample", "a sample challenge is reported as sample");

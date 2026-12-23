@@ -31,11 +31,11 @@ const anyUnder = (...bases) => (p) => bases.some((b) => under(p, b));
 export const ROUTE_POLICY = [
   { id: "stripe-webhook", who: "webhook", test: exact("/api/stripe/webhook") },
   { id: "login", who: "open", test: exact("/login", "/login.html") },
-  { id: "open-assets", who: "open", test: (p) => p === "/robots.txt" || p === "/js/common.js" || p === "/js/boot.js" || p.startsWith("/css/") || p.startsWith("/fonts/") },
+  { id: "open-assets", who: "open", test: (p) => p === "/robots.txt" || ["/js/common.js", "/js/boot.js", "/js/pay.js", "/js/song.js"].includes(p) || p.startsWith("/css/") || p.startsWith("/fonts/") },
   { id: "hq", who: "hq", test: anyUnder("/admin", "/api/admin", "/api/demo", "/api/brand") },
   { id: "venue", who: "venue", test: anyUnder("/venue", "/api/venue", "/api/connect") },
   { id: "pay-page", who: "pass_page", scope: "b", test: (p) => /^\/pay\/[^/]+$/.test(p) },
-  { id: "song-page", who: "pass_page", scope: "s", test: (p) => /^\/s\/[^/]+$/.test(p) },
+  { id: "song-page", who: "pass_page", scope: "s", test: (p) => /^\/s\/[^/]+(\/(info|audio))?$/.test(p) },
   { id: "vote-page", who: "pass_page", scope: "c", test: (p) => /^\/vote\/[^/]+$/.test(p) },
   { id: "shared-api", who: "api_shared", test: anyUnder("/api/checkout", "/api/contest", "/api/state") },
   { id: "default", who: "gate", test: () => true },

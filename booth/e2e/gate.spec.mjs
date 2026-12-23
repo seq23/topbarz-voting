@@ -29,8 +29,7 @@ test("the right password opens the door screen for the sample bar, in test mode,
   await expect(page.locator("[data-venue-name]")).toHaveText(/Sample Bar/);
   await expect(page.locator("[data-sim]")).toBeVisible();
   await expect(page.locator("[data-sim]")).toContainText("SIMULATED");
-  // P0 never starts a session: the button stays disabled until P1.
-  await expect(page.locator("[data-action=start]")).toBeDisabled();
+  await expect(page.locator("[data-action=code]")).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   // The gate password is never in the page, its storage or any script-readable cookie.

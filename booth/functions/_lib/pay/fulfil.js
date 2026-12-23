@@ -1,0 +1,96 @@
+// fulfil(): the ONE place an order and a door code are made. Callers: the Stripe webhook, the simulated payment (through the same
+// handlePaymentEvent), a $0 order, and P4's brand-paid order (a checkout row with campaign_id and price_source 'brand').
+// Safe to call twice, or twice at once: the order id was fixed when the checkout opened, so only one order and one code can exist.
+import { requireTestMode } from "../core/guard.js";
+import { recordEvent } from "../core/events.js";
+import { newId } from "../core/http.js";
+import { splitSale } from "../core/money.js";
+import { requireIntSetting } from "../core/settings.js";
+import { consentRows } from "./consents.js";
+import { checkoutById, insertPaidOrder, noteStripeEvent, orderWithCode, payBoothById } from "./db.js";
+import { verifySignature } from "./stripe.js";
+
+const CODE_DRAWS = 40;
+
+export function drawCode() {
+  // Rejection sampling: every code 0000 to 9999 is equally likely.
+  const buf = new Uint16Array(1);
+  do crypto.getRandomValues(buf); while (buf[0] >= 60000);
+  return String(buf[0] % 10000).padStart(4, "0");
+}
+
+// The card fee is an ESTIMATE until Stripe reports the real one. It never eats into the venue's share, so a very low price can
+// not leave a paid customer without a code.
+export function estimateFee({ price_cents, venue_share_bps, bps, fixed_cents }) {
+  if (price_cents === 0) return 0;
+  const room = price_cents - Math.floor((price_cents * venue_share_bps) / 10000);
+  return Math.min(Math.round((price_cents * bps) / 10000) + fixed_cents, room);
+}
+
+export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id = null, stripe_session_id = null, now = new Date(), draw = drawCode }) {
+  await requireTestMode(env);
+  const checkout = await checkoutById(env, checkout_id);
+  if (!checkout) throw new Error("FULFIL_NO_CHECKOUT");
+  const existing = await orderWithCode(env, checkout.order_id);
+  if (existing) return { created: false, order: existing };
+
+  const booth = await payBoothById(env, checkout.booth_id);
+  if (!booth) throw new Error("FULFIL_NO_BOOTH");
+  const scope = { booth_id: booth.id, venue_id: booth.venue_id };
+  const charged = payment_kind === "simulated" || payment_kind === "stripe_test";
+  const fee_cents = charged
+    ? estimateFee({ price_cents: checkout.price_cents, venue_share_bps: booth.venue_share_bps, bps: await requireIntSetting(env, "card_fee_bps", scope), fixed_cents: await requireIntSetting(env, "card_fee_fixed_cents", scope) })
+    : 0;
+  const split = splitSale({ price_cents: checkout.price_cents, venue_share_bps: booth.venue_share_bps, share_basis: booth.share_basis, fee_payer: booth.fee_payer, fee_cents });
+  const consents = (await consentRows(JSON.parse(checkout.consents || "{}"))).map((c) => ({ ...c, id: newId("con") }));
+  const order = {
+    id: checkout.order_id, venue_id: checkout.venue_id, booth_id: checkout.booth_id, campaign_id: checkout.campaign_id,
+    customer_name: checkout.customer_name, customer_email: checkout.customer_email, payment_kind, price_source: checkout.price_source, promo_code: checkout.promo_code,
+    venue_share_bps: booth.venue_share_bps, share_basis: booth.share_basis, fee_payer: booth.fee_payer, ...split,
+    stripe_event_id, stripe_session_id, is_sample: checkout.is_sample,
+  };
+  const iso = now.toISOString();
+  let lastError;
+  for (let i = 0; i < CODE_DRAWS; i++) {
+    try {
+      await insertPaidOrder(env, { order, code: { id: checkout.code_id, code: draw() }, consents, checkout_id, now: iso });
+    } catch (e) {
+      lastError = e;
+      const winner = await orderWithCode(env, checkout.order_id);
+      if (winner) return { created: false, order: winner }; // another call got there first
+      if (!/UNIQUE/i.test(String(e?.message))) throw e;
+      continue; // that code is live at this booth: draw another
+    }
+    await recordEvent(env, { venue_id: order.venue_id, booth_id: order.booth_id, type: "sale", detail: { order_id: order.id, name: order.customer_name, price_cents: order.price_cents, kind: payment_kind }, is_sample: order.is_sample, now: iso }).catch(() => {});
+    return { created: true, order: await orderWithCode(env, order.id) };
+  }
+  throw lastError;
+}
+
+const PAID_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
+
+// A signed payment event, from Stripe or from the simulated page. Returns { status, body } for the HTTP answer.
+export async function handlePaymentEvent(env, { payload, signature, secret, payment_kind, now = new Date() }) {
+  if (!(await verifySignature(payload, signature, secret, now))) return { status: 400, body: { ok: false, error: "bad_signature" } };
+  let event;
+  try { event = JSON.parse(payload); } catch { return { status: 400, body: { ok: false, error: "bad_json" } }; }
+  if (!event || typeof event.id !== "string" || typeof event.type !== "string") return { status: 400, body: { ok: false, error: "bad_event" } };
+  if (event.livemode !== false) return { status: 400, body: { ok: false, error: "live_event_refused" } };
+  await noteStripeEvent(env, { id: event.id, type: event.type, now: now.toISOString() });
+  if (!PAID_EVENTS.includes(event.type)) return { status: 200, body: { ok: true, ignored: event.type } };
+
+  const s = event.data?.object || {};
+  if (s.payment_status !== "paid") return { status: 200, body: { ok: true, ignored: "not_paid_yet" } };
+  const checkout = s.metadata?.checkout_id ? await checkoutById(env, String(s.metadata.checkout_id)) : null;
+  if (!checkout) return { status: 200, body: { ok: true, ignored: "not_a_booth_checkout" } };
+  if (s.amount_total !== checkout.price_cents || s.currency !== "usd") {
+    await recordEvent(env, { venue_id: checkout.venue_id, booth_id: checkout.booth_id, type: "payment_mismatch", detail: { order_id: checkout.order_id, paid_cents: s.amount_total, price_cents: checkout.price_cents }, is_sample: checkout.is_sample });
+    return { status: 400, body: { ok: false, error: "amount_mismatch" } };
+  }
+  const r = await fulfil(env, { checkout_id: checkout.id, payment_kind, stripe_event_id: event.id, stripe_session_id: s.id || null, now });
+  if (!r.created && s.id && r.order.stripe_session_id && r.order.stripe_session_id !== s.id) {
+    // Two Stripe pages paid for one checkout: one order stands, and the second payment is written down so it can be refunded.
+    await recordEvent(env, { venue_id: checkout.venue_id, booth_id: checkout.booth_id, type: "payment_duplicate", detail: { order_id: r.order.id, stripe_session_id: s.id }, is_sample: checkout.is_sample });
+  }
+  return { status: 200, body: { ok: true, order_id: r.order.id, created: r.created } };
+}

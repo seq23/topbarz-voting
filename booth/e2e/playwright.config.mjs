@@ -1,8 +1,10 @@
 // Browser journeys for the booth app. They run on GitHub CI against `wrangler pages dev` on a migrated and seeded LOCAL database
-// (npm run migrate:local, then node scripts/seed.mjs --target local). The gate password is the non-secret local value from the dev script.
+// (npm run e2e:prepare). The gate password is the non-secret local value from the dev script.
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 8789;
+const VOICE = path.join(import.meta.dirname, "fixtures", "out", "voice.wav"); // what the fake microphone hears (e2e/prepare.mjs makes it)
 export default defineConfig({
   testDir: ".",
   testMatch: /.*\.spec\.mjs/,
@@ -12,7 +14,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "off" },
   projects: [
-    { name: "ipad", use: { ...devices["iPad Pro 11"], browserName: "chromium", viewport: { width: 1024, height: 1366 }, isMobile: false } },
+    { name: "ipad", use: { ...devices["iPad Pro 11"], browserName: "chromium", viewport: { width: 1024, height: 1366 }, isMobile: false, launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${VOICE}`, "--autoplay-policy=no-user-gesture-required"] } } },
     { name: "iphone", use: { ...devices["iPhone 13"], browserName: "webkit" } },
     { name: "small-320", use: { browserName: "chromium", viewport: { width: 320, height: 640 }, colorScheme: "dark" } },
   ],

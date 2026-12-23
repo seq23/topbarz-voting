@@ -3,6 +3,7 @@
 import { recordEvent } from "../../../_lib/core/events.js";
 import { json } from "../../../_lib/core/http.js";
 import { methods } from "../../../_lib/core/router.js";
+import { simsAt } from "../../../_lib/health/db.js";
 import { savePart, songBySession, takeById } from "../../../_lib/session/db.js";
 import { deliverSong } from "../../../_lib/session/deliver.js";
 import { findSession, refuse } from "../../../_lib/session/load.js";
@@ -16,6 +17,7 @@ async function put({ request, env }) {
   const session = await findSession(env, url.searchParams.get("session"));
   const take = session ? await takeById(env, take_id, session.id) : null;
   if (!take) return refuse("not_found", 404);
+  if ((await simsAt(env, session.booth_id)).includes("upload_stuck")) return refuse("sim_upload_stuck", 503, "SIMULATED: this upload is stuck. Retry it from the admin page.");
   const length = Number(request.headers.get("content-length") || 0);
   if (length > MAX_WAV_BYTES) return refuse("too_large", 413);
   const buf = await request.arrayBuffer();

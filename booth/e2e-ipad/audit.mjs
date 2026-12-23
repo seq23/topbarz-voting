@@ -88,7 +88,7 @@ function measure({ minTap }) {
     const pts = [[0.5, 0.5], [0.15, 0.3], [0.85, 0.3], [0.15, 0.7], [0.85, 0.7]];
     const covered = pts.some(([fx, fy]) => {
       const hit = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
-      return !(hit && (hit === el || el.contains(hit) || target.contains(hit) || hit.contains(el)));
+      return !(hit && (hit === el || el.contains(hit) || target.contains(hit) || (!(fx === 0.5 && fy === 0.5) && hit.contains(el))));
     });
     if (covered) problems.push(`covered: something sits on top of ${name(el)}`);
   }
@@ -143,7 +143,7 @@ export async function reachable(page, locator, what) {
       // the page's own scroll follows html's overflow, or body's when html leaves it alone
       if (stuck(html.overflowY === "visible" ? body : html)) locked.push("the page");
     }
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh, vw, locked, covered: !(hit && (hit === el || el.contains(hit) || hit.contains(el))) };
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh, vw, locked, covered: !(hit && (hit === el || el.contains(hit))) };
   });
   expect(result.locked, `${what}: only a script can scroll to it, a finger cannot (overflow hidden on ${result.locked.join(", ")})`).toEqual([]);
   expect(result.top, `${what} is above the screen`).toBeGreaterThanOrEqual(-1);

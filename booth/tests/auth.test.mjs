@@ -11,7 +11,7 @@ const tamper = (v) => v.slice(0, -2) + (v.endsWith("AA") ? "BB" : "AA");
 
 test("ROUTE_POLICY: every row is reachable and every sample path lands on the row we expect", () => {
   const expect = {
-    "/api/stripe/webhook": "stripe-webhook", "/login": "login", "/login.html": "login", "/robots.txt": "open-assets", "/js/common.js": "open-assets", "/js/vote.js": "open-assets", "/js/admin-brand.js": "default",
+    "/api/stripe/webhook": "stripe-webhook", "/login": "login", "/invite/abc": "invite", "/login.html": "login", "/robots.txt": "open-assets", "/js/common.js": "open-assets", "/js/vote.js": "open-assets", "/js/admin-brand.js": "default",
     "/css/booth.css": "open-assets", "/fonts/x.woff2": "open-assets", "/admin": "hq", "/admin/booths": "hq", "/api/admin/x": "hq", "/api/demo/reset": "hq",
     "/api/brand/x": "hq", "/venue": "venue", "/venue/songs": "venue", "/api/venue/sales": "venue", "/api/connect/start": "venue", "/pay/sample": "pay-page",
     "/s/abc": "song-page", "/s/abc/audio": "song-page", "/s/abc/info": "song-page", "/s/abc/other": "default", "/vote/xyz": "vote-page", "/api/checkout": "shared-api", "/api/contest/x": "shared-api", "/api/state": "shared-api",

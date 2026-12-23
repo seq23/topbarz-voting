@@ -31,6 +31,7 @@ const anyUnder = (...bases) => (p) => bases.some((b) => under(p, b));
 export const ROUTE_POLICY = [
   { id: "stripe-webhook", who: "webhook", test: exact("/api/stripe/webhook") },
   { id: "login", who: "open", test: exact("/login", "/login.html") },
+  { id: "invite", who: "open", test: (p) => /^\/invite\/[^/]+$/.test(p) },
   { id: "open-assets", who: "open", test: (p) => p === "/robots.txt" || ["/js/common.js", "/js/boot.js", "/js/pay.js", "/js/song.js", "/js/vote.js"].includes(p) || p.startsWith("/css/") || p.startsWith("/fonts/") },
   { id: "hq", who: "hq", test: anyUnder("/admin", "/api/admin", "/api/demo", "/api/brand") },
   { id: "venue", who: "venue", test: anyUnder("/venue", "/api/venue", "/api/connect") },

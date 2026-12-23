@@ -5,6 +5,8 @@
 // Codes: unused → door_opened → active → used, or expired / refunded / cancelled. There is no state that keeps anyone inside.
 import { recordEvent } from "../core/events.js";
 import { requireIntSetting } from "../core/settings.js";
+import { simsAt } from "../health/db.js";
+import { reachability } from "../health/rules.js";
 import { abandonSession, lastCheckin, lastEndedSession, liveCodes, moveCode, startTurn } from "./db.js";
 
 const plus = (iso, seconds) => new Date(Date.parse(iso) + seconds * 1000).toISOString();
@@ -50,12 +52,9 @@ export async function settleBooth(env, booth, now = new Date()) {
 // Down = the booth's own page said it was closing, or it stopped checking in. A booth that has never checked in is "unknown", not
 // "good": it is not refused (nothing is known to be broken), and no screen may show it green.
 export async function boothHealth(env, booth, now = new Date()) {
-  const last = await lastCheckin(env, booth.id);
-  if (!last) return { state: "unknown", reason: "This booth has not checked in yet." };
-  if (last.kind === "closing") return { state: "down", reason: "Booth page was closed." };
-  const limit = await requireIntSetting(env, "health_down_after_seconds", scopeOf(booth));
-  if (plus(last.created_at, limit) <= now.toISOString()) return { state: "down", reason: "The booth stopped checking in." };
-  return { state: "up", reason: null };
+  const [last, sims, limitSeconds] = await Promise.all([lastCheckin(env, booth.id), simsAt(env, booth.id), requireIntSetting(env, "health_down_after_seconds", scopeOf(booth))]);
+  const { state, reason } = reachability({ last, sims, limitSeconds, now });
+  return { state, reason };
 }
 
 // Can someone pay here right now? null = yes.

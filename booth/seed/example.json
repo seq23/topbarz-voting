@@ -1,14 +1,230 @@
 {
   "_note": "Placeholder data only: safe to live in a public repo. The real demo data is a private file kept off the repo and loaded by `npm run seed -- --target preview --file <path>`.",
-  "venue": { "name": "Sample Bar", "city": "Sampletown", "state": "ST", "timezone": "America/New_York", "venue_share_percent": 50, "platform_fee_cents": 0, "share_basis": "gross_sale", "min_price_cents": 0, "max_price_cents": 1000 },
-  "booth": { "id": "booth-sample-1", "name": "Sample Bar Booth", "route": "/booth/sample" },
-  "second_test_booth": { "id": "booth-sample-2", "name": "Sample Booth 2", "venue": "Sample Lab", "city": "Sampletown", "state": "ST", "timezone": "America/New_York", "route": "/booth/sample-2" },
-  "pricing": { "test_price_cents": 100, "promo_codes": [{ "code": "FREETEST", "price_cents": 0, "test_mode_only": true }] },
+  "venue": {
+    "name": "Sample Bar",
+    "city": "Sampletown",
+    "state": "ST",
+    "timezone": "America/New_York",
+    "venue_share_percent": 50,
+    "platform_fee_cents": 0,
+    "share_basis": "gross_sale",
+    "min_price_cents": 0,
+    "max_price_cents": 1000
+  },
+  "booth": {
+    "id": "booth-sample-1",
+    "name": "Sample Bar Booth",
+    "route": "/booth/sample"
+  },
+  "second_test_booth": {
+    "id": "booth-sample-2",
+    "name": "Sample Booth 2",
+    "venue": "Sample Lab",
+    "city": "Sampletown",
+    "state": "ST",
+    "timezone": "America/New_York",
+    "route": "/booth/sample-2"
+  },
+  "pricing": {
+    "test_price_cents": 100,
+    "promo_codes": [
+      {
+        "code": "FREETEST",
+        "price_cents": 0,
+        "test_mode_only": true
+      }
+    ]
+  },
   "beats": [
-    { "file": "beat_01.mp3", "name": "Sample Beat 1", "genre": "Boom bap", "bpm": 90 },
-    { "file": "beat_02.mp3", "name": "Sample Beat 2", "genre": "Club", "bpm": 120 },
-    { "file": "beat_03.mp3", "name": "Sample Beat 3", "genre": "Trap", "bpm": 140 }
+    {
+      "file": "beat_01.mp3",
+      "name": "Sample Beat 1",
+      "genre": "Boom bap",
+      "bpm": 90
+    },
+    {
+      "file": "beat_02.mp3",
+      "name": "Sample Beat 2",
+      "genre": "Club",
+      "bpm": 120
+    },
+    {
+      "file": "beat_03.mp3",
+      "name": "Sample Beat 3",
+      "genre": "Trap",
+      "bpm": 140
+    }
   ],
-  "session_rules": { "recording_seconds": 60, "total_attempts": 3, "countdown_seconds": 5, "access_code_minutes": 15, "reset_seconds": 10 },
-  "health_rules": { "checkin_seconds": 60, "down_after_seconds": 300 }
+  "session_rules": {
+    "recording_seconds": 60,
+    "total_attempts": 3,
+    "countdown_seconds": 5,
+    "access_code_minutes": 15,
+    "reset_seconds": 10
+  },
+  "health_rules": {
+    "checkin_seconds": 60,
+    "down_after_seconds": 300,
+    "test_mode": {
+      "checkin_seconds": 10,
+      "down_after_seconds": 60
+    }
+  },
+  "sample_history": {
+    "days": 30,
+    "label": "SAMPLE",
+    "sessions_per_day": {
+      "weekday": [
+        3,
+        6
+      ],
+      "weekend": [
+        7,
+        12
+      ]
+    },
+    "price_cents": 100,
+    "busiest_hours": [
+      "20",
+      "21",
+      "22",
+      "23"
+    ]
+  },
+  "sample_booths": [
+    {
+      "id": "booth-net-1",
+      "name": "Sample North Booth",
+      "venue": "Sample North",
+      "city": "Northville",
+      "state": "ST",
+      "timezone": "America/New_York",
+      "health": "good",
+      "health_reason": "Checking in",
+      "sessions_per_day": {
+        "weekday": [
+          4,
+          8
+        ],
+        "weekend": [
+          9,
+          15
+        ]
+      },
+      "price_cents": 100,
+      "contacts": [
+        {
+          "role": "Main contact",
+          "name": "Pat Sample",
+          "phone": "+155501011",
+          "email": "main1@sample.invalid"
+        },
+        {
+          "role": "After hours",
+          "name": "Sam Sample",
+          "phone": "+155501012",
+          "email": "late1@sample.invalid"
+        }
+      ]
+    },
+    {
+      "id": "booth-net-2",
+      "name": "Sample South Booth",
+      "venue": "Sample South",
+      "city": "Southville",
+      "state": "ST",
+      "timezone": "America/New_York",
+      "health": "watch",
+      "health_reason": "Slow internet",
+      "sessions_per_day": {
+        "weekday": [
+          2,
+          5
+        ],
+        "weekend": [
+          5,
+          9
+        ]
+      },
+      "price_cents": 100,
+      "contacts": [
+        {
+          "role": "Main contact",
+          "name": "Pat Sample",
+          "phone": "+155501021",
+          "email": "main2@sample.invalid"
+        },
+        {
+          "role": "After hours",
+          "name": "Sam Sample",
+          "phone": "+155501022",
+          "email": "late2@sample.invalid"
+        }
+      ]
+    },
+    {
+      "id": "booth-net-3",
+      "name": "Sample East Booth",
+      "venue": "Sample East",
+      "city": "Eastville",
+      "state": "ST",
+      "timezone": "America/New_York",
+      "health": "down",
+      "health_reason": "No check-in for 22 minutes",
+      "sessions_per_day": {
+        "weekday": [
+          1,
+          4
+        ],
+        "weekend": [
+          4,
+          8
+        ]
+      },
+      "price_cents": 100,
+      "contacts": [
+        {
+          "role": "Main contact",
+          "name": "Pat Sample",
+          "phone": "+155501031",
+          "email": "main3@sample.invalid"
+        },
+        {
+          "role": "After hours",
+          "name": "Sam Sample",
+          "phone": "+155501032",
+          "email": "late3@sample.invalid"
+        }
+      ]
+    },
+    {
+      "id": "booth-net-4",
+      "name": "Sample West Booth",
+      "venue": "Sample West",
+      "city": "Westville",
+      "state": "ST",
+      "timezone": "America/New_York",
+      "health": "off",
+      "health_reason": "Closed for repairs",
+      "sessions_per_day": {
+        "weekday": [
+          0,
+          2
+        ],
+        "weekend": [
+          1,
+          3
+        ]
+      },
+      "price_cents": 100,
+      "contacts": [
+        {
+          "role": "Main contact",
+          "name": "Pat Sample",
+          "phone": "+155501041",
+          "email": "main4@sample.invalid"
+        }
+      ]
+    }
+  ]
 }

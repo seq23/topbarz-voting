@@ -92,9 +92,9 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/contest/enter` `{session, contest, public_ok, ad_use_ok}` | POST | gate | P4 | **P4 must build it.** The keep screen calls it, and shows it only while a contest is live. Policy today is `api_shared` |
 | `/venue`, `/api/venue`, `/api/connect` | | venue_owner, hq | P3 | stub |
 | `/vote/<contest>`, `/api/contest`, `/api/brand` | | pass `c`, hq | P4 | stub |
-| `/admin`, `/api/admin`, `/api/demo` | | hq (viewer read-only) | P5 | stub |
+| `/admin`, `/admin/demo`, `/api/admin/*`, `/api/demo` | | hq (viewer read-only) | P5 | built: see "Headquarters" |
 
-Front-end stubs the owner replaces: `public/js/heartbeat.js` (P5), `public/js/venue-contest.js` (P4).
+Front-end stub the owner replaces: `public/js/venue-contest.js` (P4).
 
 ## Money, codes and sessions (P1, P2)
 
@@ -116,7 +116,7 @@ Seeding writes beat names only. A beat with no file plays a stand-in drum loop a
 
 `public/js/session/audio/`: one AudioContext, made on the START tap; a worklet stamps every block of the voice with the frame it began at, on the clock the beat plays from. The voice is moved back by the output, base and input delay the browser reports plus `calibration_ms`. **`calibration_ms` is 0 until someone measures it on the real iPad and headphones**: record the click beat once with the microphone against a headphone cup, and set the leftover delay for that booth (`scope` `booth:<id>`).
 
-Known gap, deliberate: `/api/device/pair` and `/api/device/heartbeat` have no rate limit yet (P5 owns it). The heartbeat takes its booth from the device row and ignores any booth in the body.
+Limits: 200 pairings an hour for one booth, 60 check-ins a minute for one iPad (429 `slow_down`). The heartbeat takes its booth from the device row and ignores any booth in the body.
 
 **Decision (panel, 22 Dec 2026): the booth mixes the song itself** (an OfflineAudioContext, a 16-bit 44.1 kHz WAV) instead of the server the spec asks for, because Workers have no ffmpeg. The raw voice and the mix are both kept (`live/<session>/<take>-vocal.wav`, `-mix.wav`), so a server remix and a smaller AAC file can come in Phase 2.
 
@@ -141,7 +141,31 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 - **`sponsorship_lines` contract (P4):** a row with a `venue_id` is what THAT BAR earns. What the brand pays Top Barz goes in a row with `venue_id` NULL. Sponsorship is shown on its own line and is not part of a payout.
 - **Contest contract (P4):** the dashboard writes one `contests` row (`kind` `bar`, `status` `live`, `ends_at` in UTC); a contest past `ends_at` counts as ended even while its row says `live`. P4 adds the flyer, entries, votes, the leaderboard and the winner to `public/js/venue-contest.js`.
 - **Payouts** are worked out when someone looks (no cron): a simulated payout is `pending` until `settles_at` (`sim_payout_seconds`), then becomes `settles_as`. The amount is computed inside the INSERT, so two taps pay once. `connect_accounts.state` holds `not_connected`, `more_info_needed` or `ready`; `paid` and `failed` are read from the latest payout.
-- `boothStatus()` in `functions/_lib/venue/report.js` keeps the same rule as the door's `boothHealth()`; when P5 owns health, both should read one function.
+- `boothStatus()` reads the one health rule, `reachability()` in `functions/_lib/health/rules.js`, like the door and headquarters.
+
+## Headquarters, health and test controls (P5)
+
+| Route | Methods | Who | What |
+|---|---|---|---|
+| `/admin`, `/admin/demo` | GET page | hq | the pages hold no data |
+| `/api/admin/overview?range=today\|week\|month\|all\|custom&from=&to=&view=live\|sample` | GET | hq | the front page, asked every 3 seconds |
+| `/api/admin/booth?slug=` | GET | hq | health, checks, commands, timeline, visits (a viewer gets no email and no code) |
+| `/api/admin/check` `{booth}` | POST | owner, support | RUN FULL CHECK, kept in `diagnostic_runs` |
+| `/api/admin/command` `{booth, type, confirmed?}` | POST | owner, support | the fixed list in `_lib/admin/commands.js`; 409 `confirm_first`, `someone_inside`, `booth_in_use` |
+| `/api/admin/order` `{order, action, reason, confirmed?}` | POST | owner, support | `new_code`; `refund` is owner only and SIMULATED |
+| `/api/admin/songs`, `/song` `{take, action}`, `/listen` `{take, reason}`, `/audio` | | hq (writes: owner, support) | a private song plays only after a reason from the list is written down; the link lasts 10 minutes for that account |
+| `/api/admin/locations`, `/location` | | hq (writes: owner, support) | contacts, details, repairs; a Wi-Fi password is refused |
+| `/api/demo` | GET, POST `{action}` | hq (reset: owner) | `reset`, `sample_load`, `sample_clear`, `simulate`, `contest`, `votes`, `challenge`; each asks the test-mode guard again |
+
+- **One health rule**: `functions/_lib/health/rules.js`. Worked out when someone looks (no cron); looking also opens and closes `incidents`, one alert per problem. Test mode checks in every 10 seconds and is Down after 60 (`health_rules.test_mode` in the seed file).
+- **A booth page that closes says so** and the booth is Down at once. Going to the iPad's own pay page is not closing: that page keeps checking in. A late goodbye from a page that was reloaded is ignored.
+- **Green needs a measurement.** Simulated, unavailable and unmeasured parts are never green.
+- **Simulated faults run the real paths** (`booth_sims`): a stuck upload is refused by the upload route until Retry, a failed email is written down as failed until Resend, an offline booth or failing payments stop sales at the door. The action that would fix the real one clears it.
+- **Commands** go sent, received, finished or failed, and fail after 5 minutes unanswered so none is replayed later. None can keep a person inside.
+- **Songs are named by their take** in every admin answer: the song id is the customer's private link.
+- **Sample data** comes from the seed file's `sample_booths` and `sample_history`, kept in `meta.sample_spec` when seeding, so `/admin/demo` can load and clear it. Made-up booths are `active = 0`: no door, pay page or iPad opens one.
+- **Reset** deletes every `is_sample = 0` row and the `live/` files. It keeps booths, accounts, pairings, check-ins, the audit log and the email log (it holds the daily limit).
+- Headquarters' days are New York days and weeks start Monday.
 
 ## Tests
 

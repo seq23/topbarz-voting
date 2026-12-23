@@ -51,7 +51,7 @@ test("the export holds what is on screen, and a made-up row says SAMPLE", async 
   await hq(page);
   await page.locator("[data-view]").selectOption("sample");
   await expect(page.locator("[data-booths] > li")).toHaveCount(6);
-  await page.getByLabel("Health").selectOption("down");
+  await page.getByLabel("Health", { exact: true }).selectOption("down");
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export CSV" }).click()]);
   const text = fs.readFileSync(await file.path(), "utf8").split("\r\n");
   expect(text).toHaveLength(1 + (await page.locator("[data-booths] > li").count()));
@@ -121,12 +121,12 @@ test("a session on the second booth updates its row; a stuck upload is found, re
 
   await expect(page.locator("[data-attention]")).toContainText("SIMULATED: songs are not uploading", { timeout: 10000 });
   await page.getByRole("link", { name: "Songs" }).click();
-  await page.getByLabel("Status").selectOption("upload");
+  await page.getByLabel("Status", { exact: true }).selectOption("upload");
   const song = page.locator("[data-song]").filter({ hasText: "Stuck Song" }).first();
   await expect(song.locator("[data-delivery]")).toContainText("UPLOAD NOT FINISHED");
   await song.getByRole("button", { name: "Retry upload" }).click();
   await expect(pad.locator("[data-uploads]")).toBeHidden({ timeout: 45000 });
-  await page.getByLabel("Status").selectOption("");
+  await page.getByLabel("Status", { exact: true }).selectOption("");
   await expect(song.locator("[data-delivery]")).toContainText("Uploaded. Email: Not sent (test mode, team only)"); // honest: this address is not on the team's list
   await page.goto("/admin#/booth/sample-2/fix");
   await expect(page.locator("[data-command=retry_uploads]").first()).toContainText("Finished", { timeout: 30000 });

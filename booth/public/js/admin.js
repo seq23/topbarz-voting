@@ -56,7 +56,7 @@ function exportCsv() {
     ...shown().map((b) => [b.name, b.venue, b.city, b.made_up || data.view === "sample" ? "SAMPLE" : "Live test", b.health.word, b.health.reason, (b.revenue_cents / 100).toFixed(2), b.sessions, b.last_session_at, b.last_checkin_at, b.live_now])]));
 }
 function filters() {
-  const pick = (label, key, options) => h("label", { class: "a-pick" }, h("span", {}, label), h("select", { onchange: (e) => { view[key] = e.target.value; drawRows(); } }, options.map(([v, t]) => h("option", { value: v, selected: view[key] === v }, t))));
+  const pick = (label, key, options) => h("label", { class: "a-pick" }, h("span", {}, label), h("select", { "aria-label": label, onchange: (e) => { view[key] = e.target.value; drawRows(); } }, options.map(([v, t]) => h("option", { value: v, selected: view[key] === v }, t))));
   const uniq = (k) => [["", "All"], ...[...new Set(data.booths.map((b) => b[k]))].sort().map((v) => [v, v])];
   return h("div", { class: "a-controls" }, pick("Sort by", "sort", Object.entries(SORTS).map(([k, [t]]) => [k, t])), pick("Health", "health", [["", "All"], ["good", "Good"], ["watch", "Watch"], ["down", "Down"], ["off", "Off"]]), pick("City", "city", uniq("city")), pick("Venue", "venue", uniq("venue")),
     h("label", { class: "a-pick" }, h("span", {}, "Search"), h("input", { type: "search", value: view.search, oninput: (e) => { view.search = e.target.value; drawRows(); } })), h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: exportCsv }, "Export CSV"));

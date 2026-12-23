@@ -34,7 +34,7 @@ export async function songsPage(box, { query }) {
     if (!r) return;
     if (!booths) {
       booths = (await load(`/api/admin/overview?${query()}`))?.booths || [];
-      const pick = (label, key, options) => h("label", { class: "a-pick" }, h("span", {}, label), h("select", { onchange: (e) => { f[key] = e.target.value; draw(); } }, [["", "All"], ...options].map(([v, t]) => h("option", { value: v }, t))));
+      const pick = (label, key, options) => h("label", { class: "a-pick" }, h("span", {}, label), h("select", { "aria-label": label, onchange: (e) => { f[key] = e.target.value; draw(); } }, [["", "All"], ...options].map(([v, t]) => h("option", { value: v }, t))));
       const day = (label, key) => h("label", { class: "a-pick" }, h("span", {}, label), h("input", { type: "date", onchange: (e) => { f[key] = e.target.value; draw(); } }));
       bar.replaceChildren(h("label", { class: "a-pick" }, h("span", {}, "Search"), h("input", { type: "search", oninput: (e) => { f.search = e.target.value; clearTimeout(timer); timer = setTimeout(draw, 300); } })), pick("Status", "status", [["upload", "Failed uploads"], ["undelivered", "Never delivered"], ["public", "Public"]]),
         pick("Booth", "booth", booths.map((b) => [b.slug, b.name])), pick("Beat", "beat", r.filters.beats.map((b) => [b.id, b.name])), pick("Contest", "contest", r.filters.contests.map((c) => [c.id, c.name])), day("From", "from"), day("To", "to"));

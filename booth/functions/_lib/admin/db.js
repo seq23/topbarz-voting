@@ -140,7 +140,7 @@ export async function clearSample(env) {
   await env.DB.batch([
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
     ...facts.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE is_sample = 1`)),
-    env.DB.prepare(`DELETE FROM service_records WHERE booth_id IN ${MADE_UP}`),
+    ...["service_records", "prices", "price_schedules"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE booth_id IN ${MADE_UP}`)),
     env.DB.prepare("DELETE FROM venue_contacts WHERE venue_id IN (SELECT value FROM json_each(?1))").bind(gone),
     env.DB.prepare("DELETE FROM venue_details WHERE venue_id IN (SELECT value FROM json_each(?1))").bind(gone),
     env.DB.prepare(`DELETE FROM booths WHERE id IN ${MADE_UP}`),

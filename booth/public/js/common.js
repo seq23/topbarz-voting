@@ -29,6 +29,23 @@ export async function api(path, options = {}) {
   return { ok: res.ok && body && body.ok !== false, status: res.status, ...(body || {}) };
 }
 
+export const post = (path, body) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+export const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+
+// h("button", { class: "btn", onclick: fn }, "Go"): text is always text, never markup.
+export function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k in el && typeof v !== "string") el[k] = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  el.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
 // One request at a time: a slow answer never lets the next tick pile up behind it.
 export function poll(fn, everyMs) {
   let stopped = false;

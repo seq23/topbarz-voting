@@ -1,3 +1,8 @@
+// A voter let in without a code (the day's codes ran out, or the mail service failed). Outside the
+// holiday party their likes are kept, and counted once they enter their email's code.
+export const HELD_REASONS = ["mail_budget", "mail_error"];
+export const likesHeld = (voter) => HELD_REASONS.includes(voter.unverified_reason);
+
 // The count and the tie-break, from the like events alone. Pure: used by scripts/export.mjs and
 // checked against the live SQL count in tests/likes.test.mjs.
 //

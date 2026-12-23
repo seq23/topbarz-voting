@@ -72,6 +72,7 @@ const app = {
   giphyOn: false,
   voter: loadVoter(), // { token, first_name } | null
   meLoaded: false,
+  held: false, // their likes wait for the code outside the party too
   meLoading: false,
   // Whether the signed-in voter has entered their code (/api/me `confirmed`; null: not known yet).
   confirmed: null,
@@ -122,11 +123,11 @@ function renderWho() {
   renderConfirm();
 }
 
-// While the holiday party is on, a like counts only once the voter entered their 6-digit code.
-// A voter let in without one (13 Dec 2026: the day's codes ran out and the gate let new voters in
-// unconfirmed) is asked to confirm; their earlier likes are kept and count the moment they do.
+// A voter whose likes wait for their 6-digit code (the server says which: /api/me `confirmed`, or a
+// gate answer that let them in without one) is asked to confirm; their earlier likes are kept and
+// count the moment they do.
 function renderConfirm() {
-  const show = showConfirm({ holiday: app.holiday, signedIn: Boolean(app.voter), meLoaded: app.meLoaded, confirmed: app.confirmed, codesOn: app.codesOn, closed: app.closed });
+  const show = showConfirm({ holiday: app.holiday, held: app.held, signedIn: Boolean(app.voter), meLoaded: app.meLoaded, confirmed: app.confirmed, codesOn: app.codesOn, closed: app.closed });
   if (!show) els.confirmText.textContent = CONFIRM_WORDS.text;
   els.confirm.hidden = !show;
 }
@@ -144,6 +145,7 @@ function signOut() {
   app.voter = null;
   app.meLoaded = false;
   app.confirmed = null;
+  app.held = false;
   app.liked = new Set();
   for (const card of app.cards.values()) {
     card.like = { ...likeInitial(card.like.serverCount, false), holdUntil: card.like.holdUntil };
@@ -161,6 +163,7 @@ async function loadMe() {
     if (app.voter !== voter) return;
     app.meLoaded = true;
     app.confirmed = data.confirmed !== false;
+    app.held = data.held === true;
     const first = data.voter?.first_name;
     if (typeof first === "string" && first && first !== voter.first_name) {
       app.voter = { token: voter.token, first_name: first.slice(0, 30) };
@@ -184,6 +187,7 @@ function onVoter(response) {
   // A gate answer says how the voter got in: by their code, or let in without one.
   if (response.verification === "verified") app.confirmed = true;
   else if (response.verification === "skipped") app.confirmed = false;
+  if (response.verification) app.held = response.verification === "skipped";
   saveVoter(rec);
   setLiked(response.liked);
   renderWho();

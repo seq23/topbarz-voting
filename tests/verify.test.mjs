@@ -144,7 +144,7 @@ test("happy path: the gate emails a code and gives no token; the code gives the 
 
   const liked = await like(v.body.token);
   assert.deepEqual([liked.status, liked.body.liked, liked.body.likes], [200, true, 1]);
-  assert.deepEqual((await call(me.onRequest, env, { path: "/api/me", token: v.body.token })).body, { voter: { first_name: "Jane" }, liked: ["brian"], confirmed: true });
+  assert.deepEqual((await call(me.onRequest, env, { path: "/api/me", token: v.body.token })).body, { voter: { first_name: "Jane" }, liked: ["brian"], confirmed: true, held: false });
   const again = await check("happy.path@example.com", sent.code);
   assert.deepEqual([again.status, again.body.error], [410, "code_expired"], "a code works once");
   assert.equal(mail.attempts.length, 1);
@@ -509,13 +509,13 @@ test("voters from before the change keep their tokens and are marked before_veri
   await addTrack(old, "brian");
   await old.DB.prepare("INSERT INTO voters (name, email, email_key, city, marketing_opt_in, created_at, ip_hash) VALUES ('Early Bird', 'early@example.com', 'early@example.com', 'Oakland', 1, '2026-10-02T10:00:00.000Z', 'abc')").run();
   const token = await signVoterToken(old, 1);
-  await call(likes.onRequest, { ...old, EMAIL_VERIFICATION: "off" }, { method: "POST", path: "/api/likes", token, body: { track: "brian", liked: true } });
+  await old.DB.prepare("INSERT INTO like_events (voter_id, track_id, action, created_at) VALUES (1, 1, 'like', '2026-10-02T10:01:00.000Z')").run();
   for (const f of files.slice(1)) await apply(f);
 
   const early = await old.DB.prepare("SELECT verified, verified_at, unverified_reason, name, city, marketing_opt_in FROM voters WHERE email = 'early@example.com'").first();
   assert.deepEqual(early, { verified: 0, verified_at: null, unverified_reason: "before_verification", name: "Early Bird", city: "Oakland", marketing_opt_in: 1 });
   // With verification on, the old token still works everywhere.
-  assert.deepEqual((await call(me.onRequest, old, { path: "/api/me", token })).body, { voter: { first_name: "Early" }, liked: ["brian"], confirmed: false });
+  assert.deepEqual((await call(me.onRequest, old, { path: "/api/me", token })).body, { voter: { first_name: "Early" }, liked: ["brian"], confirmed: false, held: false });
   const un = await call(likes.onRequest, old, { method: "POST", path: "/api/likes", token, body: { track: "brian", liked: false } });
   assert.deepEqual([un.status, un.body.liked, un.body.likes], [200, false, 0]);
   // Back at the gate they get a code like anyone else, and entering it verifies the same voter.

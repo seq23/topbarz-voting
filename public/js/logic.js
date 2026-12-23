@@ -450,13 +450,13 @@ export function byLine(template, track) {
   return !list || list === String(track?.label ?? "") ? "" : String(template).replace("{names}", list);
 }
 
-// The "confirm to count" line on the voting page (13 Dec 2026): only while the holiday party is on
-// (a like counts only once its email entered the code), only for a signed-in voter the server says
-// is not confirmed (`/api/me` confirmed: false, never a guess), only while codes can be sent and
+// The "confirm to count" line on the voting page (13 Dec 2026): only while this voter's likes wait for
+// the code (the holiday party is on, or they were let in without one: `held`), only for a signed-in
+// voter the server says is not confirmed (`/api/me` confirmed: false, never a guess), only while codes can be sent and
 // voting is open. Anything unknown hides it.
 export const CONFIRM_HELD_LINE = "Your likes so far count once you enter the code.";
-export function showConfirm({ holiday, signedIn, meLoaded, confirmed, codesOn, closed }) {
-  return holiday === true && signedIn === true && meLoaded === true && confirmed === false && codesOn === true && closed !== true;
+export function showConfirm({ holiday, held, signedIn, meLoaded, confirmed, codesOn, closed }) {
+  return (holiday === true || held === true) && signedIn === true && meLoaded === true && confirmed === false && codesOn === true && closed !== true;
 }
 
 // ── Find a song by artist (the `search` part; Scooter, 14 Dec 2026). It runs in the page over the songs

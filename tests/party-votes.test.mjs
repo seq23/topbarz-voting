@@ -4,6 +4,7 @@
 // voter ID ... and self-reported city ... Leave out names, emails, phone numbers, votes that were undone
 // or never confirmed"). Against a real local D1; Resend and DNS are stubs.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import * as likes from "../functions/api/likes.js";
 import * as me from "../functions/api/me.js";
@@ -189,6 +190,18 @@ test("the confirm line shows only for a signed-in, known-unconfirmed voter durin
   for (const [k, v] of [["holiday", false], ["signedIn", false], ["meLoaded", false], ["confirmed", true], ["confirmed", null], ["codesOn", false], ["closed", true]]) {
     assert.equal(showConfirm({ ...yes, [k]: v }), false, `${k}: ${v}`);
   }
+});
+
+test("outside the party the confirm line shows for a voter whose likes wait for the code, and for nobody else", () => {
+  const off = { holiday: false, signedIn: true, meLoaded: true, confirmed: false, codesOn: true, closed: false };
+  assert.equal(showConfirm({ ...off, held: true }), true);
+  assert.equal(showConfirm({ ...off, held: false }), false);
+  assert.equal(showConfirm({ ...off, held: true, confirmed: true }), false);
+  // The page hands the server's answer to the line, from /api/me and from the gate.
+  const app = fs.readFileSync(new URL("../public/js/app.js", import.meta.url), "utf8");
+  assert.match(app, /showConfirm\(\{ holiday: app\.holiday, held: app\.held,/);
+  assert.match(app, /app\.held = data\.held === true;/);
+  assert.match(app, /app\.held = response\.verification === "skipped";/);
 });
 
 test("confirmed-votes CSV: team only; one row per standing, confirmed vote; no personal data; adds up to the page", async () => {

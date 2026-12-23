@@ -1,20 +1,23 @@
 // Everything /api/state returns, built from D1 and the R2 photo manifest.
 import { END_SETTING_SQL, START_SETTING_SQL, giphyStatus, gateStatus, verificationStatus, votingPhase } from "./config.js";
 import { VOTE_PEOPLE_SQL } from "./contest.js";
+import { HELD_REASONS } from "./tally.js";
 import { GIFS_SHOWN_SQL, GIFS_SQL, PHOTOS_SQL, firstOf, gifsShown, holidayOn, partyTrackClause, toGif, toPhoto } from "./party.js";
 
 export const PHOTO_MANIFEST_KEY = "manifest/photos.json";
 
-// Likes from flagged voters never count, live or in the export. While the holiday party is on, a
+// Likes from flagged voters never count, live or in the export. Outside the holiday party a like from
+// a voter let in without a code waits for that code (tally.js, HELD_REASONS). While the party is on, a
 // like counts only once its voter has entered the 6-digit email code (Scooter, 18 Nov 2026: "counted
 // only after the 6-digit email code"): a like from someone let in without one is kept, and counts
 // the moment they verify, as long as that is before voting closes (Scooter, 19 Nov 2026: "make sure
 // votes after the cutoff don't count"): a code entered after the end counts nothing. `endsAtMs` is the
 // window's end (Infinity: none); the ISO text is made from a number, never from a request.
+const HELD_SQL = HELD_REASONS.map((r) => `'${r}'`).join(", ");
 const verifiedBefore = (endsAtMs) => (Number.isFinite(endsAtMs) ? ` AND (verified_at IS NULL OR verified_at < '${new Date(endsAtMs).toISOString()}')` : "");
 export const countedLikesClause = (env, alias = "e", endsAtMs = Infinity) => (holidayOn(env)
   ? `${alias}.voter_id IN (SELECT id FROM voters WHERE flagged = 0 AND verified = 1${verifiedBefore(endsAtMs)})`
-  : `${alias}.voter_id NOT IN (SELECT id FROM voters WHERE flagged = 1)`);
+  : `${alias}.voter_id NOT IN (SELECT id FROM voters WHERE flagged = 1 OR unverified_reason IN (${HELD_SQL}))`);
 export const tracksWithCountsSql = (env, endsAtMs = Infinity) => `
 SELECT t.id, t.slug, t.label, t.audio_key, t.duration_ms, t.sort,
   (SELECT COALESCE(SUM(CASE e.action WHEN 'like' THEN 1 ELSE -1 END), 0) FROM like_events e

@@ -31,7 +31,7 @@ jobs:
     with:
       config: journeys-local.json
       tool_ref: 8073e120afd56da81bad81ce6798574ecfde11e1
-      server_command: "npm ci --ignore-scripts && node scripts/walk-server.mjs"
+      server_command: "npm ci --ignore-scripts && mkdir -p journeys-out && node scripts/walk-server.mjs 2>&1 | tee journeys-out/walk-server.log"
       server_url: "http://127.0.0.1:8788/api/state"
       dead_ends: false
       strict: false

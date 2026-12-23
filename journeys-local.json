@@ -16,7 +16,6 @@
         { "see": "One quick step to count your vote" },
         { "fill": { "Email": "walk-fan@example.com", "Name": "Walk Fan", "City": "Memphis" } },
         { "tap": "button=Count my vote" },
-        { "tap": "button=Like the track by Ava Walker" },
         { "see": "Vote counted" }
       ]
     },

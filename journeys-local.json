@@ -1,0 +1,58 @@
+{
+  "sites": { "vote-local": "http://127.0.0.1:8788" },
+  "allow_errors": [{ "name": "Refused to apply a stylesheet because its hash", "reason": "WebKit phone scroll run only: the scroll check tool's own screenshot/style is refused by this site's style-src self; no such error in Chromium or in the walked journeys (seq-bin #429 comment 8004488623); remove once the tool stops injecting it" }],
+  "buy_paths": ["/"],
+  "journeys": [
+    {
+      "id": "fan-votes-from-the-qr",
+      "site": "vote-local",
+      "who": "A fan at a Top Barz show scans the QR on an iPhone, finds a song, taps the heart, gives an email, name and city, signs in, taps the heart again, and the vote is counted and remembered after a reload (throwaway local data: scripts/walk-server.mjs)",
+      "must": true,
+      "steps": [
+        { "go": "/" },
+        { "see": "JUMP IN THE BOOTH" },
+        { "see": "Ava Walker" },
+        { "tap": "button=Like the track by Ava Walker" },
+        { "see": "One quick step to count your vote" },
+        { "fill": { "Email": "walk-fan@example.com", "Name": "Walk Fan", "City": "Memphis" } },
+        { "tap": "button=Count my vote" },
+        { "see": "You’re in" },
+        { "tap": "button=Like the track by Ava Walker" },
+        { "go": "/" },
+        { "see": "Ava Walker" },
+        { "tap": "button=You like it" }
+      ]
+    },
+    {
+      "id": "fan-finds-a-song-and-sorts",
+      "site": "vote-local",
+      "who": "A fan types an artist's name into the search, sees the song, clears it, and orders the songs by Top Voted",
+      "must": true,
+      "steps": [
+        { "go": "/" },
+        { "see": "Ben Walker" },
+        { "fill": { "Find a song by artist": "Ben" } },
+        { "see": "Ben Walker" },
+        { "fill": { "Find a song by artist": "" } },
+        { "tap": "button=Top Voted" },
+        { "see": "Dee Walker" }
+      ]
+    },
+    {
+      "id": "fan-reads-the-fine-print",
+      "site": "vote-local",
+      "who": "A fan wants to know what happens to their email before they give it, and what the rules are",
+      "must": true,
+      "steps": [
+        { "go": "/" },
+        { "see": "JUMP IN THE BOOTH" },
+        { "go": "/privacy" },
+        { "see": "Privacy note" },
+        { "go": "/rules" },
+        { "see": "Official Rules" },
+        { "go": "/select" },
+        { "see": "JUMP IN THE BOOTH" }
+      ]
+    }
+  ]
+}

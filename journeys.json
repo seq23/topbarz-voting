@@ -1,0 +1,50 @@
+{
+  "sites": { "voting": "https://voting.topbarz.com", "preview": "https://staging.topbarz-voting.pages.dev" },
+  "allow_errors": [{ "name": "Refused to apply a stylesheet because its hash", "reason": "WebKit phone scroll run only: the scroll check tool's own screenshot/style is refused by this site's style-src self; no such error in Chromium or in the walked journeys (seq-bin #429 comment 8004488623); remove once the tool stops injecting it" }, { "name": "static.cloudflareinsights.com/beacon.min.js", "reason": "Cloudflare Pages adds its Web Analytics beacon to the live page; this site's CSP (script-src self, by design) blocks it, so it sends nothing and every visitor's console shows one red line. Real finding on production: the fix is to switch off Web Analytics auto-setup for the topbarz-voting Pages project in the Cloudflare dashboard (an account setting, not a repo change); never loosen the CSP for it. Remove this entry once switched off." }],
+  "scroll_skip": [{ "page": "/track-qr", "reason": "A printed sign, not a phone page: it is 865 px tall, 21 px more than a phone screen. On the phone Chromium run alone the tool reports it never reached the bottom in 60 steps (page height steady at 865 px), while the other 7 runs of this page pass; a sub-pixel stop in the tool, reported on seq-bin #429. Remove once fixed." }],
+  "buy_paths": ["/", "/track"],
+  "journeys": [
+    {
+      "id": "live-fan-opens-the-vote-page",
+      "site": "voting",
+      "who": "A fan scans the QR after the contest and opens the live page read-only: the songs, the Top Voted order, the privacy note and the rules (nothing is typed or tapped that writes)",
+      "must": true,
+      "steps": [
+        { "go": "/" },
+        { "see": "JUMP IN THE BOOTH" },
+        { "tap": "button=Top Voted" },
+        { "go": "/privacy" },
+        { "see": "Privacy note" },
+        { "go": "/holiday-rules" },
+        { "see": "Official Rules" },
+        { "go": "/holiday-terms" },
+        { "see": "Guest Recording Terms" }
+      ]
+    },
+    {
+      "id": "live-artist-opens-the-track-page",
+      "site": "voting",
+      "who": "An artist at the show opens the track page from the printed sign (read-only: no code is entered on production)",
+      "must": true,
+      "steps": [
+        { "go": "/track-qr" },
+        { "go": "/track" },
+        { "see": "JUMP IN THE BOOTH" },
+        { "see": "Your code" },
+        { "see": "Your email" }
+      ]
+    },
+    {
+      "id": "preview-artist-enters-the-crew-code",
+      "site": "preview",
+      "who": "An artist enters the permanent preview demo code 2733 with the demo email on the preview site (preview data only; no code is emailed)",
+      "must": true,
+      "steps": [
+        { "go": "/track" },
+        { "fill": { "Your code": "2733", "Your email": "jingle.demo@example.com" } },
+        { "tap": "button=Go" },
+        { "see": "Your track" }
+      ]
+    }
+  ]
+}

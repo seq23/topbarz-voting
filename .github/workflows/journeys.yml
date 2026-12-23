@@ -1,0 +1,44 @@
+name: journeys
+
+# The customer walk of the voting site in a real browser (Chromium and WebKit) with the shared scroll check and the
+# dead-end crawl. Two jobs:
+#   local: the vote path (heart, gate, "Vote counted", search, Top Voted) against THROWAWAY local data
+#          (scripts/walk-server.mjs: a temp database, email codes off, no mail key, no analytics, never booth/).
+#   live:  read-only pages of voting.topbarz.com and the crew-code entry on the PREVIEW site (demo code 2733). Nothing
+#          is written to production: voting is closed there and no step types into a production form.
+# It never presses pay or send, holds no secrets and reads no vault. journeys.json (live and preview) and
+# journeys-local.json (local) are the lists of journeys.
+#
+# The tool is pinned to seq-bin PR #429's commit (the scroll check, SCROLL_JUMP and WALK_ERROR) because it has not
+# landed yet. After it lands, change BOTH the `uses:` ref and `tool_ref` of each job to the seq-bin tag or sha that has it.
+on:
+  pull_request:
+    paths:
+      - journeys.json
+      - journeys-local.json
+      - scripts/walk-server.mjs
+      - .github/workflows/journeys.yml
+  schedule:
+    - cron: "23 9 * * 1" # Monday 03:23 Central: a weekly walk
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local:
+    uses: seq23/seq-bin/.github/workflows/journeys.yml@8073e120afd56da81bad81ce6798574ecfde11e1
+    with:
+      config: journeys-local.json
+      tool_ref: 8073e120afd56da81bad81ce6798574ecfde11e1
+      server_command: "npm ci --ignore-scripts && mkdir -p journeys-out && node scripts/walk-server.mjs 2>&1 | tee journeys-out/walk-server.log"
+      server_url: "http://127.0.0.1:8788/api/state"
+      dead_ends: false
+      strict: false
+  live:
+    uses: seq23/seq-bin/.github/workflows/journeys.yml@8073e120afd56da81bad81ce6798574ecfde11e1
+    with:
+      config: journeys.json
+      tool_ref: 8073e120afd56da81bad81ce6798574ecfde11e1
+      dead_ends: true
+      strict: false

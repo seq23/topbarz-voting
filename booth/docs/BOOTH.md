@@ -173,6 +173,15 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 - **Reset** deletes every `is_sample = 0` row and the `live/` files. It keeps booths, accounts, pairings, check-ins, the audit log and the email log (it holds the daily limit).
 - Headquarters' days are New York days and weeks start Monday.
 
+### The team: invites and sign-in links (migration 0600)
+
+- **Who can open `/admin`.** An `hq_owner` invites people on `#/team` (list, change role, remove access, last sign-in). Only an owner may call `/api/admin/team/*`, reads included; the other roles get 403. Roles: `hq_owner`, `hq_support`, `hq_viewer` (headquarters) and the two bar roles, which must be tied to one bar and never see headquarters.
+- **The link.** An invite is a one-time link `/invite/<token>` (open route; the link is the proof). Only the SHA-256 of the token is stored (`team_invites`); the link works once, ends after 72 hours, and a newer link for the same address cancels the older one. A dead link (used, expired, cancelled, never existed) shows one and the same page. The person sets their own password (12 or more characters) and is signed in. Nobody, the owner included, ever sees or sets another person's password.
+- **Mail.** The invite goes through the same sender as every booth email (`sendMail`: subject marked TEST, team addresses only, 20 a day). If it is not accepted, the owner is shown the link once to pass on by hand; when it is accepted the link is never shown to the owner.
+- **Forgotten password.** The owner presses New sign-in link for the member; the member sets a new password through the same page. Removing someone's access signs them out at once (the account is reloaded each request) and cancels any live link.
+- **Guards.** You cannot change or remove your own access; the last active owner can never be demoted or removed (checked in the SQL). Every change is a row in `audit_log` (`team_invite`, `team_role`, `team_revoke`, `team_restore`, `team_link`, `team_cancel`, `invite_accepted`, `password_reset`); a token or password is never in it.
+- **Inviting from a script.** `scripts/team-invite.mjs` signs in as the existing owner on a staging or preview host (secrets from `vault:run`) and posts one invite; the address is an argument and is never stored.
+
 ## Tests
 
 - `npm run e2e:prepare` first: it migrates and seeds the LOCAL database, loads one test beat and makes takes 4 seconds long.

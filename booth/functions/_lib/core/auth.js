@@ -118,8 +118,11 @@ export async function makeAcctCookieValue(env, acct, now = new Date()) {
 
 // Two-step sign-in for the team (headquarters roles). Required everywhere except a local run and the test harness, and when
 // APP_ENV is missing or unknown it is required too (fail closed); a test can ask for it with BOOTH_SECOND_STEP=required.
+// Staging and PR previews in test mode set BOOTH_SECOND_STEP=off (wrangler.toml, owner's ruling 23 Dec 2026: one simple
+// password for Scooter there). Nothing else can turn it off: production is never APP_ENV=preview with BOOTH_MODE=test.
 export function secondRequired(env) {
   if (env.BOOTH_SECOND_STEP === "required") return true;
+  if (env.BOOTH_SECOND_STEP === "off" && env.APP_ENV === "preview" && env.BOOTH_MODE === "test") return false;
   return !(env.APP_ENV === "local" || env.APP_ENV === "test");
 }
 

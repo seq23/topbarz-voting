@@ -57,6 +57,9 @@ test("fail closed: required unless the app is local or test; the switch can only
   for (const e of [undefined, "", "preview", "production", "staging", "LOCAL "]) assert.equal(secondRequired({ APP_ENV: e }), true, `APP_ENV ${e}`);
   assert.equal(secondRequired({ APP_ENV: "test", BOOTH_SECOND_STEP: "required" }), true);
   assert.equal(secondRequired({ APP_ENV: "production", BOOTH_SECOND_STEP: "off" }), true, "no setting turns it off in production");
+  assert.equal(secondRequired({ APP_ENV: "preview", BOOTH_MODE: "test", BOOTH_SECOND_STEP: "off" }), false, "staging in test mode: off");
+  for (const e of [{ APP_ENV: "preview", BOOTH_MODE: "closed" }, { APP_ENV: "production", BOOTH_MODE: "test" }, { APP_ENV: undefined, BOOTH_MODE: "test" }])
+    assert.equal(secondRequired({ ...e, BOOTH_SECOND_STEP: "off" }), true, `off ignored for ${JSON.stringify(e)}`);
 });
 
 test("hq sign-in: a right password opens nothing; the second step makes the session; the first time shows the setup", () => withEnv(async (env) => {

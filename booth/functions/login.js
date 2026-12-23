@@ -48,7 +48,7 @@ async function post({ request, env }) {
     if (to === "/") {
       try { const slug = await firstBoothSlug(env); if (slug) to = `/booth/${slug}`; } catch { /* the home page still works */ }
     }
-    return redirect(to, 303, { "set-cookie": cookieHeader(GATE_COOKIE, value, { maxAgeSeconds: GATE_SECONDS }) });
+    return redirect(to, 303, { "set-cookie": cookieHeader(GATE_COOKIE, value, { maxAgeSeconds: GATE_SECONDS, url: request.url }) });
   }
 
   // step === "account": the gate cookie must already be there (the middleware does not guard /login, so check it here).
@@ -62,7 +62,7 @@ async function post({ request, env }) {
   await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "login", target: acct.id });
   const value = await makeAcctCookieValue(env, acct, now);
   const home = acct.role.startsWith("hq_") ? "/admin" : "/venue";
-  return redirect(next === "/" ? home : next, 303, { "set-cookie": cookieHeader(ACCT_COOKIE, value, { maxAgeSeconds: ACCT_SECONDS }) });
+  return redirect(next === "/" ? home : next, 303, { "set-cookie": cookieHeader(ACCT_COOKIE, value, { maxAgeSeconds: ACCT_SECONDS, url: request.url }) });
 }
 
 export const onRequest = methods({ GET: (context) => context.next(), POST: post });

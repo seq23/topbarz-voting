@@ -70,6 +70,19 @@ test("a secret left unset means the gated routes answer 503 BOOTH_GATE_UNCONFIGU
   }
 });
 
+test("cookies are Secure on every deployed address; only plain http on this machine's own loopback drops it (WebKit refuses Secure over http)", async () => {
+  const { env, dispose } = await makeEnv();
+  try {
+    const at = async (origin) => (await send(env, { method: "POST", path: "/login", origin, form: { step: "gate", password: GATE_PASSWORD } })).headers.get("set-cookie");
+    assert.match(await at("https://booth.test"), /; Secure;/);
+    assert.match(await at("https://127.0.0.1"), /; Secure;/, "https on loopback is still Secure");
+    assert.match(await at("http://booth.test"), /; Secure;/, "http on any named host stays Secure");
+    assert.match(await at("http://booth-pr-1.topbarz-booth.pages.dev"), /; Secure;/);
+    assert.doesNotMatch(await at("http://127.0.0.1:8789"), /Secure/);
+    assert.match(await at("http://127.0.0.1:8789"), /HttpOnly; SameSite=Lax/);
+  } finally { await dispose(); }
+});
+
 test("the gate: right password gives a cookie that opens the booth; a forged, expired or wrong-password cookie does not", async () => {
   const { env, dispose } = await makeEnv();
   try {

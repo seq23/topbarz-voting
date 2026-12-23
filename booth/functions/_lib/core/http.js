@@ -84,8 +84,17 @@ export function parseCookies(request) {
   return out;
 }
 
-export function cookieHeader(name, value, { maxAgeSeconds, clear = false } = {}) {
-  const parts = [`${name}=${clear ? "" : value}`, "Path=/", "HttpOnly", "Secure", "SameSite=Lax"];
+// A cookie is always Secure, except for plain http on this machine's own loopback address (local dev and the browser tests: WebKit
+// refuses a Secure cookie over http, Chromium allows it). Every deployed address is https, so a deployed cookie is always Secure.
+export function isLoopbackHttp(requestUrl) {
+  try {
+    const u = new URL(requestUrl);
+    return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]");
+  } catch { return false; }
+}
+
+export function cookieHeader(name, value, { maxAgeSeconds, clear = false, url } = {}) {
+  const parts = [`${name}=${clear ? "" : value}`, "Path=/", "HttpOnly", ...(url && isLoopbackHttp(url) ? [] : ["Secure"]), "SameSite=Lax"];
   parts.push(`Max-Age=${clear ? 0 : Math.max(0, Math.floor(maxAgeSeconds))}`);
   return parts.join("; ");
 }

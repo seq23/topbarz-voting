@@ -60,7 +60,7 @@ export async function onRequest(context) {
     const clean = new URL(url);
     clean.searchParams.delete("pass");
     const seconds = Math.max(60, Math.min(PASS_SECONDS, proofs.pass.exp - Math.floor(Date.now() / 1000)));
-    return redirect(clean.pathname + clean.search, 302, { "set-cookie": cookieHeader(PASS_COOKIE, new URL(request.url).searchParams.get("pass"), { maxAgeSeconds: seconds }) });
+    return redirect(clean.pathname + clean.search, 302, { "set-cookie": cookieHeader(PASS_COOKIE, new URL(request.url).searchParams.get("pass"), { maxAgeSeconds: seconds, url: request.url }) });
   }
 
   return withNoindex(await context.next());

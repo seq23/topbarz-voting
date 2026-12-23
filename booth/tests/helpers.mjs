@@ -72,14 +72,14 @@ const ROUTES = [
 ];
 
 // send(env, { method, path, headers, body, form, cookies }) -> { status, body, text, headers }
-export async function send(env, { method = "GET", path: p = "/", headers = {}, body, form, cookies = {}, ip = "198.51.100.7" } = {}) {
+export async function send(env, { method = "GET", path: p = "/", headers = {}, body, form, cookies = {}, ip = "198.51.100.7", origin = "https://booth.test" } = {}) {
   const h = new Headers({ "cf-connecting-ip": ip, ...headers });
   const cookie = Object.entries(cookies).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join("; ");
   if (cookie) h.set("cookie", cookie);
   let payload;
   if (form) { h.set("content-type", "application/x-www-form-urlencoded"); payload = new URLSearchParams(form).toString(); }
   else if (body !== undefined) { h.set("content-type", "application/json"); payload = typeof body === "string" ? body : JSON.stringify(body); }
-  const request = new Request(`https://booth.test${p}`, { method, headers: h, body: payload });
+  const request = new Request(`${origin}${p}`, { method, headers: h, body: payload });
   const pending = [];
   const url = new URL(request.url);
   const next = async () => {

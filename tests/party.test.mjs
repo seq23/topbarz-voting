@@ -17,7 +17,7 @@ import { cleanInstagram, groupLabel, guestFlags, isSessionCode, laneOf, lineOrde
 import { signTeamToken, verifyTeamToken } from "../functions/_lib/team.js";
 import { signVoterToken } from "../functions/_lib/token.js";
 import { _resetStateMemo } from "../functions/api/state.js";
-import { ROOT, call, freshIp, makeEnv, songSession, withRealEnd } from "./helpers.mjs";
+import { ROOT, call, freshIp, insertSends, makeEnv, songSession, withRealEnd } from "./helpers.mjs";
 
 let env, dispose;
 const mailbox = [];
@@ -256,7 +256,7 @@ test("team sign-in: when the day's code emails are used up, the screen names the
   const share = sendBudget(env);
   assert.ok(sendBudget({ APP_ENV: "preview" }) >= 15, "the preview's share covers a partner signing in on several devices");
   // Spent across the day by other members, the oldest 20 hours ago: it rolls off in about 4 hours.
-  for (let i = 0; i < share; i++) await env.DB.prepare("INSERT INTO team_code_sends (member_id, sent_at) VALUES (?1, ?2)").bind(id, nowS - 20 * 3600 + i * 60).run();
+  await insertSends(env.DB, "team_code_sends", "member_id", id, share, nowS - 20 * 3600);
   const before = mailbox.length;
   const res = await post("team/code", { email: "budget@example.com" });
   assert.equal(res.status, 429, res.text);
@@ -277,14 +277,14 @@ test("team sign-in: voters' codes can never spend the team's reserve; the team's
   // The voters' codes have used everything they may: the vote being tested all day.
   await env.DB.prepare("INSERT OR IGNORE INTO voters (name, email, email_key, city, created_at) VALUES ('Filler', 'filler.team@example.com', 'filler.team@example.com', 'X', '2026-10-01T00:00:00.000Z')").run();
   const voter = (await env.DB.prepare("SELECT id FROM voters WHERE email_key = 'filler.team@example.com'").first()).id;
-  for (let i = 0; i < voterSendBudget(env); i++) await env.DB.prepare("INSERT INTO email_sends (voter_id, sent_at) VALUES (?1, ?2)").bind(voter, nowS - 3 * 3600).run();
+  await insertSends(env.DB, "email_sends", "voter_id", voter, voterSendBudget(env), nowS - 3 * 3600);
   const before = mailbox.length;
   const res = await post("team/code", { email: "reserve@example.com" });
   assert.equal(res.status, 200, res.text);
   assert.equal(res.body.sent, true, "the team still gets its code");
   assert.equal(mailbox.length, before + 1);
   // The day as a whole still never passes the share: fill the rest and the next team code is refused.
-  for (let i = voterSendBudget(env) + 1; i < share; i++) await env.DB.prepare("INSERT INTO team_code_sends (member_id, sent_at) VALUES (?1, ?2)").bind(id, nowS - 2 * 3600).run();
+  await insertSends(env.DB, "team_code_sends", "member_id", id, share - voterSendBudget(env) - 1, nowS - 2 * 3600);
   await env.DB.prepare("UPDATE team_code_sends SET sent_at = ?1 WHERE member_id = ?2").bind(nowS - 2 * 3600, id).run();
   const over = await post("team/code", { email: "reserve@example.com" });
   assert.equal(over.status, 429, over.text);

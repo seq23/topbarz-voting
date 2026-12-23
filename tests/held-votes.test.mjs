@@ -11,7 +11,7 @@ import * as verify from "../functions/api/voters/verify.js";
 import { siteVoting, tallyCounts } from "../scripts/export.mjs";
 import { _resetStateMemo } from "../functions/api/state.js";
 import { VERIFICATION, voterSendBudget } from "../functions/_lib/config.js";
-import { addTrack, call, freshIp, makeEnv } from "./helpers.mjs";
+import { addTrack, call, freshIp, insertSends, makeEnv } from "./helpers.mjs";
 import { VERIFY_ENV, stubMail } from "./verify-helpers.mjs";
 
 let env, dispose;
@@ -41,7 +41,7 @@ const exported = async (e = env) => {
 // Today's codes are all used up, so the next voter is let in without one.
 async function spendBudget() {
   await env.DB.prepare("INSERT INTO voters (id, name, email, email_key, city, created_at) VALUES (9000, 'Filler', 'filler@example.com', 'filler@example.com', 'X', '2026-10-01T00:00:00.000Z')").run();
-  for (let i = 0; i < voterSendBudget(env); i++) await env.DB.prepare("INSERT INTO email_sends (voter_id, sent_at) VALUES (9000, ?1)").bind(nowS() - 3 * 3600).run();
+  await insertSends(env.DB, "email_sends", "voter_id", 9000, voterSendBudget(env), nowS() - 3 * 3600);
 }
 const freeBudget = () => env.DB.prepare("DELETE FROM email_sends").run();
 

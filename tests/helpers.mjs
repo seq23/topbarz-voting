@@ -85,3 +85,8 @@ export async function songSession(env, email) {
   const row = await env.DB.prepare("INSERT INTO voters (name, email, email_key, city, created_at, verified, verified_at, unverified_reason) VALUES ('Song Owner', ?1, ?2, '', ?3, 1, ?3, NULL) ON CONFLICT (email_key) DO UPDATE SET verified = 1, unverified_reason = NULL RETURNING id").bind(p.email, p.emailKey, new Date().toISOString()).first();
   return signVoterToken(env, row.id);
 }
+
+// n counted send rows in one statement (the daily budget is in the thousands: one insert each is minutes).
+export const insertSends = (db, table, column, id, n, sentAt) => n <= 0 ? null : db.prepare(
+  `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?3) INSERT INTO ${table} (${column}, sent_at) SELECT ?1, ?2 FROM k`,
+).bind(id, sentAt, n).run();

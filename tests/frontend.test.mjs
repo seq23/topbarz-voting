@@ -473,7 +473,7 @@ test("code step: the field takes digits only (paste works), and what is kept on 
   assert.ok(!/localStorage|document\.cookie|sessionStorage/.test(read("js/gate.js")), "the gate stores nothing itself: api.js does");
   assert.ok(!/\bcode\b[^;\n]*savePending|savePending\([^)]*code/i.test(read("js/gate.js").replace(/codeDead|codeStep|codeTo|codeInput|codeError|codeNote|codeActions|codeDigits/g, "")), "the gate never hands the code to storage");
   assert.match(read("privacy.html"), /while you are entering your code, what you typed in the form stays on your device[^<]*removed when you finish, and after an hour at most/, "the privacy note says so");
-  assert.match(read("privacy.html"), /The code email is sent by Resend/);
+  assert.match(read("privacy.html"), /The code email is sent by Cloudflare Email Service, or by Resend if Cloudflare cannot send it/);
 });
 
 // The gate's own script, run against a stand-in page: every element it looks up, as index.html

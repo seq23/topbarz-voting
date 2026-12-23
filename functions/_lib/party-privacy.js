@@ -33,7 +33,7 @@ export const PARTY_PRIVACY = {
   <h2>Other services</h2>
   <ul id="tbz-privacy-services">
     <li>The site is served by Cloudflare.</li>
-    <li>Code emails are sent by Resend, which is given your email address to deliver the code.</li>
+    <li>Code emails are sent by Cloudflare Email Service, or by Resend if Cloudflare cannot send one; whichever sends it is given your email address to deliver the code.</li>
     <li>GIFs come from GIPHY: a GIF search is sent to GIPHY, and a GIF loads from GIPHY's servers.</li>
   </ul>
   <h2>Questions, or want your details removed?</h2>

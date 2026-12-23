@@ -18,7 +18,7 @@ import { buildState } from "../functions/_lib/state.js";
 import { signTeamToken } from "../functions/_lib/team.js";
 import { signVoterToken } from "../functions/_lib/token.js";
 import { showConfirm } from "../public/js/logic.js";
-import { call, freshIp, makeEnv } from "./helpers.mjs";
+import { call, freshIp, insertSends, makeEnv } from "./helpers.mjs";
 import { TOKEN_RE, VERIFY_ENV, stubMail } from "./verify-helpers.mjs";
 
 let env, dispose;
@@ -33,7 +33,7 @@ const row = (email) => env.DB.prepare("SELECT id, verified, unverified_reason FR
 async function spendBudget() {
   await env.DB.prepare("INSERT OR IGNORE INTO voters (name, email, email_key, city, created_at) VALUES ('Filler', 'filler@example.com', 'filler@example.com', 'X', '2026-10-01T00:00:00.000Z')").run();
   const id = (await row("filler@example.com")).id;
-  for (let i = 0; i < voterSendBudget(env); i++) await env.DB.prepare("INSERT INTO email_sends (voter_id, sent_at) VALUES (?1, ?2)").bind(id, nowS() - 3600).run();
+  await insertSends(env.DB, "email_sends", "voter_id", id, voterSendBudget(env), nowS() - 3600);
 }
 let songN = 0;
 async function partySong({ active = 1, party: isParty = true } = {}) {

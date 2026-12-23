@@ -34,13 +34,18 @@ const stub = http.createServer((req, res) => {
     if (req.method === "POST" && url.pathname === "/emails") {
       mailbox.push({ auth: req.headers.authorization, ...JSON.parse(body) });
       res.end('{"id":"smoke"}');
+    } else if (req.method === "POST" && url.pathname === "/cf-mail") {
+      // what the real Worker hands Cloudflare Email Service (see tests/fixtures/smoke-mailer), kept in the same shape
+      const m = JSON.parse(body);
+      mailbox.push({ via: "cloudflare", from: `${m.from?.name} <${m.from?.email}>`, to: [m.to], subject: m.subject, text: m.text, html: m.html });
+      res.end('{"id":"smoke"}');
     } else if (url.pathname === "/dns-query") {
       res.end(JSON.stringify(url.searchParams.get("name") === "no-mail.example" ? { Status: 3 } : { Status: 0, Answer: [{ type: 15, data: "10 mx.example.net." }] }));
     } else { res.statusCode = 404; res.end("{}"); }
   });
 });
 
-let passed = 0, server, log = "";
+let passed = 0, server, mailer, log = "";
 function ok(cond, what) {
   if (!cond) throw new Error(`FAILED: ${what}`);
   passed++;
@@ -71,6 +76,14 @@ try {
   // endpoints are the stand-ins above.
   // The vote window is pinned open (the real end passed on 12 Oct 2026); the constant itself is
   // pinned by tests/window.test.mjs and tests/state.test.mjs. The start is pinned in the past too.
+  // The private code-mail Worker (the real one, a stub EMAIL behind it), found by the Pages service binding MAILER.
+  mailer = spawn(WRANGLER, ["dev", "--config", "tests/fixtures/smoke-mailer/wrangler.toml", "--port", String(await freePort()), "--inspector-port", String(await freePort()), "--persist-to", dir, "--var", `SMOKE_MAIL_URL:${stubBase}/cf-mail`], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  let mailerLog = "";
+  mailer.stdout.on("data", (d) => { mailerLog += d; });
+  mailer.stderr.on("data", (d) => { mailerLog += d; });
+  for (const deadline = Date.now() + 60_000; !/Ready on/.test(mailerLog); await new Promise((r) => setTimeout(r, 300))) {
+    if (Date.now() > deadline || mailer.exitCode !== null) throw new Error(`the code-mail Worker did not come up:\n${mailerLog.slice(-1500)}`);
+  }
   const bindings = [`VOTING_ENDS_AT=${SMOKE_ENDS_AT}`, "VOTER_TOKEN_SECRET=smoke-only-not-a-secret", "VOTING_STARTS_AT=2020-01-01T00:00:00Z", "RESEND_API_KEY=smoke-only-not-a-key", `RESEND_ENDPOINT=${stubBase}/emails`, `DOH_ENDPOINT=${stubBase}/dns-query`].flatMap((b) => ["--binding", b]);
   // The holiday party: off for everything up to its own section (as production runs: the booth's
   // CultureCon flow is unchanged), then the server is restarted with it on (Scooter's preview notes,
@@ -80,7 +93,7 @@ try {
   // against the same local D1 and R2, which is not safe while this one is serving them (on
   // Linux the server dies and the next fetch fails), so the server is stopped around them.
   const startServer = async () => {
-    server = spawn(WRANGLER, ["pages", "dev", "public", "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", dir, ...bindings, "--binding", `HOLIDAY_EVENT=${holiday}`, "--show-interactive-dev-session=false"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+    server = spawn(WRANGLER, ["pages", "dev", "public", "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", dir, "--service", "MAILER=topbarz-mailer", ...bindings, "--binding", `HOLIDAY_EVENT=${holiday}`, "--show-interactive-dev-session=false"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
     server.stdout.on("data", (d) => { log += d; });
     server.stderr.on("data", (d) => { log += d; });
     const deadline = Date.now() + 90_000;
@@ -330,7 +343,7 @@ try {
   ok(asked.status === 200 && asked.body.verification === "code_sent" && asked.body.sent === true && asked.body.resend_in_seconds === 60 && asked.body.expires_in_seconds === 600 && !tokenIn(asked), "POST /api/voters emails a code and returns NO token");
   const mail = mailbox[0] ?? {};
   const code = /^([0-9]{6}) is your Top Barz voting code$/.exec(mail.subject ?? "")?.[1];
-  ok(mailbox.length === 1 && code && mail.to?.[0] === "smoke.tester@example.com" && mail.from === "Top Barz Voting <topbarz@joinwestpeek.com>" && mail.text.includes(code) && mail.html.includes(code) && mail.auth === "Bearer smoke-only-not-a-key", "one email went to the mail service: the code, from Top Barz Voting, to that address");
+  ok(mailbox.length === 1 && code && mail.to?.[0] === "smoke.tester@example.com" && mail.via === "cloudflare" && mail.from === "Top Barz Voting <topbarz@mail.joinwestpeek.com>" && mail.text.includes(code) && mail.html.includes(code) && !mail.auth, "one email went out through the Cloudflare Worker (MAILER binding), not Resend: the code, from Top Barz Voting, to that address");
   const again = await post("/api/voters", { name: "Smoke Tester", email: "smoke.tester@example.com", city: "Brooklyn" });
   ok(again.status === 200 && again.body.sent === false && again.body.resend_in_seconds > 0 && mailbox.length === 1 && !tokenIn(again), "asking again inside the cooldown sends nothing and returns no token");
   const wrong = await post("/api/voters/verify", { email: "smoke.tester@example.com", code: code === "000000" ? "000001" : "000000" });
@@ -583,6 +596,7 @@ try {
   process.exitCode = 1;
 } finally {
   server?.kill("SIGTERM");
+  mailer?.kill("SIGTERM");
   stub.close();
-  setTimeout(() => { server?.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true }); process.exit(process.exitCode ?? 0); }, 1500);
+  setTimeout(() => { server?.kill("SIGKILL"); mailer?.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true }); process.exit(process.exitCode ?? 0); }, 1500);
 }

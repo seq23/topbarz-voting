@@ -54,21 +54,25 @@ export const STATE_CACHE_SECONDS = 5;
 // Giphy beta key: 100 upstream calls per hour for the whole site. We stop at 90 in any rolling hour.
 export const GIPHY = { budgetPerHour: 90, searchTtl: 30 * 60, trendingTtl: 60 * 60, pageSize: 12, rating: "pg-13" };
 
-// Email verification (the 6-digit code; functions/_lib/verify.js). The mail account is shared with
-// another business and its free plan allows 100 emails a day, so voting sends AT MOST 75 code emails
-// in any rolling 24 hours (13 Dec 2026: the old 50, production's 35, ran out on the holiday vote's
-// first afternoon while the account itself had sent 46 of its 100; the other senders use 13 to 24 a
-// day). THE ONE PLACE that number is written. Times are seconds unless named ms.
+// Email verification (the 6-digit code; functions/_lib/verify.js). Codes go out through Cloudflare
+// Email Service first (workers/topbarz-mailer, sending domain mail.joinwestpeek.com) and Resend
+// second. Voting sends AT MOST 2,100 code emails in any rolling 24 hours: production 2,000, preview
+// 100 (23 Dec 2026, Sequoia: "we need to increase it significantly so it doesnt run out"). The old
+// 75 was Resend's free 100 a day less the other senders; it ran out on the holiday vote's first
+// afternoon (13 Dec 2026). The Cloudflare account's own daily quota is shared with the other
+// business's mail and must stay above this number: the account must read at least 2,500 a day at
+// GET /accounts/{id}/email/sending/limits (RUNBOOK, "Sender and spam"; tests/verify.test.mjs pins
+// the number, not the account). THE ONE PLACE that number is written. Times are seconds unless named ms.
 export const VERIFICATION = {
-  dailySendBudget: 75,
-  previewSendShare: 15, // of the 75: what staging / preview may send (voter AND team codes; 5 ran out on one partner
-  // signing in on his devices, 17 Nov 2026). Production gets the rest (60).
+  dailySendBudget: 2100,
+  previewSendShare: 100, // of the 2,100: what staging / preview may send (voter AND team codes; 5 ran out on one partner
+  // signing in on his devices, 17 Nov 2026). Production gets the rest (2,000).
   // Of each environment's share, the last few are kept for the team's sign-in codes (/team): the
   // voters' codes stop this many short, so testing or running the vote can never lock the team out
   // (Scooter, 18 Nov 2026: "look at the code-sending on the preview ... so I can get back in").
   // Past their share, a voter is told to try again later while the holiday party is on (Scooter,
   // 13 Dec 2026: "keep email verification required"); outside it they are let in unverified, as ever.
-  teamReserve: 5,
+  teamReserve: 25,
   codeTtl: 10 * 60,
   maxTries: 5,
   resendCooldown: 60,
@@ -183,11 +187,12 @@ export function voterSendBudget(env) {
   return sendBudget(env) - VERIFICATION.teamReserve;
 }
 
-// The code step is on only when the switch says so AND there is a key to send mail with.
+// The code step is on only when the switch says so AND there is a way to send mail: the Cloudflare
+// mailer binding (MAILER) or a Resend key.
 // Otherwise the gate behaves exactly as it did before codes existed.
 export function verificationStatus(env) {
   if (env?.EMAIL_VERIFICATION !== "on") return { available: false, reason: "switched_off" };
-  if (!env?.RESEND_API_KEY) return { available: false, reason: "no_key" };
+  if (!env?.RESEND_API_KEY && !env?.MAILER) return { available: false, reason: "no_key" };
   return { available: true };
 }
 

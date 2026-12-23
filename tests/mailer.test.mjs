@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import worker, { FROM, NOT_SENT_CODES } from "../workers/topbarz-mailer/src/index.js";
 import { sendMail, sendCode, FALLBACK_CODES, codeEmail } from "../functions/_lib/verify.js";
 import { stubMail, VERIFY_ENV, RESEND_STUB, TEST_MAIL_KEY } from "./verify-helpers.mjs";
+import { verificationStatus } from "../functions/_lib/config.js";
+import { PARTY_PRIVACY } from "../functions/_lib/party-privacy.js";
 
 const MAIL = codeEmail("123456");
 const post = (body) => new Request("https://topbarz-mailer.internal/send", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
@@ -185,4 +187,18 @@ test("sendMail: no MAILER binding is Resend alone, as before", async (t) => {
   assert.equal(mail.sent.length, 1);
   assert.equal(mail.attempts[0].headers.get("authorization"), `Bearer ${TEST_MAIL_KEY}`);
   assert.equal(RESEND_STUB, "https://resend.stub.test/emails");
+});
+
+test("the code step is on with the Cloudflare binding alone, with a Resend key alone, and off with neither", () => {
+  const on = { EMAIL_VERIFICATION: "on" };
+  assert.deepEqual(verificationStatus({ ...on, MAILER: {} }), { available: true });
+  assert.deepEqual(verificationStatus({ ...on, RESEND_API_KEY: "k" }), { available: true });
+  assert.deepEqual(verificationStatus(on), { available: false, reason: "no_key" });
+  assert.equal(verificationStatus({ MAILER: {}, RESEND_API_KEY: "k" }).available, false, "the switch still wins");
+});
+
+test("the party privacy note names the sender that gets the address, Cloudflare and Resend", () => {
+  const text = JSON.stringify(PARTY_PRIVACY);
+  assert.match(text, /Cloudflare Email Service/);
+  assert.match(text, /Resend/);
 });

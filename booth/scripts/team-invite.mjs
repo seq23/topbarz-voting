@@ -47,5 +47,5 @@ const res = await call("/api/admin/team/invite", {
 });
 const out = await res.json().catch(() => ({}));
 if (!res.ok || out.ok !== true) { console.error(`INVITE_FAILED status ${res.status} ${out.error || ""}`); process.exit(1); }
-console.log(`INVITED role ${role}; mail ${out.mail_status}; expires ${out.expires_at}`);
+console.log(`INVITED role ${role}; mail ${out.invite && out.invite.mail_status}; expires ${out.invite && out.invite.expires_at}`);
 if (out.link) console.log(`Mail was not accepted, so the one-time link is: ${out.link}`);

@@ -141,6 +141,10 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   const link = await page.locator("[data-song-url]").getAttribute("data-song-url");
 
   // 6. The link on a phone.
+  // The pay page keeps asking for its status every 2 seconds, and opening the song link replaces the phone's one pass cookie, so a poll
+  // already on its way is answered 403 (BOOTH_PASS_SCOPE) while the page is being left. A customer would not see it (the page is gone);
+  // the walk leaves the pay page first so that a 403 here is never one it has to excuse.
+  await phone.goto("about:blank");
   await phone.goto(link);
   await expect(phone.getByRole("heading", { name: "Last Call" })).toBeVisible();
   await walk.step(phone, "phone", "song-link", "the player has a length and plays");

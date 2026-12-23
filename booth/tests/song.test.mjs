@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { passCookie, send } from "./helpers.mjs";
 import { count, customer, sharedEnv } from "./journey.mjs";
+import { verifyPass } from "../functions/_lib/core/auth.js";
 import { cleanTitle, maskEmail, songEmail } from "../functions/_lib/session/rules.js";
 
 let ctx, env, me, mail, mails, mailStatus;
@@ -61,6 +62,21 @@ test("the emailed link opens the song and its audio with no password, and only t
   const at = (days) => passCookie(env, { s: s.song.song }, new Date(Date.now() - days * 86400000), 30 * 86400);
   assert.equal((await send(env, { path: url.pathname, cookies: { booth_pass: await at(7) } })).status, 200);
   assert.equal((await send(env, { path: url.pathname, cookies: { booth_pass: await at(31) } })).status, 302);
+});
+
+test("the link that is really sent ends when song_link_days says, and never downloads another person's song", async () => {
+  const DAY = 86400000;
+  const passOf = (song) => new URL(song.url).searchParams.get("pass");
+  const first = await kept();
+  assert.ok(await verifyPass(env, passOf(first.song), new Date(Date.now() + 29 * DAY)), "still open on day 29");
+  assert.equal(await verifyPass(env, passOf(first.song), new Date(Date.now() + 30 * DAY + 60000)), null, "closed after 30 days");
+  await me.leave(first.session);
+  await env.DB.prepare("UPDATE settings SET value = '2' WHERE key = 'song_link_days'").run();
+  const second = await kept();
+  assert.equal(await verifyPass(env, passOf(second.song), new Date(Date.now() + 2 * DAY + 60000)), null, "the setting is the limit");
+  const cookies = { booth_pass: passOf(first.song) };
+  assert.equal((await send(env, { path: `/s/${first.song.song}/audio?download=1`, cookies })).status, 200);
+  for (const part of ["", "/info", "/audio?download=1"]) assert.equal((await send(env, { path: `/s/${second.song.song}${part}`, cookies })).status, 403, part);
 });
 
 test("a door code never opens a song", async () => {

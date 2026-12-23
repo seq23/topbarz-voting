@@ -87,6 +87,22 @@ test("the booth can play a take back during the session and never after it", asy
   assert.equal((await send(env, { path, cookies: { booth_pass: await passCookie(env, { b: "sample" }) } })).status, 401);
 });
 
+test("a session reaches only its own files: another booth's session can not hear, replace or keep this one's take", async () => {
+  const a = await me.enter();
+  const { take } = (await me.take(a)).body;
+  await me.upload(a, take, "vocal"); await me.upload(a, take, "mix");
+  const next = await customer(env, "sample-2");
+  const b = await next.enter({ name: "Dee" });
+  assert.notEqual(b.session, a.session);
+  assert.equal((await next.get(`/api/session/takes/audio?session=${b.session}&take=${take}`)).status, 404, "hear");
+  assert.equal((await next.upload(b, take, "mix", wav({ frames: 8820 }))).status, 404, "replace");
+  assert.equal((await next.post("/api/session/song", { session: b.session, take, title: "Mine now" })).status, 404, "keep");
+  const row = await env.DB.prepare("SELECT vocal_key, mix_key FROM takes WHERE id = ?1").bind(take).first();
+  assert.deepEqual([row.vocal_key, row.mix_key], ["vocal", "mix"].map((p) => `live/${a.session}/${take}-${p}.wav`));
+  assert.equal((await env.MEDIA.head(row.mix_key)).size, wav().length);
+  assert.equal((await env.MEDIA.list({ prefix: `live/${b.session}/` })).objects.length, 0);
+});
+
 test("beats: the venue's own list, in order; a beat with no file says so", async () => {
   await me.enter();
   const { beats } = await me.current();

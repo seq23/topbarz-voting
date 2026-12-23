@@ -130,8 +130,22 @@ export async function reachable(page, locator, what) {
     el.scrollIntoView({ block: "center" });
     const r = el.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh, vw, covered: !(hit && (hit === el || el.contains(hit) || hit.contains(el))) };
+    // scrollIntoView works even where a finger cannot scroll (overflow hidden), so name every box it had to scroll
+    // and check a person can scroll that box too.
+    const locked = [];
+    const stuck = (cs) => cs.overflowY === "hidden" || cs.overflowY === "clip";
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      if (a === document.body || a === document.documentElement) continue;
+      if (a.scrollTop > 0 && stuck(getComputedStyle(a))) locked.push(a.tagName.toLowerCase() + (a.className ? "." + String(a.className).split(" ")[0] : ""));
+    }
+    if ((document.scrollingElement?.scrollTop || 0) > 0) {
+      const html = getComputedStyle(document.documentElement), body = getComputedStyle(document.body);
+      // the page's own scroll follows html's overflow, or body's when html leaves it alone
+      if (stuck(html.overflowY === "visible" ? body : html)) locked.push("the page");
+    }
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh, vw, locked, covered: !(hit && (hit === el || el.contains(hit) || hit.contains(el))) };
   });
+  expect(result.locked, `${what}: only a script can scroll to it, a finger cannot (overflow hidden on ${result.locked.join(", ")})`).toEqual([]);
   expect(result.top, `${what} is above the screen`).toBeGreaterThanOrEqual(-1);
   expect(result.bottom, `${what} is below the screen (screen is ${result.vh}px tall with the keyboard up)`).toBeLessThanOrEqual(result.vh + 1);
   expect(result.left, `${what} is cut off on the left`).toBeGreaterThanOrEqual(-1);

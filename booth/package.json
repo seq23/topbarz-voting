@@ -1,0 +1,21 @@
+{
+  "name": "topbarz-booth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-force-exit --test-concurrency=1 tests/*.test.mjs",
+    "test:e2e": "playwright test --config e2e/playwright.config.mjs",
+    "dev": "wrangler pages dev public --port 8789 --binding BOOTH_MODE=test --binding APP_ENV=local --binding BOOTH_GATE_PASSWORD=local-gate-not-a-secret --binding BOOTH_SESSION_SECRET=local-session-not-a-secret",
+    "migrate:local": "wrangler d1 migrations apply topbarz-booth --local",
+    "migrate:preview": "wrangler d1 migrations apply topbarz-booth-preview --remote --env preview",
+    "migrate:production": "wrangler d1 migrations apply topbarz-booth --remote",
+    "deploy:staging": "npm run migrate:preview && wrangler pages deploy public --project-name topbarz-booth --branch staging --commit-dirty=true",
+    "deploy:production": "npm run migrate:production && wrangler pages deploy public --project-name topbarz-booth --branch main --commit-dirty=true",
+    "seed": "node scripts/seed.mjs",
+    "make-secrets": "node scripts/make-secrets.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "wrangler": "^4.0.0"
+  }
+}

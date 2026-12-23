@@ -1,0 +1,67 @@
+// Every request passes here first: (1) the test-mode guard, (2) the route policy (gate, pass, role), (3) the handler.
+// All answers carry X-Robots-Tag: noindex. The only route that skips the gate is Stripe's webhook (it signs its own calls), and
+// even that route goes through the guard first.
+import { ACCT_COOKIE, PASS_COOKIE, PASS_SECONDS, authenticate, decide, normalizePath, policyFor } from "./_lib/core/auth.js";
+import { checkGuard, STOPS } from "./_lib/core/guard.js";
+import { NOINDEX, cookieHeader, isApiPath, json, redirect, stopResponse } from "./_lib/core/http.js";
+
+const page = (title, body, status) =>
+  new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${title}</title>` +
+      `<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;background:#111;color:#f4f4f4;text-align:center;padding:24px}@media(prefers-color-scheme:light){body{background:#fafafa;color:#161616}}h1{font-size:2rem;margin:0 0 8px}p{margin:0;opacity:.8}</style></head>` +
+      `<body><main><h1>${title}</h1><p>${body}</p></main></body></html>`,
+    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": NOINDEX } },
+  );
+
+const withNoindex = (res) => {
+  const out = new Response(res.body, res);
+  out.headers.set("x-robots-tag", NOINDEX);
+  return out;
+};
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const api = isApiPath(url.pathname);
+
+  // 1. The guard, first on every route.
+  const guard = await checkGuard(env);
+  if (!guard.ok) {
+    if (guard.stop === STOPS.CLOSED && !api) return page("Coming soon", "The Top Barz booth is on its way.", 200);
+    return stopResponse(guard.stop, guard.status, guard.reason);
+  }
+
+  // 2. The route policy.
+  const path = normalizePath(url.pathname);
+  if (path === null) return stopResponse("BOOTH_BAD_PATH", 400, "that address cannot be read");
+  const policy = policyFor(path);
+  if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": NOINDEX } });
+
+  const proofs = await authenticate({ request, env, url, policy });
+  const verdict = decide({ policy, path, method: request.method, proofs, env });
+
+  if (!verdict.allow) {
+    if (verdict.action === "unconfigured") return stopResponse(verdict.stop, 503, "the door is not set up yet");
+    if (api) return stopResponse(verdict.stop, verdict.action === "deny" ? 403 : 401, verdict.action === "deny" ? "not allowed" : "sign in first");
+    if (verdict.action === "deny") return page("Not allowed", "This link or account cannot open this page.", 403);
+    const back = new URL(url);
+    back.searchParams.delete("pass"); // a pass that failed is never copied into the sign-in address
+    const next = encodeURIComponent(back.pathname + back.search);
+    return redirect(`/login?next=${next}${verdict.action === "account" ? "&step=account" : ""}`);
+  }
+
+  context.data = context.data || {};
+  context.data.auth = verdict.auth;
+  context.data.pass = verdict.pass;
+  context.data.policy = policy.id;
+
+  // 3. A valid ?pass= on a page is swapped for an HttpOnly cookie, and the address is cleaned.
+  if (proofs.passFromQuery && !api) {
+    const clean = new URL(url);
+    clean.searchParams.delete("pass");
+    const seconds = Math.max(60, Math.min(PASS_SECONDS, proofs.pass.exp - Math.floor(Date.now() / 1000)));
+    return redirect(clean.pathname + clean.search, 302, { "set-cookie": cookieHeader(PASS_COOKIE, new URL(request.url).searchParams.get("pass"), { maxAgeSeconds: seconds }) });
+  }
+
+  return withNoindex(await context.next());
+}

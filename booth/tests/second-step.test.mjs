@@ -109,6 +109,12 @@ test("a code works once: the same code again is refused", () => withEnv(async (e
   assert.equal(again.status, 401);
   assert.equal(setCookieValue(again, "booth_acct"), null);
   assert.equal((await audits(env, "second_step_failed")).length, 1);
+  // The matcher itself refuses a step already used (the database guard is the second lock, not the only one).
+  const key = await second.secretFor(env, r.id, r.second_epoch ?? 0);
+  const now = new Date();
+  const todays = await second.codeAt(key, second.stepOf(now));
+  assert.equal(await second.matchStep(key, todays, now, second.stepOf(now)), null, "a step at or before the last used one never matches");
+  assert.equal(await second.matchStep(key, todays, now, second.stepOf(now) - 1), second.stepOf(now), "a newer step does");
 }));
 
 test("wrong codes: refused and counted; five in a row stop even the right code (429); the caller is locked after ten", () => withEnv(async (env) => {
@@ -300,6 +306,27 @@ test("owner reset: owners only, never yourself, hq only; the person enrols again
   const support = await makeAcctCookieValue(env, { ...(await row(env, "pat@booth.invalid")), second_epoch: 1 });
   await env.DB.prepare("UPDATE accounts SET second_on = 1 WHERE id = 'pat'").run();
   assert.equal((await post("pat", { booth_gate: a.cookies.booth_gate, booth_acct: support })).status, 403);
+}));
+
+test("a reset kills the old session and the held note for good, even after the person enrols again", () => withEnv(async (env) => {
+  const old = await signIn(env);
+  assert.equal((await send(env, { path: "/admin", cookies: old.cookies })).status, 200);
+  const heldBefore = await password(env);
+  const r0 = await row(env);
+  await env.DB.prepare("UPDATE accounts SET second_on = 0, second_epoch = second_epoch + 1, second_last_step = 0 WHERE id = ?1").bind(r0.id).run();
+  const r1 = await row(env);
+  // A password note held from before the reset cannot enrol the new key without the password again.
+  const replay = await typeCode(env, heldBefore, await codeNow(env, r1));
+  assert.equal(replay.status, 303, "the old note goes back to sign-in");
+  assert.equal(setCookieValue(replay, "booth_acct"), null, "and opens nothing");
+  assert.equal((await row(env)).second_on, 0, "and enrols nothing");
+  // The person signs in properly and enrols the new key; the session from before the reset stays dead.
+  const again = await password(env);
+  const enrolled = await typeCode(env, again, await codeNow(env, r1));
+  assert.equal(enrolled.status, 303, enrolled.text);
+  assert.equal((await row(env)).second_on, 1);
+  assert.equal((await send(env, { path: "/admin", cookies: old.cookies })).status, 302, "the old session does not come back when the person enrols again");
+  assert.equal((await send(env, { path: "/admin", cookies: { booth_gate: again.booth_gate, booth_acct: setCookieValue(enrolled, "booth_acct") } })).status, 200, "the new one works");
 }));
 
 test("activity log: owners and support read it, viewers do not; details never carry an address, key or link", () => withEnv(async (env) => {

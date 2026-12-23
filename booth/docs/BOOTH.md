@@ -14,6 +14,12 @@ This file is the contract the five build PRs (P1 to P5) share. Change a row here
 
 Deploys: `booth-validate.yml` (tests, browser journeys, a PR preview) and `booth-deploy.yml` (staging on a green `main`; production **only** by a manual dispatch from `main` with `target=production`). The voting `validate.yml` ignores `booth/**`, so a booth-only change never runs or deploys the vote. The voting `deploy.yml` fires only when that Validate finishes on `main`, and GitHub allows no paths filter on that trigger, so it carries no edit.
 
+Staging deploys only from `main`: on a green `Booth validate` push run whose branch is `main`, or a manual dispatch with `target=staging` run from `main`. A dispatch from any other branch or tag skips the job (`tests/hygiene.test.mjs` fails if either way in loses its main check). To try a branch, open a PR: its preview deploys by itself.
+
+### Branch previews of the voting project (harmless, wasted builds)
+
+The Cloudflare Pages project `topbarz-voting` builds a preview for every branch pushed to this repo, including a booth-only branch, because Pages watches the whole repo and has no path filter. Those previews serve the voting site, never the booth, and touch no booth data, so they are harmless; they only spend build minutes. To skip one, put `[CI Skip]` (or `[CF-Pages-Skip]`) in the commit message; Pages then does not build that commit (Cloudflare Pages, Branch build controls). This repo cannot turn them off from a file: the switch lives in the Pages project's Settings, Build, Branch control (Preview branch: Custom branches, with an Exclude rule such as `booth-*`), which is the owner's to change.
+
 ## The guard (money safety)
 
 `functions/_lib/core/guard.js` runs first on every request and refuses with status 503 and a named stop. Order:

@@ -152,6 +152,36 @@ test("workflows: booth runs only on booth paths; the voting workflows ignore boo
   assert.ok(!/topbarz-voting/.test(deploy), "the booth deploy never names the voting project");
 });
 
+test("workflows: staging deploys only from main, by a green push run on main or a dispatch run from main", () => {
+  const deploy = read(path.join(REPO, ".github", "workflows", "booth-deploy.yml"));
+  const start = deploy.search(/^ {2}staging:/m);
+  const end = deploy.search(/^ {2}production:/m);
+  assert.ok(start > 0 && end > start, "the staging job is found");
+  const stagingBlock = deploy.slice(start, end);
+  const ifBlock = stagingBlock.match(/^ {4}if: >-\n((?: {6}.*\n)+)/m)?.[1] || "";
+  assert.ok(ifBlock.length > 0, "the staging job has a folded if");
+  // Split the condition into its two ways in; each must name main.
+  const ways = ifBlock.replace(/\n\s*/g, " ").split("||").map((s) => s.trim());
+  assert.equal(ways.length, 2, "exactly two ways into staging");
+  const dispatch = ways.find((w) => w.includes("workflow_dispatch"));
+  const run = ways.find((w) => w.includes("workflow_run"));
+  assert.ok(dispatch && run, "one way is a dispatch, the other a workflow_run");
+  assert.match(dispatch, /github\.ref == 'refs\/heads\/main'/, "a manual staging dispatch from another branch or tag deploys");
+  assert.match(run, /github\.event\.workflow_run\.head_branch == 'main'/, "a staging run for a non-main validate deploys");
+  assert.match(run, /workflow_run\.conclusion == 'success'/, "a red validate run deploys staging");
+  assert.match(run, /workflow_run\.event == 'push'/, "a pull request validate run deploys staging");
+  // The checkout is of the commit that was validated, never a branch name typed in.
+  assert.match(stagingBlock, /ref: \$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.sha \}\}/);
+});
+
+test("BOOTH.md tells the team the voting Pages project also builds booth-only branch previews, and how to skip them", () => {
+  const doc = read(path.join(REPO, "booth", "docs", "BOOTH.md"));
+  assert.match(doc, /Branch previews of the voting project/);
+  assert.match(doc, /\[CI Skip\]/);
+  assert.match(doc, /\[CF-Pages-Skip\]/);
+  assert.match(doc, /harmless/i);
+});
+
 test("workflows: no unquoted one-line name, run or if value holds a colon and space (GitHub rejects the whole file as invalid YAML)", () => {
   assert.ok(boothWorkflows.length >= 2, "the scan sees both booth workflows");
   const bad = [];

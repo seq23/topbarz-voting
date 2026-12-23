@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<title>Top Barz booth: sign in</title>
+<link rel="stylesheet" href="/css/booth.css">
+</head>
+<body>
+<main class="shell login">
+  <h1 class="shell-title">Top Barz booth</h1>
+  <p class="shell-sub">Staff sign-in</p>
+  <p class="form-error" data-error role="alert" hidden></p>
+  <form class="card" method="post" action="/login" data-step="gate">
+    <input type="hidden" name="step" value="gate">
+    <input type="hidden" name="next" value="/">
+    <label class="field"><span>Booth password</span><input type="password" name="password" autocomplete="off" required></label>
+    <button class="btn" type="submit">Continue</button>
+    <a class="link-btn" href="/login?step=account">Team account sign-in</a>
+  </form>
+  <form class="card" method="post" action="/login" data-step="account" hidden>
+    <input type="hidden" name="step" value="account">
+    <input type="hidden" name="next" value="/">
+    <label class="field"><span>Email</span><input type="email" name="email" autocomplete="username" required></label>
+    <label class="field"><span>Password</span><input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Sign in</button>
+  </form>
+</main>
+<script type="module" src="/js/boot.js"></script>
+</body>
+</html>

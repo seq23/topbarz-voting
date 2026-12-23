@@ -1,0 +1,56 @@
+// Shared by every screen: the TEST MODE label (always on), the sign-in error words, a safe fetch and a poll that never stacks.
+export const ERRORS = {
+  wrong: "That did not work. Check it and try again.",
+  locked: "Too many tries. Wait a few minutes.",
+  bad: "Something was missing. Try again.",
+  gate: "Enter the booth password first.",
+  unconfigured: "The booth is not set up yet.",
+  unavailable: "The booth cannot check that right now. Try again in a minute.",
+};
+
+export function showTestLabel(doc = document) {
+  if (doc.querySelector(".test-label")) return;
+  const el = doc.createElement("div");
+  el.className = "test-label";
+  el.setAttribute("role", "status");
+  el.textContent = "TEST MODE: nothing here is real money";
+  doc.body.prepend(el);
+}
+
+export async function api(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(path, { credentials: "same-origin", ...options, headers: { accept: "application/json", ...(options.headers || {}) } });
+  } catch {
+    return { ok: false, status: 0, error: "offline" };
+  }
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  return { ok: res.ok && body && body.ok !== false, status: res.status, ...(body || {}) };
+}
+
+// One request at a time: a slow answer never lets the next tick pile up behind it.
+export function poll(fn, everyMs) {
+  let stopped = false;
+  let timer = null;
+  const tick = async () => {
+    if (stopped) return;
+    try { await fn(); } catch { /* the next tick tries again */ }
+    if (!stopped) timer = setTimeout(tick, everyMs);
+  };
+  tick();
+  return () => { stopped = true; clearTimeout(timer); };
+}
+
+export function boot() {
+  showTestLabel();
+  const q = new URLSearchParams(location.search);
+  const err = document.querySelector("[data-error]");
+  const code = q.get("e");
+  if (err && code) { err.textContent = ERRORS[code] || ERRORS.wrong; err.hidden = false; }
+  for (const input of document.querySelectorAll('input[name="next"]')) input.value = q.get("next") || "/";
+  if (q.get("step") === "account") {
+    document.querySelector("[data-step=gate]")?.setAttribute("hidden", "");
+    document.querySelector("[data-step=account]")?.removeAttribute("hidden");
+  }
+}

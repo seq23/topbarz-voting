@@ -1,0 +1,37 @@
+# The Top Barz booth app: its own Pages project, D1 and R2. It shares NOTHING with the voting site one folder up
+# (tests/hygiene.test.mjs fails if a voting id, name or bucket appears anywhere under booth/).
+name = "topbarz-booth"
+compatibility_date = "2026-09-25"
+pages_build_output_dir = "public"
+
+# ── PRODUCTION (branch `main` → topbarz-booth.pages.dev). Closed: every page answers "Coming soon" until Sequoia opens it. ──
+# Secrets (Pages secrets, never in this file): BOOTH_GATE_PASSWORD, BOOTH_SESSION_SECRET, and later
+# STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY / STRIPE_WEBHOOK_SECRET (test keys only), RESEND_API_KEY.
+[vars]
+APP_ENV = "production"
+BOOTH_MODE = "closed"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "topbarz-booth"
+database_id = "40c355c5-4f10-4cc6-9b42-f155dc24d676"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "topbarz-booth-media"
+
+# ── PREVIEW (every other branch; `staging` is the stable one → staging.topbarz-booth.pages.dev). Test mode, test data only. ──
+[env.preview.vars]
+APP_ENV = "preview"
+BOOTH_MODE = "test"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "topbarz-booth-preview"
+database_id = "e871da85-7f93-4d14-be3d-e94c2aa08132"
+migrations_dir = "migrations"
+
+[[env.preview.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "topbarz-booth-media-preview"

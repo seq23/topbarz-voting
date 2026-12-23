@@ -1,0 +1,208 @@
+/* COPIED from voting's public/css/site.css on 22 Dec 2026 (tokens, base, buttons, fields, player). The booth never loads voting's file: there is no shared folder, the copy is simpler than coupling two deploys. */
+@font-face {
+  font-family: "Dela Gothic One";
+  src: url("/fonts/dela-gothic-one-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Epilogue";
+  src: url("/fonts/epilogue-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Surfaces and text: topbarz.xyz's black sections, its ink, its off-white. */
+  --color-paper: #000;
+  --color-paper-2: hsl(0 0% 5.1%);
+  --color-paper-3: hsl(210 7.41% 10.59%);
+  --color-ink: hsl(60 9.09% 97.84%);
+  --color-ink-2: #b3aeaa;
+  /* The accent and the text that sits on it. */
+  --color-accent: hsl(16.91 100% 56.86%);
+  --color-accent-ink: hsl(210 7.41% 10.59%);
+  --color-accent-wash: hsl(16.91 100% 56.86% / 0.14);
+  /* topbarz.xyz's peach sections, and the text that sits on them. */
+  --color-warm: hsl(31.65 90.1% 80.2%);
+  --color-warm-ink: hsl(0 0% 5.1%);
+  --color-warm-glow: hsl(31.65 90.1% 80.2% / 0.45);
+  /* Lines: a hairline between rows, and a field's edge (3:1 or better on every surface it meets). */
+  --color-rule: hsl(16.91 100% 56.86% / 0.5);
+  --color-field-line: #86807c;
+  --color-off: #6f6a66;
+  --color-error: #ff9d8a;
+  --color-focus: hsl(31.65 90.1% 80.2%);
+  --color-print-paper: #fff;
+  --color-print-ink: #111;
+  --color-backdrop: rgb(0 0 0 / 0.8);
+  --color-backdrop-deep: rgb(0 0 0 / 0.94);
+  --color-shadow: rgb(0 0 0 / 0.6);
+  /* The holiday party (17 Nov 2026; Scooter: "yes" to warm-white lights with deep red and pine
+     green accents on the Top Barz colours). Accents only: never text on black but the go/stop ink. */
+  --color-bulb: hsl(45 100% 86%);
+  --color-bulb-glow: hsl(45 100% 70% / 0.55);
+  --color-holly: hsl(355 72% 46%);
+  --color-pine: hsl(150 48% 30%);
+  --color-wire: hsl(150 20% 22%);
+  --color-go: hsl(145 63% 45%);
+  --color-stop: hsl(357 85% 62%);
+  --color-wait: hsl(31.65 90.1% 80.2%);
+  --color-status-ink: hsl(0 0% 5.1%);
+
+  --font-display: "Dela Gothic One", "Arial Black", Impact, sans-serif;
+  --font-body: "Epilogue", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* topbarz.xyz's scale: 34 → 51 px headline, 21 → 25 px section head, 16 px text, 19 → 22 px lead. */
+  --text-display: clamp(2.145rem, 1.68rem + 1.9vw, 3.208rem);
+  --text-head: clamp(1.15rem, 0.98rem + 0.7vw, 1.576rem);
+  --text-label: 1.0625rem;
+  --text-lead: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  --text-base: 1rem;
+  --text-sm: 0.875rem;
+  --text-xs: 0.8125rem;
+  --tracking-display: -0.02em;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --line-btn: 4px;
+  --line-chip: 2px;
+  --tap: 44px;
+  --tap-big: 64px;
+  --measure: 640px;
+  --column: 760px;
+
+  --z-raised: 2;
+  --z-sticky: 5;
+  --z-toast: 20;
+  --z-skip: 30;
+
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: var(--space-3); overflow-x: clip; }
+html.modal-open { overflow: hidden; }
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 400 var(--text-base)/1.5 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+  overflow-x: clip;
+}
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+h1, h2, h3 { font-weight: 400; overflow-wrap: anywhere; min-width: 0; }
+ul, ol { padding: 0; list-style: none; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--color-accent); text-underline-offset: 0.18em; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.ico { width: 1.25em; height: 1.25em; fill: currentColor; flex: none; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.skip { position: absolute; left: var(--space-2); top: -80px; z-index: var(--z-skip); background: var(--color-accent); color: var(--color-accent-ink); padding: var(--space-3) var(--space-4); text-transform: uppercase; }
+.skip:focus { top: var(--space-2); }
+
+/* ── Buttons: topbarz.xyz's ellipse, a 4px line, capitals in Epilogue 400 ─────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5em;
+  min-height: 59px; padding: 0 var(--space-10);
+  background: var(--color-accent); color: var(--color-accent-ink);
+  border: var(--line-btn) solid var(--color-accent); border-radius: 100%;
+  font: 400 var(--text-base)/1.2 var(--font-body); text-transform: uppercase; text-decoration: none; white-space: nowrap;
+  transition: background-color 0.1s linear, color 0.1s linear, border-color 0.1s linear;
+}
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.6; }
+.btn-small { min-height: var(--tap); padding: 0 var(--space-5); border-width: 3px; font-size: var(--text-sm); }
+.btn-ghost { background: transparent; color: var(--color-accent); }
+.link-btn { background: none; border: 0; padding: 10px 2px; margin: -6px 0; color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.18em; white-space: nowrap; }
+.link-btn:active { color: var(--color-warm); }
+.link-btn:disabled { color: var(--color-ink-2); text-decoration: none; }
+/* A link inside a sentence: a thumb-sized target that does not move the line. */
+.tap-inline { display: inline-block; padding-block: 13px; margin-block: -13px; }
+.panel-close {
+  position: absolute; top: var(--space-1); right: var(--space-1); width: var(--tap); height: var(--tap);
+  display: grid; place-items: center; background: none; border: 0; border-radius: 50%; color: var(--color-ink-2);
+}
+.panel-close:active { color: var(--color-accent); }
+
+.spinner {
+  display: none; width: 1.1em; height: 1.1em; flex: none;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: tbz-spin 0.7s linear infinite;
+}
+@keyframes tbz-spin { to { transform: rotate(360deg); } }
+@keyframes tbz-pop { 0% { transform: scale(1); } 45% { transform: scale(1.2); } 100% { transform: scale(1); } }
+@keyframes tbz-glow { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 40% { box-shadow: 0 0 0 6px var(--color-warm-glow); } }
+
+/* ── Fields: square, one line weight in every state; the focus ring is an outline ────────── */
+.compose-input, .gif-search, .search-input, .field input, .field textarea, .share-link {
+  width: 100%; min-height: 48px; padding: 10px var(--space-3); background: var(--color-paper); color: var(--color-ink);
+  border: 2px solid var(--color-field-line); border-radius: 0; font-size: var(--text-base); line-height: 1.4;
+  outline: 2px solid transparent; outline-offset: 1px;
+}
+.compose-input:focus, .gif-search:focus, .search-input:focus, .field input:focus, .field textarea:focus, .share-link:focus { border-color: var(--color-accent); outline-color: var(--color-focus); }
+.field input:disabled { opacity: 0.55; cursor: not-allowed; }
+::placeholder { color: var(--color-ink-2); opacity: 1; }
+
+/* The listen page: the artwork or the mark, the title, the player, one line; or the private screen. */
+.listen { max-width: var(--column); margin: var(--space-6) auto 0; padding: 0 var(--space-3) var(--space-16); display: grid; gap: var(--space-4); justify-items: center; text-align: center; }
+.listen-song, .listen-private { display: grid; gap: var(--space-4); justify-items: center; width: 100%; }
+.art-big { width: min(100%, 320px); }
+.art-mark { object-fit: contain; padding: var(--space-8); }
+.listen-title { font: 400 var(--text-head)/1.17 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); overflow-wrap: anywhere; max-width: 100%; }
+.listen-title:focus { outline: none; }
+.listen .list { width: 100%; text-align: left; }
+.listen-line { color: var(--color-ink-2); }
+.listen-private { padding-top: var(--space-8); }
+.qr { max-width: var(--measure); margin: 0 auto; padding: 0 var(--space-5) var(--space-16); display: grid; gap: var(--space-6); justify-items: center; text-align: center; }
+.qr-title { font: 400 var(--text-display)/1.09 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); }
+.qr-code { width: min(100%, 480px); background: var(--color-print-paper); }
+.qr-text { font-size: clamp(1.25rem, 1rem + 1.2vw, 1.75rem); line-height: 1.4; }
+.qr-url { font: 400 var(--text-lead)/1.3 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-accent); overflow-wrap: anywhere; }
+.print-logo { width: 88px; margin-bottom: var(--space-8); }
+
+
+/* ── Booth shell (P0): the test label, the door, the sign-in. Tap targets 64px on the iPad; 320px wide is the floor. ───────── */
+.test-label { position: sticky; top: 0; z-index: var(--z-skip); padding: var(--space-2) var(--space-3); background: var(--color-warm); color: var(--color-warm-ink); text-align: center; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.04em; }
+.shell { max-width: 640px; margin: 0 auto; padding: var(--space-8) var(--space-4) var(--space-16); display: grid; gap: var(--space-4); }
+.shell-title { font: 400 var(--text-display)/1.1 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); }
+.shell-sub { color: var(--color-ink-2); font-size: var(--text-lead); }
+.card { display: grid; gap: var(--space-4); padding: var(--space-5); border: 2px solid var(--color-rule); background: var(--color-paper-2); }
+.card[hidden], .form-error[hidden], .sim-label[hidden] { display: none; }
+.form-error { padding: var(--space-3) var(--space-4); border: 2px solid var(--color-error); color: var(--color-error); }
+.field { display: grid; gap: var(--space-2); }
+.field span { font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-ink-2); }
+.field input { min-height: var(--tap-big); }
+.login .btn, .door-tap { min-height: var(--tap-big); width: 100%; }
+.door-line { font-size: var(--text-lead); }
+.sim-label { color: var(--color-warm); text-transform: uppercase; font-size: var(--text-sm); letter-spacing: 0.04em; }
+.door-actions { display: grid; }
+.booth-list { list-style: none; }
+.booth-list a { min-height: var(--tap-big); }
+@media (max-width: 360px) { .shell { padding-inline: var(--space-3); } .btn { padding: 0 var(--space-5); white-space: normal; } }
+@media (prefers-color-scheme: light) {
+  :root {
+    --color-paper: #fbf7f2; --color-paper-2: #fff; --color-paper-3: #f1ebe3; --color-ink: #1b1816; --color-ink-2: #5a5450;
+    --color-accent: #c2410c; --color-accent-ink: #fff; --color-warm: #9a3412; --color-warm-ink: #fff7ed;
+    --color-rule: #c2410c80; --color-field-line: #6b645f; --color-error: #b42318; --color-focus: #9a3412;
+  }
+  .test-label { background: #9a3412; color: #fff7ed; }
+}

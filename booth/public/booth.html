@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<title>Top Barz booth</title>
+<link rel="stylesheet" href="/css/booth.css">
+</head>
+<body>
+<main class="shell door" data-screen="door">
+  <h1 class="shell-title" data-booth-name>Top Barz booth</h1>
+  <p class="shell-sub" data-venue-name>Loading the door</p>
+  <p class="form-error" data-error role="alert" hidden></p>
+  <section class="door-status card" aria-live="polite">
+    <p class="door-line" data-door-line>Checking the booth.</p>
+    <p class="sim-label" data-sim hidden>SIMULATED: no real payment</p>
+  </section>
+  <div class="door-actions">
+    <button class="btn door-tap" type="button" data-action="start" disabled>Start a session</button>
+  </div>
+</main>
+<script type="module" src="/js/door.js"></script>
+<script type="module" src="/js/heartbeat.js"></script>
+</body>
+</html>

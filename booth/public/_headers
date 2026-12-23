@@ -1,0 +1,10 @@
+# The page loads only its own files; nothing inline runs. No Stripe or other third-party script in P0 (P2 adds Stripe's own
+# hosted page by redirect, which needs no script here).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

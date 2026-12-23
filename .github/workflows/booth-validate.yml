@@ -1,0 +1,111 @@
+# The booth app's own merge gate. It runs only for changes under booth/ (and its own workflows); the voting site's Validate ignores
+# booth/** and this one ignores nothing else, so the two apps never run each other's checks or deploy each other.
+#   test    every rule the booth keeps (booth/tests/*.test.mjs, in-memory D1 and R2, no network, no Stripe)
+#   e2e     the gate and the door screen in real browsers (iPad, iPhone, 320 px) against `wrangler pages dev` on a seeded local DB
+#   preview a same-repo pull request is deployed to its own preview URL (preview database, TEST mode) and the URL is commented
+# A green run on `main` fires booth-deploy.yml (staging). Production is never fired from here.
+name: Booth validate
+on:
+  pull_request:
+    paths:
+      - "booth/**"
+      - ".github/workflows/booth-*.yml"
+  push:
+    branches: [main]
+    paths:
+      - "booth/**"
+      - ".github/workflows/booth-*.yml"
+  workflow_dispatch:
+concurrency:
+  group: booth-validate-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: booth
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Rules (guard, auth, data, device, money, seed, hygiene)
+        run: npm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Migrate and seed the local database (placeholder sample bar only)
+        run: |
+          npm run -s migrate:local
+          node scripts/seed.mjs --target local
+      - name: Browsers
+        run: npx playwright install --with-deps chromium webkit
+      - name: Journeys (gate, door screen)
+        run: npm run test:e2e
+
+  preview:
+    # A pull request from a fork gets no secrets, so only same-repo pull requests deploy a preview.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Refuse to run without the deploy token (named stop)
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::NAMED STOP: repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing. See booth/docs/BOOTH.md, Deploy."
+            exit 1
+          fi
+      - name: Migrate the PREVIEW database (additive migrations only)
+        run: npm run -s migrate:preview
+      - name: Seed the placeholder sample bar into the preview database
+        run: node scripts/seed.mjs --target preview
+      - name: Deploy the preview (Pages preview bindings, TEST mode)
+        id: deploy
+        run: |
+          npx wrangler pages deploy public --project-name topbarz-booth --branch "booth-pr-${PR}" --commit-dirty=true 2>&1 | tee /tmp/deploy.log | tail -5
+          url=$(grep -Eo 'https://[a-z0-9.-]+\.topbarz-booth\.pages\.dev' /tmp/deploy.log | head -1)
+          test -n "$url" || { echo "::error::NAMED STOP: wrangler printed no preview url"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Prove the preview is gated and in test mode (no password needed)
+        run: |
+          url="${{ steps.deploy.outputs.url }}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$url/api/state")
+          test "$code" = "401" || { echo "::error::expected 401 BOOTH_GATE_CLOSED from $url/api/state, got $code"; exit 1; }
+          curl -s "$url/api/state" | grep -q BOOTH_GATE_CLOSED
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$url/login")
+          test "$code" = "200" || { echo "::error::expected the sign-in page at $url/login, got $code"; exit 1; }
+      - name: Comment the preview address
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Booth preview (TEST mode, behind the booth password) ${{ steps.deploy.outputs.url }}"

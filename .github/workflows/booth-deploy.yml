@@ -1,0 +1,101 @@
+# Deploys the booth app (booth/) to its own Cloudflare Pages project `topbarz-booth`. Needs repo secrets CLOUDFLARE_API_TOKEN
+# (Pages + D1 edit) and CLOUDFLARE_ACCOUNT_ID, the same two the voting deploy uses; this file never names the voting project.
+#
+#   staging     fires when "Booth validate" goes green on `main` (never a PR, never a red run): preview database migrated, placeholder
+#               sample bar seeded, `--branch staging` -> https://staging.topbarz-booth.pages.dev, TEST mode behind the booth password.
+#   production  ONLY by a manual workflow_dispatch with target=production. Until the real go-live the production copy answers "Coming soon"
+#               (BOOTH_MODE=closed in booth/wrangler.toml) and the production database is migrated but never seeded.
+name: Booth deploy
+on:
+  workflow_run:
+    workflows: [Booth validate]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "staging or production"
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+concurrency:
+  group: booth-deploy
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read # the production job reads Booth validate runs
+defaults:
+  run:
+    working-directory: booth
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+jobs:
+  staging:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'staging') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Refuse to run without the deploy token (named stop)
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::NAMED STOP: repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing. See booth/docs/BOOTH.md, Deploy."
+            exit 1
+          fi
+      - name: Migrate the preview database and seed the placeholder sample bar
+        run: |
+          npm run -s migrate:preview
+          node scripts/seed.mjs --target preview
+      - name: Deploy staging (preview bindings, TEST mode)
+        run: npx wrangler pages deploy public --project-name topbarz-booth --branch staging --commit-dirty=true
+      - name: Live check (gated, test mode)
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://staging.topbarz-booth.pages.dev/api/state)
+          test "$code" = "401" || { echo "::error::staging /api/state expected 401 (gate closed), got $code"; exit 1; }
+          curl -s https://staging.topbarz-booth.pages.dev/api/state | grep -q BOOTH_GATE_CLOSED
+
+  production:
+    # By hand only: never from a push, a pull request or the workflow_run above.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: booth-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Refuse to run without the deploy token (named stop)
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::NAMED STOP: repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing."
+            exit 1
+          fi
+      - name: Refuse unless this commit passed Booth validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "Booth validate" --commit "$GITHUB_SHA" --status success --json databaseId --jq 'length')
+          test "$ok" -ge 1 || { echo "::error::NAMED STOP: no green Booth validate run for $GITHUB_SHA"; exit 1; }
+      - name: Migrate the production database (additive only; never seeded)
+        run: npm run -s migrate:production
+      - name: "Deploy production (closed, answers Coming soon)"
+        run: npx wrangler pages deploy public --project-name topbarz-booth --branch main --commit-dirty=true
+      - name: Live check (Coming soon, no data)
+        run: |
+          curl -s https://topbarz-booth.pages.dev/ | grep -qi "coming soon" || { echo "::error::production is not answering Coming soon"; exit 1; }

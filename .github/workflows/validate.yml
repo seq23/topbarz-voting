@@ -5,8 +5,13 @@
 name: Validate
 on:
   pull_request:
+    # The booth app (booth/) is a separate app with its own workflows; a booth-only change never runs or deploys the vote.
+    paths-ignore:
+      - "booth/**"
   push:
     branches: [main]
+    paths-ignore:
+      - "booth/**"
   workflow_dispatch:
 concurrency:
   group: validate-${{ github.ref }}

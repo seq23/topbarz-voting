@@ -25,7 +25,7 @@ async function get({ request, env }) {
     ok: true, phase: inside.code_state, session: inside.session_id, name: inside.customer_name, email: maskEmail(inside.customer_email), venue_name: booth.venue_name,
     beat_id: inside.beat_id || null, beats: (await venueBeats(env, booth.venue_id)).map((b) => ({ id: b.id, name: b.name, genre: b.genre, bpm: b.bpm, has_file: Boolean(b.file_key) })),
     takes: takes.map((t) => ({ id: t.id, attempt_no: t.attempt_no, state: t.state, has_mix: Boolean(t.mix_key) })), song: song ? { title: song.title, take_id: song.take_id } : null,
-    contest: await liveContest(env, booth.venue_id, now.toISOString()) || null,
+    contest: await liveContest(env, booth.venue_id, now.toISOString(), booth.id) || null,
     limits: {
       total_attempts: inside.total_attempts || (await int("total_attempts")), recording_seconds: await int("recording_seconds"), countdown_seconds: await int("countdown_seconds"),
       reset_seconds: await int("reset_seconds"), calibration_ms: await int("calibration_ms"),

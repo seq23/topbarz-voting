@@ -11,7 +11,7 @@ const tamper = (v) => v.slice(0, -2) + (v.endsWith("AA") ? "BB" : "AA");
 
 test("ROUTE_POLICY: every row is reachable and every sample path lands on the row we expect", () => {
   const expect = {
-    "/api/stripe/webhook": "stripe-webhook", "/login": "login", "/login.html": "login", "/robots.txt": "open-assets", "/js/common.js": "open-assets",
+    "/api/stripe/webhook": "stripe-webhook", "/login": "login", "/login.html": "login", "/robots.txt": "open-assets", "/js/common.js": "open-assets", "/js/vote.js": "open-assets", "/js/admin-brand.js": "default",
     "/css/booth.css": "open-assets", "/fonts/x.woff2": "open-assets", "/admin": "hq", "/admin/booths": "hq", "/api/admin/x": "hq", "/api/demo/reset": "hq",
     "/api/brand/x": "hq", "/venue": "venue", "/venue/songs": "venue", "/api/venue/sales": "venue", "/api/connect/start": "venue", "/pay/sample": "pay-page",
     "/s/abc": "song-page", "/s/abc/audio": "song-page", "/s/abc/info": "song-page", "/s/abc/other": "default", "/vote/xyz": "vote-page", "/api/checkout": "shared-api", "/api/contest/x": "shared-api", "/api/state": "shared-api",
@@ -128,7 +128,7 @@ test("a signed pass opens only what it names; the same pass never opens another 
     assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: song } })).body.error, "not_found", "let through to the page, which has no such song (song.test.mjs opens a real one)");
     assert.equal((await send(env, { path: "/s/other", cookies: { booth_pass: song } })).status, 403, "another song");
     assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: pay } })).status, 403, "a booth pass on a song page");
-    assert.equal((await send(env, { path: "/vote/c1", cookies: { booth_pass: contest } })).status, 200);
+    assert.equal((await send(env, { path: "/vote/c1", cookies: { booth_pass: contest } })).status, 404, "let through to the page, which has no such contest (contest.test.mjs opens a real one)");
     assert.equal((await send(env, { path: "/vote/c2", cookies: { booth_pass: contest } })).status, 403);
     for (const p of ["/booth/sample", "/admin", "/venue", "/api/device/pair", "/api/device/heartbeat", "/api/admin/x", "/api/session/start", "/"]) {
       const r = await send(env, { path: p, method: p.startsWith("/api") ? "POST" : "GET", cookies: { booth_pass: pay } });

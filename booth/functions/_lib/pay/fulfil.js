@@ -7,7 +7,7 @@ import { newId } from "../core/http.js";
 import { splitSale } from "../core/money.js";
 import { requireIntSetting } from "../core/settings.js";
 import { consentRows } from "./consents.js";
-import { checkoutById, insertPaidOrder, noteStripeEvent, orderWithCode, payBoothById } from "./db.js";
+import { campaignById, checkoutById, insertPaidOrder, noteStripeEvent, orderWithCode, payBoothById } from "./db.js";
 import { verifySignature } from "./stripe.js";
 
 const CODE_DRAWS = 40;
@@ -25,6 +25,16 @@ export function estimateFee({ price_cents, venue_share_bps, bps, fixed_cents }) 
   if (price_cents === 0) return 0;
   const room = price_cents - Math.floor((price_cents * venue_share_bps) / 10000);
   return Math.min(Math.round((price_cents * bps) / 10000) + fixed_cents, room);
+}
+
+// A brand-paid session (a $0 checkout whose price came from a campaign) earns the bar a sponsorship line: the brand's per-session
+// payment times the bar's share, rounded down. It is a separate ledger and never counts as a session sale. A brand checkout whose
+// campaign cannot be read is refused, never given a code for free.
+export async function sponsorshipFor(env, checkout) {
+  if (checkout.price_source !== "brand") return null;
+  const campaign = checkout.campaign_id ? await campaignById(env, checkout.campaign_id) : null;
+  if (!campaign) throw new Error("FULFIL_BRAND_NO_CAMPAIGN");
+  return { id: newId("spn"), campaign_id: campaign.id, label: campaign.brand_name, brand_cents: campaign.brand_pays_cents, amount_cents: Math.floor((campaign.brand_pays_cents * campaign.venue_share_bps) / 10000) };
 }
 
 export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id = null, stripe_session_id = null, now = new Date(), draw = drawCode }) {
@@ -49,11 +59,12 @@ export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id =
     venue_share_bps: booth.venue_share_bps, share_basis: booth.share_basis, fee_payer: booth.fee_payer, ...split,
     stripe_event_id, stripe_session_id, is_sample: checkout.is_sample,
   };
+  const sponsorship = await sponsorshipFor(env, checkout);
   const iso = now.toISOString();
   let lastError;
   for (let i = 0; i < CODE_DRAWS; i++) {
     try {
-      await insertPaidOrder(env, { order, code: { id: checkout.code_id, code: draw() }, consents, checkout_id, now: iso });
+      await insertPaidOrder(env, { order, code: { id: checkout.code_id, code: draw() }, consents, checkout_id, now: iso, sponsorship });
     } catch (e) {
       lastError = e;
       const winner = await orderWithCode(env, checkout.order_id);

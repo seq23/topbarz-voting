@@ -3,7 +3,7 @@ import { requirePassBooth } from "../../_lib/core/auth.js";
 import { json, newId, randomToken, readJson } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { requireIntSetting } from "../../_lib/core/settings.js";
-import { liveContest } from "../../_lib/door/db.js";
+import { brandPaysFor, liveContest } from "../../_lib/door/db.js";
 import { salesStop, scopeOf, settleBooth } from "../../_lib/door/line.js";
 import { PRIVACY_LINE, consentView } from "../../_lib/pay/consents.js";
 import { insertCheckout, payBooth } from "../../_lib/pay/db.js";
@@ -24,15 +24,17 @@ async function post({ request, env, data }) {
 
   const scope = scopeOf(booth);
   const line = await settleBooth(env, booth, now);
-  const price = await quote(env, booth, now);
+  const contest = await liveContest(env, booth.venue_id, now.toISOString(), booth.id);
+  // A live brand challenge whose brand pays for sessions makes this session free to the person; the sponsorship line is written when the order is.
+  const sponsor = contest?.kind === "brand" ? await brandPaysFor(env, contest.id) : null;
+  const price = sponsor ? { price_cents: 0, source: "brand" } : await quote(env, booth, now);
   const minutes = await requireIntSetting(env, "checkout_minutes", scope);
   const checkout = {
     id: randomToken(32), booth_id: booth.id, venue_id: booth.venue_id, order_id: newId("ord"), code_id: newId("code"),
-    price_cents: price.price_cents, price_source: price.source, state: "open", is_sample: 0, // a person at a booth is live test data, never sample data
+    price_cents: price.price_cents, price_source: price.source, campaign_id: sponsor?.id ?? null, state: "open", is_sample: 0, // a person at a booth is live test data, never sample data
     created_at: now.toISOString(), expires_at: new Date(now.getTime() + minutes * 60000).toISOString(),
   };
   await insertCheckout(env, checkout);
-  const contest = await liveContest(env, booth.venue_id, now.toISOString());
   return json({
     ok: true, checkout: checkoutView(checkout), booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name },
     recording_seconds: await requireIntSetting(env, "recording_seconds", scope), total_attempts: await requireIntSetting(env, "total_attempts", scope),

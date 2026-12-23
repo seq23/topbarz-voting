@@ -20,7 +20,7 @@ async function get({ request, env }) {
   const health = await boothHealth(env, booth, now);
   const pass = await makePass(env, { b: booth.slug }, new Date(Math.floor(now.getTime() / BUCKET_MS) * BUCKET_MS));
   const state = line.inside ? "occupied" : health.state === "down" ? "down" : (await wrappingUp(env, booth, now)) ? "finishing" : "idle";
-  const contest = await liveContest(env, booth.venue_id, now.toISOString());
+  const contest = await liveContest(env, booth.venue_id, now.toISOString(), booth.id);
   return json({
     ok: true, state, inside: line.inside ? line.inside.state : null, waiting: line.waiting.length,
     booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name, device_mode: booth.device_mode },

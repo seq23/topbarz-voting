@@ -6,7 +6,8 @@ import { safeEqual, sha256Hex } from "../core/http.js";
 
 const TOLERANCE_SECONDS = 300;
 
-export const paymentsMode = (env) => (env.STRIPE_SECRET_KEY ? "stripe_test" : "simulated");
+// With no key the simulator runs, but never in production: there a missing key means "not set up", not a free session.
+export const paymentsMode = (env) => (env.STRIPE_SECRET_KEY ? "stripe_test" : env.APP_ENV === "production" ? "not_set_up" : "simulated");
 
 async function hmacHex(secret, message) {
   const enc = new TextEncoder();

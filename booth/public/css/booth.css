@@ -221,7 +221,7 @@ button:disabled { cursor: not-allowed; }
 .door-body { gap: var(--space-6); }
 .slogan { font: 400 var(--text-head)/1.2 var(--font-display); color: var(--color-accent); }
 .door-big { font: 400 var(--text-display)/1.12 var(--font-display); letter-spacing: var(--tracking-display); }
-.btn-huge { min-height: 76px; width: 100%; font-size: 1.25rem; white-space: normal; }
+.btn-huge { min-height: 76px; width: 100%; font-size: 1.25rem; white-space: normal; border-radius: 999px; } /* the brand ellipse, kept round at its ends: a full-width ellipse is squashed flat */
 .btn-stop { background: var(--color-stop); border-color: var(--color-stop); color: var(--color-status-ink); }
 .kiosk .link-btn { min-height: var(--tap-big); justify-self: center; padding: var(--space-3) var(--space-5); margin: 0; display: inline-flex; align-items: center; }
 .kiosk .door-actions { gap: var(--space-4); }

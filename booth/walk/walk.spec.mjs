@@ -1,83 +1,13 @@
-// The customer walk: three people at a bar, one booth iPad, their phones. Every screen from the password to the song link on a phone,
-// in WebKit (the engine under every iPad and iPhone browser), at three sizes. It records a screenshot, the words on screen, the time each step took and
-// the audit (tap targets under 44 px, text under 12 px, sideways scroll, console errors) into walk-out/, which CI keeps as an artifact.
+// The customer walk, a real end-to-end journey: three people at a bar, one booth iPad, their phones. Every screen from the password to the
+// song link on a phone, in WebKit and Chromium at phone, tablet, iPad and desktop sizes. Each screen gets the scroll check (scroll.mjs, SCROLL_JUMP),
+// the audit (tap targets under 44 px, text under 12 px, sideways scroll, console errors), a filmstrip frame per step and a video, all in walk-out/.
 // TEST mode only: the checkout is the simulated one and the promo is FREETEST. Nothing here has a live key to use.
-import fs from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
-import { auditInPage, MIN_TAP, MIN_TEXT_PX } from "./audit.mjs";
 import { GATE } from "../e2e/steps.mjs";
+import { Walk, FAKE_MIC, OUT, booth, empty } from "./lib.mjs";
 
-const OUT = path.join(import.meta.dirname, "..", "walk-out");
-const booth = "sample";
 test.setTimeout(240_000);
-
-// The microphone is a quiet tone from a second audio context: WebKit on a build machine has no real one, and a tone is all the booth needs to hear.
-const FAKE_MIC = () => {
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    gain.gain.value = 0.05;
-    const dest = ctx.createMediaStreamDestination();
-    osc.connect(gain).connect(dest);
-    osc.start();
-    return dest.stream;
-  };
-};
-
-class Walk {
-  constructor(project) {
-    this.project = project;
-    this.dir = path.join(OUT, project);
-    fs.rmSync(this.dir, { recursive: true, force: true });
-    fs.mkdirSync(this.dir, { recursive: true });
-    this.steps = [];
-    this.problems = [];
-    this.t0 = Date.now();
-    this.last = this.t0;
-  }
-  watch(page, who) {
-    page.on("console", (m) => { if (m.type() === "error") this.problems.push({ who, kind: "console", text: m.text().slice(0, 200) }); });
-    page.on("pageerror", (e) => this.problems.push({ who, kind: "pageerror", text: String(e.message).slice(0, 200) }));
-  }
-  async step(page, who, id, note = "") {
-    const n = String(this.steps.length + 1).padStart(2, "0");
-    const now = Date.now();
-    const a = await page.evaluate(auditInPage, { minTap: MIN_TAP, minText: MIN_TEXT_PX });
-    const file = `${n}-${who}-${id}.png`;
-    await page.screenshot({ path: path.join(this.dir, file) });
-    this.steps.push({ n, who, id, note, shot: file, ms: now - this.last, ...a, viewport: page.viewportSize() });
-    this.last = Date.now();
-  }
-  finish() {
-    fs.writeFileSync(path.join(this.dir, "steps.json"), JSON.stringify({ steps: this.steps, problems: this.problems }, null, 1));
-    const lines = [`# Walk: ${this.project}`, ""];
-    for (const s of this.steps) {
-      lines.push(`## ${s.n} ${s.who}: ${s.id} (${(s.ms / 1000).toFixed(1)} s)`, `![](${s.shot})`, `Heading: ${s.heading || "-"}`, `Says: ${s.text}`);
-      if (s.note) lines.push(`Note: ${s.note}`);
-      if (s.small.length) lines.push(`Tap targets under ${MIN_TAP}px: ${s.small.map((x) => `${x.what} ${x.w}x${x.h}`).join("; ")}`);
-      if (s.tiny.length) lines.push(`Text under ${MIN_TEXT_PX}px: ${s.tiny.map((x) => `${x.what} ${x.px}px`).join("; ")}`);
-      if (s.overflow) lines.push(`Sideways scroll: ${s.overflow}px`);
-      lines.push("");
-    }
-    if (this.problems.length) lines.push("## Console and page errors", ...this.problems.map((p) => `- ${p.who} ${p.kind}: ${p.text}`));
-    fs.writeFileSync(path.join(this.dir, "walk.md"), lines.join("\n"));
-  }
-  // What the walk found, as one list. The walk fails on any entry: a new screen that is cramped or tiny goes red here.
-  findings() {
-    const out = [];
-    for (const s of this.steps) {
-      for (const x of s.small) out.push(`${s.n} ${s.id}: tap target ${x.what} is ${x.w}x${x.h}`);
-      for (const x of s.tiny) out.push(`${s.n} ${s.id}: text ${x.what} is ${x.px}px`);
-      if (s.overflow) out.push(`${s.n} ${s.id}: scrolls sideways by ${s.overflow}px`);
-    }
-    for (const p of this.problems) out.push(`${p.who} ${p.kind}: ${p.text}`);
-    return out;
-  }
-}
-
-async function empty(page) { await page.request.post("/api/session/finish", { data: { booth } }); }
 
 test("the whole customer path, gate to song link on a phone", async ({ page, browser }, info) => {
   const walk = new Walk(info.project.name);
@@ -85,6 +15,8 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   let phone = null;
   try {
   walk.watch(page, "booth");
+  // Each refusal the journey provokes on purpose must really happen (lib.mjs ALLOWED): otherwise the step proves nothing.
+  walk.mustHaveSeen("wrong-door-code", "empty-pay-form", "bad-promo-code", "take-start-dropped");
   await page.addInitScript(FAKE_MIC);
 
   // 1. Arrival at the booth address with no password.
@@ -103,7 +35,9 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   await walk.step(page, "booth", "door-idle", "QR, price, and the two ways in");
 
   // 2. The phone scans the QR.
-  phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  // The customer's phone is the same size as the project: at 1440 it is someone opening the link on a laptop.
+  const u = info.project.use;
+  phoneCtx = await browser.newContext({ viewport: u.viewport, hasTouch: !!u.hasTouch, isMobile: !!u.isMobile, deviceScaleFactor: u.deviceScaleFactor, recordVideo: { dir: path.join(OUT, "_video", info.project.name, "phone"), size: u.viewport } });
   phone = await phoneCtx.newPage();
   walk.watch(phone, "phone");
   await phone.goto(await page.locator("[data-pay-url]").getAttribute("data-pay-url"));
@@ -112,6 +46,14 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   await phone.getByRole("button", { name: /^Pay / }).click();
   await expect(phone.getByRole("alert")).toBeVisible();
   await walk.step(phone, "phone", "pay-empty-submit", "tapped Pay with nothing filled in");
+  // A promo code that does not exist: the customer is told so and the price does not move.
+  await phone.getByText("I have a promo code").click();
+  await phone.getByLabel("Promo code").fill("NOTACODE");
+  await phone.getByRole("button", { name: "Apply" }).click();
+  await expect(phone.getByRole("alert")).toContainText(/promo|code/i);
+  await expect(phone.locator("[data-price]")).not.toContainText("with");
+  await walk.step(phone, "phone", "pay-bad-promo", "a code that does not exist");
+  await phone.getByLabel("Promo code").fill("");
   await phone.getByLabel("First name").fill("Marcus");
   await phone.getByLabel("Email").fill("marcus@walk.invalid");
   await phone.getByLabel(/I agree to be recorded/).check();
@@ -120,6 +62,11 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   await phone.getByRole("button", { name: /^Pay / }).click();
   await expect(phone.getByRole("heading", { name: "SIMULATED PAYMENT" })).toBeVisible();
   await walk.step(phone, "phone", "pay-simulated", "stand-in for the card sheet");
+  // Go back returns to the form with what was typed, then pay again.
+  await phone.getByRole("button", { name: "Go back" }).click();
+  await expect(phone.getByLabel("First name")).toHaveValue("Marcus");
+  await phone.getByRole("button", { name: /^Pay / }).click();
+  await expect(phone.getByRole("heading", { name: "SIMULATED PAYMENT" })).toBeVisible();
   await phone.getByRole("button", { name: /simulated/ }).click();
   await expect(phone.locator("[data-code]")).toHaveText(/^\d{4}$/);
   const code = (await phone.locator("[data-code]").textContent()).trim();
@@ -176,14 +123,28 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   await page.getByLabel("Name your song").fill("Last Call");
   await page.getByRole("button", { name: "Save my song" }).click();
   await expect(page.getByRole("heading", { name: "Last Call" })).toBeVisible({ timeout: 20_000 });
-  await walk.step(page, "booth", "song-saved", "download, send, link");
   await expect(page.locator("[data-uploads]")).toBeHidden({ timeout: 30_000 });
+  await walk.step(page, "booth", "song-saved", "download, send, link; the player plays");
+  // Download: the file saves (a download event) or the share sheet takes it, and the page says which.
+  let saved = false;
+  page.once("download", () => { saved = true; });
+  await page.locator("[data-action=download]").click();
+  await expect(page.getByRole("status").filter({ hasText: /Saved to this device|Shared/ })).toBeVisible({ timeout: 10_000 });
+  if (await page.getByText("Saved to this device").isVisible()) await expect.poll(() => saved, { timeout: 10_000 }).toBe(true);
+  // Send it to me: in test mode the answer is the team-only line; any answer must be one the page words, never silence or the failure line.
+  await page.locator("[data-action=send]").click();
+  await expect(page.getByRole("status").filter({ hasText: /Sent to|team only|shortly|on its way/ })).toBeVisible({ timeout: 15_000 });
+  await walk.step(page, "booth", "song-sent", "after Download and Send it to me");
   const link = await page.locator("[data-song-url]").getAttribute("data-song-url");
 
   // 6. The link on a phone.
   await phone.goto(link);
   await expect(phone.getByRole("heading", { name: "Last Call" })).toBeVisible();
-  await walk.step(phone, "phone", "song-link");
+  await walk.step(phone, "phone", "song-link", "the player has a length and plays");
+  let phoneSaved = false;
+  phone.once("download", () => { phoneSaved = true; });
+  await phone.getByRole("link", { name: "Download" }).click();
+  await expect.poll(() => phoneSaved, { timeout: 10_000 }).toBe(true);
 
   await page.locator("[data-action=done]").click();
   await expect(page.getByText("THANKS, MARCUS")).toBeVisible();

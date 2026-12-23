@@ -1,0 +1,89 @@
+// The walk's zero-tolerance guard (walk standard, WALK_ERROR): a console error, a page error, a failed request, a same-site 4xx or 5xx and a
+// provoked refusal that never happened are findings; only the named refusals in ALLOWED are let through. These run without a browser, with a
+// stand-in page that fires the same events Playwright does, so a guard that stops catching something goes red here and not silently in the walk.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { Walk, ALLOWED, OUT } from "../walk/lib.mjs";
+
+function standIn() {
+  const on = {};
+  return { on: (name, fn) => { on[name] = fn; }, url: () => "http://localhost:8789/booth/sample", fire: (name, arg) => on[name](arg) };
+}
+const response = (status, p, method = "GET") => ({ status: () => status, url: () => `http://localhost:8789${p}`, request: () => ({ method: () => method }) });
+const failed = (p, type = "fetch", errorText = "net::ERR_FAILED") => ({ url: () => `http://localhost:8789${p}`, method: () => "POST", resourceType: () => type, failure: () => ({ errorText }) });
+const msg = (type, text) => ({ type: () => type, text: () => text });
+
+function fresh() {
+  const walk = new Walk("guard-selftest");
+  const page = standIn();
+  walk.watch(page, "booth");
+  return { walk, page };
+}
+test.after(() => fs.rmSync(path.join(OUT, "guard-selftest"), { recursive: true, force: true }));
+
+test("a clean journey has no findings", () => {
+  const { walk, page } = fresh();
+  page.fire("response", response(200, "/api/state"));
+  page.fire("response", response(302, "/booth/sample"));
+  page.fire("console", msg("log", "hello"));
+  assert.deepEqual(walk.findings(), []);
+});
+
+test("a console error, a page error, a same-site 4xx and 5xx and a failed request each fail the walk", () => {
+  const { walk, page } = fresh();
+  page.fire("console", msg("error", "TypeError: x is undefined"));
+  page.fire("console", msg("warning", "just a warning"));
+  page.fire("response", response(404, "/js/missing.js"));
+  page.fire("response", response(500, "/api/state"));
+  page.fire("requestfailed", failed("/api/session/send"));
+  page.fire("pageerror", new Error("boom"));
+  const f = walk.findings();
+  assert.equal(f.length, 5, f.join("\n"));
+  assert.ok(f.every((x) => x.startsWith("WALK_ERROR")));
+});
+
+test("another site's failed response is not this booth's finding, but a failed load of the booth's own file is", () => {
+  const { walk, page } = fresh();
+  page.fire("response", { status: () => 404, url: () => "https://elsewhere.example/x.js", request: () => ({ method: () => "GET" }) });
+  assert.deepEqual(walk.findings(), []);
+  page.fire("console", msg("error", "Failed to load resource: the server responded with a status of 404 ()"));
+  assert.deepEqual(walk.findings(), [], "the browser's duplicate line is dropped because the network event reports it");
+  page.fire("response", response(404, "/css/booth.css"));
+  assert.equal(walk.findings().length, 1);
+});
+
+test("each named refusal is let through only on its own URL, status and type", () => {
+  const { walk, page } = fresh();
+  page.fire("response", response(403, "/api/door/unlock", "POST"));
+  page.fire("response", response(400, "/api/checkout/pay", "POST"));
+  page.fire("response", response(404, "/api/checkout/promo", "POST"));
+  page.fire("requestfailed", failed("/api/session/takes/start"));
+  assert.deepEqual(walk.findings(), []);
+  page.fire("response", response(500, "/api/door/unlock", "POST")); // a crash is not the wrong-code refusal
+  page.fire("response", response(403, "/api/session/song", "POST")); // another route is not allowed
+  assert.equal(walk.findings().length, 2, walk.findings().join("\n"));
+});
+
+test("the audio cancel is allowed only for media", () => {
+  const { walk, page } = fresh();
+  page.fire("requestfailed", failed("/s/abc/audio", "media", "net::ERR_ABORTED"));
+  assert.deepEqual(walk.findings(), []);
+  page.fire("requestfailed", failed("/s/abc/audio", "fetch", "net::ERR_ABORTED"));
+  assert.equal(walk.findings().length, 1);
+});
+
+test("a refusal the walk was meant to provoke but never saw is a finding", () => {
+  const { walk, page } = fresh();
+  walk.mustHaveSeen("wrong-door-code");
+  assert.match(walk.findings().join("\n"), /wrong-door-code.*never happened/);
+  page.fire("response", response(403, "/api/door/unlock", "POST"));
+  assert.deepEqual(walk.findings(), []);
+});
+
+test("every allowed refusal has a name and a reason written beside it", () => {
+  assert.ok(ALLOWED.length > 0);
+  for (const a of ALLOWED) { assert.ok(a.name && a.reason && a.reason.length > 15, a.name); assert.ok(a.url instanceof RegExp); }
+  assert.equal(new Set(ALLOWED.map((a) => a.name)).size, ALLOWED.length);
+});

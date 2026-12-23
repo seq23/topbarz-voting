@@ -1,7 +1,8 @@
 # Deploys the booth app (booth/) to its own Cloudflare Pages project `topbarz-booth`. Needs repo secrets CLOUDFLARE_API_TOKEN
 # (Pages + D1 edit) and CLOUDFLARE_ACCOUNT_ID, the same two the voting deploy uses; this file never names the voting project.
 #
-#   staging     fires when "Booth validate" goes green on `main` (never a PR, never a red run): preview database migrated, placeholder
+#   staging     fires when "Booth validate" goes green on `main` (never a PR, never a red run), or by a manual dispatch run FROM `main`
+#               (a dispatch from any other branch or tag skips the job): preview database migrated, placeholder
 #               sample bar seeded, `--branch staging` -> https://staging.topbarz-booth.pages.dev, TEST mode behind the booth password.
 #   production  ONLY by a manual workflow_dispatch with target=production. Until the real go-live the production copy answers "Coming soon"
 #               (BOOTH_MODE=closed in booth/wrangler.toml) and the production database is migrated but never seeded.
@@ -34,8 +35,8 @@ env:
 jobs:
   staging:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'staging') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'staging' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

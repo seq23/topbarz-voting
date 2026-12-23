@@ -90,6 +90,9 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
 
   // 4. Inside: microphone, beat, three takes.
   await expect(page.locator("[data-action=start]")).toBeVisible({ timeout: 20_000 });
+  // START keeps round ends at every width: a full-width ellipse is squashed flat (the iPad finding).
+  const start = await page.locator("[data-action=start]").evaluate((el) => ({ h: el.getBoundingClientRect().height, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) }));
+  expect(start.radius).toBeGreaterThanOrEqual(start.h / 2);
   await walk.step(page, "booth", "welcome-mic");
   await page.locator("[data-action=start]").click();
   await expect(page.locator("[data-pick]").first()).toBeVisible({ timeout: 20_000 });

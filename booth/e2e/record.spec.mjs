@@ -162,6 +162,9 @@ test("the microphone is refused: plain steps, no attempt lost, and trying again 
   await page.locator("[data-action=start]").click();
   await expect(page.getByRole("alert")).toContainText("microphone is off");
   await expect(page.locator(".steps li")).toHaveCount(3);
+  // The button must not look like the first screen again: it says what it will do, and the last step names it.
+  await expect(page.locator("[data-action=start]")).toHaveText("Try again");
+  await expect(page.locator(".steps li").nth(2)).toContainText("TRY AGAIN");
   await page.locator("[data-action=start]").click();
   await expect(page.getByText("Attempt 1 of 3")).toBeVisible();
   await emptyBooth(page, booth);

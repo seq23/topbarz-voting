@@ -69,10 +69,7 @@ export class Walk {
     // itself adds still fails the walk. Chromium logs nothing of the kind, so it is allowed nowhere else.
     page.on("console", (m) => {
       if (m.type() === "error" && /webkit/.test(this.project) && /^Refused to apply a stylesheet/.test(m.text())) { this.styleNoise += 1; return; }
-      if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) this.problems.push({ who, kind: "console", text: `${m.text().slice(0, 200)} (${where()}, from ${m.location().url || "no url"}; asked by ${asked.join(" | ") || "nobody"})` }); });
-    // Who asked for a script the page should not need: kept so a "module script" finding names the page that made the request.
-    const asked = [];
-    page.on("request", async (r) => { if (/\/js\/heartbeat\.js$/.test(new URL(r.url()).pathname)) { const f = r.frame(); asked.push(`${f?.url?.() ?? "?"} scripts=${await f?.evaluate(() => [...document.scripts].map((s) => s.src.split("/").pop()).join(",")).catch(() => "?")} title=${await f?.title().catch(() => "?")}`); } });
+      if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) this.problems.push({ who, kind: "console", text: `${m.text().slice(0, 200)} (${where()})` }); });
     page.on("pageerror", (e) => this.problems.push({ who, kind: "pageerror", text: `${String(e.message).slice(0, 200)} (${where()})` }));
     page.on("response", (r) => {
       if (r.status() < 400 || new URL(r.url()).origin !== origin()) return;

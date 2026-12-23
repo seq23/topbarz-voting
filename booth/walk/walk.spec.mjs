@@ -192,7 +192,20 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   await walk.step(page, "booth", "reset-for-next-person");
   } catch (e) {
     // Whatever stopped the walk is itself a finding: keep what the screen showed at that moment.
-    await walk.step(page, "booth", "STOPPED-HERE", String(e.message).split("\n")[0].slice(0, 200)).catch(() => {});
+    // What this browser can do with sound, so a stop at the microphone says which part is missing.
+    const probe = await page.evaluate(async () => {
+      const out = [];
+      const tryIt = async (name, fn) => { try { await fn(); out.push(`${name}: ok`); } catch (err) { out.push(`${name}: ${err?.name} ${err?.message}`); } };
+      let ctx;
+      await tryIt("AudioContext", () => { ctx = new AudioContext(); });
+      await tryIt("resume", () => ctx.resume());
+      let stream;
+      await tryIt("getUserMedia", async () => { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); });
+      await tryIt("addModule", () => ctx.audioWorklet.addModule("/js/session/audio/recorder-worklet.js"));
+      await tryIt("MediaStreamSource", () => ctx.createMediaStreamSource(stream));
+      return out.join("; ");
+    }).catch((err) => `probe failed: ${err.message}`);
+    await walk.step(page, "booth", "STOPPED-HERE", `${String(e.message).split("\n")[0].slice(0, 200)} | ${probe}`).catch(() => {});
     if (phone) await walk.step(phone, "phone", "STOPPED-HERE-phone").catch(() => {});
     throw e;
   } finally {

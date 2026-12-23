@@ -5,6 +5,7 @@ import { $, act, ago, change, csv, dollars, download, load, pill } from "/js/adm
 import { boothPage } from "/js/admin-booth.js";
 import { locationsPage, songsPage } from "/js/admin-lists.js";
 import { teamPage } from "/js/admin-team.js";
+import { auditPage } from "/js/admin-audit.js";
 
 showTestLabel();
 const box = $("[data-page]");
@@ -94,11 +95,11 @@ async function tick() {
   const key = `${location.hash}|${query()}`;
   if (page === "") {
     const r = await load(`/api/admin/overview?${query()}`);
-    if (r && key === `${location.hash}|${query()}`) { data = r; current = null; $("[data-team-link]").hidden = r.me?.role !== "hq_owner"; drawHome(); slots.root.dataset.shown = query().get("range"); }
+    if (r && key === `${location.hash}|${query()}`) { data = r; current = null; $("[data-team-link]").hidden = r.me?.role !== "hq_owner"; $("[data-audit-link]").hidden = r.me?.role === "hq_viewer"; drawHome(); slots.root.dataset.shown = query().get("range"); }
     return;
   }
   if (current?.key === key) return void (await current.refresh?.());
-  const make = { booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box) }[page];
+  const make = { booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box) }[page];
   if (!make) { location.hash = "#/"; return; }
   current = { key };
   const refresh = await make();

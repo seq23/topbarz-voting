@@ -1,7 +1,7 @@
 // All SQL for the team: members, invites and sign-in links. Only this file touches team_invites.
 
 export const listMembers = async (env) => (await env.DB.prepare(
-  `SELECT a.id, a.email, a.name, a.role, a.venue_id, v.name AS venue_name, a.active, a.created_at, a.last_login_at
+  `SELECT a.id, a.email, a.name, a.role, a.venue_id, v.name AS venue_name, a.active, a.created_at, a.last_login_at, a.second_on
      FROM accounts a LEFT JOIN venues v ON v.id = a.venue_id
     ORDER BY a.active DESC, CASE WHEN a.role LIKE 'hq_%' THEN 0 ELSE 1 END, a.name`).all()).results || [];
 

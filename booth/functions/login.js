@@ -1,7 +1,8 @@
 // The sign-in form posts here (two plain forms, no script needed): step=gate (the shared password) then step=account (email +
 // password). Wrong answers go back to /login?e=<code>; nothing here says which part was wrong. Ten failures in 15 minutes from one
 // caller lock that caller out for the rest of the window (counted from audit_log).
-import { ACCT_SECONDS, GATE_SECONDS, GATE_COOKIE, ACCT_COOKIE, burnPasswordTime, makeAcctCookieValue, makeGateCookieValue, secretsConfigured, verifyGate, verifyPassword } from "./_lib/core/auth.js";
+import { ACCT_SECONDS, GATE_SECONDS, GATE_COOKIE, ACCT_COOKIE, burnPasswordTime, makeAcctCookieValue, makeGateCookieValue, secondRequired, secretsConfigured, verifyGate, verifyPassword } from "./_lib/core/auth.js";
+import { sendToSecondStep } from "./_lib/team/second.js";
 import { accountByEmail, audit, countFailedLogins, touchLogin } from "./_lib/core/db.js";
 import { cookieHeader, parseCookies, readForm, redirect, safeEqual, safeNext, sha256Hex } from "./_lib/core/http.js";
 import { methods } from "./_lib/core/router.js";
@@ -58,6 +59,11 @@ async function post({ request, env }) {
   const acct = email && email.length < 255 ? await accountByEmail(env, email).catch(() => null) : null;
   if (!acct || acct.active !== 1) { await burnPasswordTime(password); return fail(); }
   if (!(await verifyPassword(password, acct))) return fail();
+  if (acct.role.startsWith("hq_") && secondRequired(env)) {
+    // Headquarters: the password alone opens nothing. The person goes on to the second step, which makes the session.
+    await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "password_ok", target: acct.id });
+    return sendToSecondStep(env, acct, next, request.url, now);
+  }
   await touchLogin(env, acct.id, now.toISOString());
   await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "login", target: acct.id });
   const value = await makeAcctCookieValue(env, acct, now);

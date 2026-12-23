@@ -4,6 +4,7 @@ export const ERRORS = {
   locked: "Too many tries. Wait a few minutes.",
   bad: "Something was missing. Try again.",
   gate: "Enter the booth password first.",
+  expired: "That sign-in took too long. Start again.",
   unconfigured: "The booth is not set up yet.",
   unavailable: "The booth cannot check that right now. Try again in a minute.",
 };

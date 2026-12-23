@@ -10,12 +10,12 @@ export async function readMeta(env, key) {
 
 // ── Accounts ────────────────────────────────────────────────────────────────────────────────
 export async function accountByEmail(env, email) {
-  return env.DB.prepare("SELECT id, email, name, role, venue_id, pw_hash, pw_salt, pw_iterations, active FROM accounts WHERE email = ?1").bind(email).first();
+  return env.DB.prepare("SELECT id, email, name, role, venue_id, pw_hash, pw_salt, pw_iterations, active, second_on, second_epoch FROM accounts WHERE email = ?1").bind(email).first();
 }
 
 // The middleware reloads this on every request: the cookie's role is never trusted, only the row.
 export async function accountById(env, id) {
-  return env.DB.prepare("SELECT id, email, name, role, venue_id, active FROM accounts WHERE id = ?1").bind(id).first();
+  return env.DB.prepare("SELECT id, email, name, role, venue_id, active, second_on, second_epoch FROM accounts WHERE id = ?1").bind(id).first();
 }
 
 export async function touchLogin(env, id, now) {

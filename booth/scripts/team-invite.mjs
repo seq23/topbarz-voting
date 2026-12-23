@@ -39,6 +39,13 @@ if (g.status !== 303) { console.error(`SIGN_IN_FAILED at the gate (status ${g.st
 const a = await call("/login", form({ step: "account", email: ownerEmail, password: pass, next: "/" }));
 const dest = a.headers.get("location") || "";
 if (a.status !== 303 || dest.includes("e=")) { console.error(`SIGN_IN_FAILED at the account step (status ${a.status})`); process.exit(1); }
+if (dest.startsWith("/second-step")) {
+  // Headquarters needs a second step: the owner's current six-digit code from their authenticator app (BOOTH_HQ_OWNER_CODE).
+  const code = process.env.BOOTH_HQ_OWNER_CODE;
+  if (!code) { console.error("NEEDS_CODE: set BOOTH_HQ_OWNER_CODE to the owner's current six-digit code, then run again."); process.exit(2); }
+  const s = await call("/second-step", form({ code }));
+  if (s.status !== 303 || (s.headers.get("location") || "").includes("e=")) { console.error(`SIGN_IN_FAILED at the second step (status ${s.status}); the owner may need to set it up in a browser first.`); process.exit(1); }
+}
 
 const res = await call("/api/admin/team/invite", {
   method: "POST",

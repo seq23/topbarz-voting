@@ -287,3 +287,5 @@ button:disabled { cursor: not-allowed; }
 
 /* Headquarters is testing something in the booth (heartbeat.js). */
 .hq-notice { position: fixed; inset: auto 0 0; z-index: var(--z-toast); padding: var(--space-6); background: var(--color-warm); color: var(--color-warm-ink); font: 400 var(--text-head)/1.2 var(--font-display); text-align: center; }
+
+.qr-box { width: min(100%, 15rem); margin: var(--space-3) 0; }

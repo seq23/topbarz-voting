@@ -1,7 +1,8 @@
 // GET/POST /invite/<token>: the page where an invited person (or someone given a new sign-in link) sets their own password.
 // Open policy row `invite`: the link IS the proof, so no gate password is needed. A good link ends with both cookies set and the
 // person on their own home page. Every dead link (unknown, used, revoked, expired) gets the same page.
-import { ACCT_COOKIE, ACCT_SECONDS, GATE_COOKIE, GATE_SECONDS, makeAcctCookieValue, makeGateCookieValue, makePasswordRecord, secretsConfigured } from "../_lib/core/auth.js";
+import { ACCT_COOKIE, ACCT_SECONDS, GATE_COOKIE, GATE_SECONDS, makeAcctCookieValue, makeGateCookieValue, makePasswordRecord, secondRequired, secretsConfigured } from "../_lib/core/auth.js";
+import { sendToSecondStep } from "../_lib/team/second.js";
 import { audit, accountById, touchLogin } from "../_lib/core/db.js";
 import { cookieHeader, newId, readForm } from "../_lib/core/http.js";
 import { methods } from "../_lib/core/router.js";
@@ -45,8 +46,11 @@ const post = async (context) => {
   if (!acct || acct.active !== 1) return deadLink();
   await touchLogin(env, acct.id, nowIso);
   await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: invite.kind === "reset" ? "password_reset" : "invite_accepted", target: acct.id, detail: { invite: invite.id }, now: nowIso });
+  const gateCookie = cookieHeader(GATE_COOKIE, await makeGateCookieValue(env, now), { maxAgeSeconds: GATE_SECONDS, url: request.url });
+  // Headquarters: a new password opens nothing by itself. The person sets up (or enters) their second step first.
+  if (acct.role.startsWith("hq_") && secondRequired(env)) return sendToSecondStep(env, acct, "/", request.url, now, [gateCookie]);
   const headers = new Headers({ location: acct.role.startsWith("hq_") ? "/admin" : "/venue" });
-  headers.append("set-cookie", cookieHeader(GATE_COOKIE, await makeGateCookieValue(env, now), { maxAgeSeconds: GATE_SECONDS, url: request.url }));
+  headers.append("set-cookie", gateCookie);
   headers.append("set-cookie", cookieHeader(ACCT_COOKIE, await makeAcctCookieValue(env, acct, now), { maxAgeSeconds: ACCT_SECONDS, url: request.url }));
   headers.set("cache-control", "no-store");
   return new Response(null, { status: 303, headers });

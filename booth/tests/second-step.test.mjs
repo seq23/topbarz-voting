@@ -237,6 +237,7 @@ test("owner reset: owners only, never yourself, hq only; the person enrols again
 
 test("activity log: owners and support read it, viewers do not; details never carry an address, key or link", () => withEnv(async (env) => {
   const t = await team(env);
+  await env.DB.prepare("UPDATE accounts SET second_on = 1 WHERE role LIKE 'hq_%'").run(); // these test people have enrolled
   await env.DB.prepare("INSERT INTO audit_log (actor_account_id, actor_role, action, target, detail, created_at) VALUES ('hq_owner', 'hq_owner', 'team_invite', 'account:x', ?1, '2026-12-01T10:00:00.000Z')")
     .bind(JSON.stringify({ role: "hq_viewer", email: "someone@x.invalid", link: "https://x/invite/abc", token: "t", note: "ok" })).run();
   await env.DB.prepare("INSERT INTO audit_log (action, target, created_at) VALUES ('login_failed', 'callerhash', '2026-12-01T10:01:00.000Z')").run();

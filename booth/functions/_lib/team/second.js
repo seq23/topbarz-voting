@@ -78,28 +78,5 @@ export function qrSvgString(text, label) {
 
 export const groupedSecret = (secret) => base32(secret).match(/.{1,4}/g).join(" ");
 
-// ── The database side ─────────────────────────────────────────────────────────────────────────────────
-export const secondRow = (env, id) => env.DB.prepare("SELECT id, email, name, role, venue_id, active, second_on, second_epoch, second_last_step FROM accounts WHERE id = ?1").bind(id).first();
-
-export async function wrongCount(env, accountId, sinceIso) {
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'second_step_failed' AND target = ?1 AND created_at >= ?2").bind(accountId, sinceIso).first();
-  return Number(row?.n ?? 0);
-}
-
-// Use a step once. True only for the call that moved second_last_step forward (two codes typed together cannot both win).
-export async function useStep(env, accountId, epoch, step) {
-  const res = await env.DB.prepare("UPDATE accounts SET second_last_step = ?3 WHERE id = ?1 AND second_epoch = ?2 AND second_last_step < ?3").bind(accountId, epoch, step).run();
-  return (res.meta?.changes ?? 0) === 1;
-}
-
-// First proof of the authenticator app: switch it on (the secret stays the same). True for the one call that did it.
-export async function enrol(env, accountId, epoch, step) {
-  const res = await env.DB.prepare("UPDATE accounts SET second_on = 1, second_last_step = ?3 WHERE id = ?1 AND second_epoch = ?2 AND second_on = 0 AND second_last_step < ?3").bind(accountId, epoch, step).run();
-  return (res.meta?.changes ?? 0) === 1;
-}
-
-// An owner's reset: the authenticator app stops working, every session ends, the person enrols again at their next sign-in.
-export async function reset(env, accountId) {
-  const res = await env.DB.prepare("UPDATE accounts SET second_on = 0, second_epoch = second_epoch + 1, second_last_step = 0 WHERE id = ?1").bind(accountId).run();
-  return (res.meta?.changes ?? 0) === 1;
-}
+// The database side lives in team/db.js (every query goes through a db module).
+export { secondRow, wrongCount, useStep, enrol, reset } from "./db.js";

@@ -82,3 +82,44 @@ export async function setActive(env, id, active) {
 
 export const revokeLiveForAccount = (env, accountId, nowIso) => env.DB.prepare(
   "UPDATE team_invites SET revoked_at = ?2 WHERE account_id = ?1 AND used_at IS NULL AND revoked_at IS NULL").bind(accountId, nowIso).run();
+
+// ── The second step (team/second.js) ──────────────────────────────────────────────────────────────────
+export const secondRow = (env, id) => env.DB.prepare("SELECT id, email, name, role, venue_id, active, second_on, second_epoch, second_last_step FROM accounts WHERE id = ?1").bind(id).first();
+
+export async function wrongCount(env, accountId, sinceIso) {
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'second_step_failed' AND target = ?1 AND created_at >= ?2").bind(accountId, sinceIso).first();
+  return Number(row?.n ?? 0);
+}
+
+// Use a step once. True only for the call that moved second_last_step forward (two codes typed together cannot both win).
+export async function useStep(env, accountId, epoch, step) {
+  const res = await env.DB.prepare("UPDATE accounts SET second_last_step = ?3 WHERE id = ?1 AND second_epoch = ?2 AND second_last_step < ?3").bind(accountId, epoch, step).run();
+  return (res.meta?.changes ?? 0) === 1;
+}
+
+// First proof of the authenticator app: switch it on (the secret stays the same). True for the one call that did it.
+export async function enrol(env, accountId, epoch, step) {
+  const res = await env.DB.prepare("UPDATE accounts SET second_on = 1, second_last_step = ?3 WHERE id = ?1 AND second_epoch = ?2 AND second_on = 0 AND second_last_step < ?3").bind(accountId, epoch, step).run();
+  return (res.meta?.changes ?? 0) === 1;
+}
+
+// An owner's reset: the authenticator app stops working, every session ends, the person enrols again at their next sign-in.
+export async function reset(env, accountId) {
+  const res = await env.DB.prepare("UPDATE accounts SET second_on = 0, second_epoch = second_epoch + 1, second_last_step = 0 WHERE id = ?1").bind(accountId).run();
+  return (res.meta?.changes ?? 0) === 1;
+}
+
+// ── The activity log (api/admin/audit.js) ─────────────────────────────────────────────────────────────
+export async function auditRows(env, { action, actor, before, limit }) {
+  const where = [], binds = [];
+  if (action) { binds.push(action); where.push(`l.action = ?${binds.length}`); }
+  if (actor) { binds.push(actor); where.push(`l.actor_account_id = ?${binds.length}`); }
+  if (Number.isInteger(before) && before > 0) { binds.push(before); where.push(`l.id < ?${binds.length}`); }
+  binds.push(limit + 1);
+  return (await env.DB.prepare(
+    `SELECT l.id, l.created_at, l.actor_account_id, l.actor_role, a.name AS actor_name, l.action, l.target, l.reason, l.detail
+       FROM audit_log l LEFT JOIN accounts a ON a.id = l.actor_account_id
+      ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY l.id DESC LIMIT ?${binds.length}`).bind(...binds).all()).results || [];
+}
+export const auditActions = async (env) => ((await env.DB.prepare("SELECT DISTINCT action FROM audit_log ORDER BY action").all()).results || []).map((r) => r.action);
+export const hqPeople = async (env) => (await env.DB.prepare("SELECT id, name FROM accounts WHERE role LIKE 'hq_%' ORDER BY name").all()).results || [];

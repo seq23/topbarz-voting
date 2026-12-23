@@ -4,6 +4,7 @@
 import { methods } from "../../_lib/core/router.js";
 import { hqGet, refuse } from "../../_lib/admin/route.js";
 import { json } from "../../_lib/core/http.js";
+import { auditRows, auditActions, hqPeople } from "../../_lib/team/db.js";
 
 const PAGE = 50;
 const SECRETISH = /email|token|password|secret|link|key|code/i;
@@ -27,23 +28,13 @@ const get = hqGet(async ({ env, acct, url }) => {
   const actor = (url.searchParams.get("actor") || "").slice(0, 80);
   const before = Number(url.searchParams.get("before"));
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || PAGE, 1), 100);
-  const where = [], binds = [];
-  if (action) { binds.push(action); where.push(`l.action = ?${binds.length}`); }
-  if (actor) { binds.push(actor); where.push(`l.actor_account_id = ?${binds.length}`); }
-  if (Number.isInteger(before) && before > 0) { binds.push(before); where.push(`l.id < ?${binds.length}`); }
-  binds.push(limit + 1);
-  const rows = (await env.DB.prepare(
-    `SELECT l.id, l.created_at, l.actor_account_id, l.actor_role, a.name AS actor_name, l.action, l.target, l.reason, l.detail
-       FROM audit_log l LEFT JOIN accounts a ON a.id = l.actor_account_id
-      ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY l.id DESC LIMIT ?${binds.length}`).bind(...binds).all()).results || [];
+  const rows = await auditRows(env, { action, actor, before, limit });
   const more = rows.length > limit;
   const page = rows.slice(0, limit).map((r) => ({
     id: r.id, at: r.created_at, who: r.actor_name || (r.actor_role ? r.actor_role : "system"), role: r.actor_role, action: r.action,
     target: r.action === "login_failed" ? null : r.target, reason: r.reason, detail: cleanDetail(r.detail),
   }));
-  const actions = ((await env.DB.prepare("SELECT DISTINCT action FROM audit_log ORDER BY action").all()).results || []).map((r) => r.action);
-  const people = ((await env.DB.prepare("SELECT id, name FROM accounts WHERE role LIKE 'hq_%' ORDER BY name").all()).results || []);
-  return json({ ok: true, rows: page, next: more ? page[page.length - 1].id : null, actions, people });
+  return json({ ok: true, rows: page, next: more ? page[page.length - 1].id : null, actions: await auditActions(env), people: await hqPeople(env) });
 });
 
 export const onRequest = methods({ GET: get });

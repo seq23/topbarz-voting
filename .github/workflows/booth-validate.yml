@@ -100,14 +100,18 @@ jobs:
       - name: Prove the preview is gated and in test mode (no password needed)
         run: |
           url="${{ steps.deploy.outputs.url }}"
-          # A new address answers 404 for a few seconds after the deploy: wait up to a minute for that, and for nothing else.
-          for _ in $(seq 1 20); do
-            code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$url/api/state" || true)
-            case "$code" in 404|000) sleep 3 ;; *) break ;; esac
-          done
+          # A new address answers 404 from some edge servers for a few seconds after the deploy, so every request waits up to a minute
+          # for a 404 or no answer, and for nothing else. The code and the body are read from the same answer.
+          get() {
+            for _ in $(seq 1 20); do
+              code=$(curl -s -m 10 -o /tmp/answer -w '%{http_code}' "$url$1" || true)
+              case "$code" in 404|000) sleep 3 ;; *) return 0 ;; esac
+            done
+          }
+          get /api/state
           test "$code" = "401" || { echo "::error::expected 401 BOOTH_GATE_CLOSED from $url/api/state, got $code"; exit 1; }
-          curl -s "$url/api/state" | grep -q BOOTH_GATE_CLOSED
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$url/login")
+          grep -q BOOTH_GATE_CLOSED /tmp/answer || { echo "::error::$url/api/state answered 401 without BOOTH_GATE_CLOSED"; exit 1; }
+          get /login
           test "$code" = "200" || { echo "::error::expected the sign-in page at $url/login, got $code"; exit 1; }
       - name: Comment the preview address
         env:

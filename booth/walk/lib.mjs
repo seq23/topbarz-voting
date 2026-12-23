@@ -20,8 +20,7 @@ export const ALLOWED = [
 // The microphone is a quiet tone from a second audio context: WebKit on a build machine has no real one, and a tone is all the booth needs to hear.
 export const FAKE_MIC = () => {
   // WebKit ignores a plain assignment over its own getUserMedia, so the stand-in is defined on the object itself.
-  const devices = navigator.mediaDevices || {};
-  Object.defineProperty(devices, "getUserMedia", { configurable: true, writable: true, value: async () => {
+  const stand = async () => {
     const ctx = new AudioContext();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -30,8 +29,14 @@ export const FAKE_MIC = () => {
     osc.connect(gain).connect(dest);
     osc.start();
     return dest.stream;
-  } });
-  if (!navigator.mediaDevices) Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  };
+  // Put the stand-in on the instance and on the prototype, and keep what each attempt did, so a probe can say where it failed.
+  const did = [];
+  const put = (name, target) => { try { Object.defineProperty(target, "getUserMedia", { configurable: true, writable: true, value: stand }); did.push(`${name}: ok`); } catch (err) { did.push(`${name}: ${err?.message}`); } };
+  const devices = navigator.mediaDevices;
+  if (devices) put("instance", devices); else did.push("instance: no mediaDevices yet");
+  if (typeof MediaDevices !== "undefined") put("prototype", MediaDevices.prototype);
+  window.__fakeMic = did.join("; ");
 };
 
 export class Walk {

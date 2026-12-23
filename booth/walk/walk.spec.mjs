@@ -65,6 +65,9 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
   // Go back returns to the form with what was typed, then pay again.
   await phone.getByRole("button", { name: "Go back" }).click();
   await expect(phone.getByLabel("First name")).toHaveValue("Marcus");
+  await expect(phone.getByLabel("Email")).toHaveValue("marcus@walk.invalid");
+  await expect(phone.getByLabel(/I agree to be recorded/)).toBeChecked();
+  await expect(phone.getByLabel(/21 or older/)).toBeChecked();
   await phone.getByRole("button", { name: /^Pay / }).click();
   await expect(phone.getByRole("heading", { name: "SIMULATED PAYMENT" })).toBeVisible();
   await phone.getByRole("button", { name: /simulated/ }).click();
@@ -157,6 +160,7 @@ test("the whole customer path, gate to song link on a phone", async ({ page, bro
     const probe = await page.evaluate(async () => {
       const out = [];
       const tryIt = async (name, fn) => { try { await fn(); out.push(`${name}: ok`); } catch (err) { out.push(`${name}: ${err?.name} ${err?.message}`); } };
+      out.push(`fake mic: ${window.__fakeMic ?? "init script never ran"}`);
       let ctx;
       await tryIt("AudioContext", () => { ctx = new AudioContext(); });
       await tryIt("resume", () => ctx.resume());

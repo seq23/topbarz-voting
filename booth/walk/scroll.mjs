@@ -99,7 +99,7 @@ export async function scrollCheck(page, { dir, base }) {
   const problems = [];
   const warnings = [];
   const frames = [];
-  const frame = async (k) => { const file = `${base}-${k}.png`; await page.screenshot({ path: path.join(dir, file) }); frames.push(file); };
+  const frame = async (k) => { const file = `${base}-${k}.png`; await page.screenshot({ path: path.join(dir, file), caret: "initial" }); frames.push(file); };
 
   await page.evaluate(probeInPage, { mode: "start", minFooterTap: MIN_FOOTER_TAP });
   await page.evaluate(() => window.scrollTo(0, 0));

@@ -16,7 +16,7 @@ export const ALLOWED = [
   { name: "take-start-dropped", url: /^\/api\/session\/takes\/start$/, status: "failed", reason: "the walk drops the network once as a take begins, to read what the booth says" },
   { name: "audio-range-cancelled", url: /^\/(s\/[^/]+\/audio|media\/)/, status: "failed", type: "media", reason: "the browser cancels the audio request it no longer needs when the walk pauses the player" },
   { name: "take-blob-cancelled", url: /^(https?:\/\/[^/]+)?\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, status: "failed", type: "media", reason: "the browser cancels the load of a take's own recording (a blob address) when the walk pauses that take to try the next one" },
-  { name: "navigation-cancelled", url: /^\/(api\/session\/beat|api\/checkout\/status|fonts\/[^/]+\.woff2)$/, status: "failed", error: /^(Load request cancelled|net::ERR_ABORTED)$/, reason: "the browser reports a load it cancelled itself when the booth page moves on to the next screen or the phone leaves the pay page while the beat poll, the checkout status poll or a font is still on its way" },
+  { name: "navigation-cancelled", url: /^\/(api\/session\/beat|api\/checkout\/status|api\/device\/heartbeat|fonts\/[^/]+\.woff2)$/, status: "failed", error: /^(Load request cancelled|net::ERR_ABORTED)$/, reason: "the browser reports a load it cancelled itself when the booth page moves on to the next screen or the phone leaves the pay page while the beat poll, the checkout status poll, the iPad check-in beat or a font is still on its way" },
 ];
 
 // The microphone is a quiet tone from a second audio context: WebKit on a build machine has no real one, and a tone is all the booth needs to hear.

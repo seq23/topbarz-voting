@@ -85,17 +85,19 @@ test("a take's own blob load may be cancelled, a cancelled load of anything else
   assert.equal(walk.findings().length, 2, walk.findings().join("\n"));
 });
 
-test("a beat poll, the pay page status poll or a font the browser cancelled on moving on is let through; the same URL failing, or another route cancelled, is not", () => {
+test("a beat poll, the pay page status poll or a font the browser cancelled on moving on is let through; the same URL failing, or another route cancelled, is not; the check-in beat too", () => {
   const { walk, page } = fresh();
   page.fire("requestfailed", failed("/api/session/beat", "fetch", "Load request cancelled"));
   page.fire("requestfailed", failed("/fonts/epilogue-latin.woff2", "font", "Load request cancelled"));
   page.fire("requestfailed", failed("/api/checkout/status", "fetch", "Load request cancelled"));
+  page.fire("requestfailed", failed("/api/device/heartbeat", "fetch", "net::ERR_ABORTED")); // CI run 51436665608: the iPad check-in beat in flight as the page moves on
   page.fire("requestfailed", failed("/api/session/beat", "fetch", "net::ERR_ABORTED"));
   assert.deepEqual(walk.findings(), []);
   page.fire("requestfailed", failed("/api/session/beat", "fetch", "net::ERR_CONNECTION_REFUSED")); // the poll really failing
   page.fire("requestfailed", failed("/fonts/epilogue-latin.woff2", "font", "net::ERR_FAILED")); // the font really failing
   page.fire("requestfailed", failed("/api/session/song", "fetch", "Load request cancelled")); // a song save cancelled
-  assert.equal(walk.findings().length, 3, walk.findings().join("\n"));
+  page.fire("requestfailed", failed("/api/device/heartbeat", "fetch", "net::ERR_CONNECTION_REFUSED")); // the check-in really failing
+  assert.equal(walk.findings().length, 4, walk.findings().join("\n"));
 });
 
 test("a console or page error names the step and the page it happened on", () => {

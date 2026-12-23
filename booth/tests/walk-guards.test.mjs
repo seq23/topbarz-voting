@@ -12,7 +12,7 @@ function standIn() {
   return { on: (name, fn) => { on[name] = fn; }, url: () => "http://localhost:8789/booth/sample", fire: (name, arg) => on[name](arg) };
 }
 const response = (status, p, method = "GET") => ({ status: () => status, url: () => `http://localhost:8789${p}`, request: () => ({ method: () => method }) });
-const failed = (p, type = "fetch", errorText = "net::ERR_FAILED") => ({ url: () => `http://localhost:8789${p}`, method: () => "POST", resourceType: () => type, failure: () => ({ errorText }) });
+const failed = (p, type = "fetch", errorText = "net::ERR_FAILED") => ({ url: () => (p.startsWith("blob:") ? p : `http://localhost:8789${p}`), method: () => "POST", resourceType: () => type, failure: () => ({ errorText }) });
 const msg = (type, text) => ({ type: () => type, text: () => text });
 
 function fresh() {
@@ -77,6 +77,8 @@ test("the audio cancel is allowed only for media", () => {
 test("a take's own blob load may be cancelled, a cancelled load of anything else under the booth's root may not", () => {
   const { walk, page } = fresh();
   page.fire("requestfailed", failed("/0b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "media", "net::ERR_ABORTED"));
+  // a blob address is `blob:http://host/<uuid>`, and its URL pathname is `http://host/<uuid>` (what CI run 51386543747 reported)
+  page.fire("requestfailed", failed("blob:http://127.0.0.1:8789/0b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "media", "net::ERR_ABORTED"));
   assert.deepEqual(walk.findings(), []);
   page.fire("requestfailed", failed("/0b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "fetch", "net::ERR_ABORTED"));
   page.fire("requestfailed", failed("/js/booth.js", "media", "net::ERR_ABORTED"));

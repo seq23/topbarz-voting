@@ -65,10 +65,27 @@ export async function abandonSession(env, session_id, now) {
   await env.DB.prepare("UPDATE sessions SET state = 'abandoned', ended_at = ?2 WHERE id = ?1 AND ended_at IS NULL").bind(session_id, now).run();
 }
 
-// The bar's live contest, if P4 has launched one. Read only.
-export async function liveContest(env, venue_id, now) {
+// What a person at this booth can enter right now: a live brand challenge running at this booth wins over the bar's own contest
+// (one live challenge per booth). Brand rows carry who presents it and the accent. Read only.
+export async function liveContest(env, venue_id, now, booth_id = null) {
+  if (booth_id) {
+    const brand = await env.DB.prepare(
+      `SELECT k.id, k.kind, k.name, k.prompt, k.prize_text, k.ends_at, c.brand_name AS presented_by, c.accent_color, c.separate_ad_use_consent AS ad_use_asked
+         FROM contests k JOIN campaigns c ON c.id = k.campaign_id JOIN campaign_booths b ON b.campaign_id = c.id
+        WHERE b.booth_id = ?1 AND k.kind = 'brand' AND k.status = 'live' AND c.status = 'live' AND k.is_sample = 0
+          AND (k.starts_at IS NULL OR k.starts_at <= ?2) AND (k.ends_at IS NULL OR k.ends_at > ?2) ORDER BY k.created_at DESC LIMIT 1`,
+    ).bind(booth_id, now).first();
+    if (brand) return brand;
+  }
   return env.DB.prepare(
     `SELECT id, kind, name, prompt, prize_text, ends_at FROM contests WHERE venue_id = ?1 AND kind = 'bar' AND status = 'live' AND is_sample = 0
        AND (starts_at IS NULL OR starts_at <= ?2) AND (ends_at IS NULL OR ends_at > ?2) ORDER BY created_at DESC LIMIT 1`,
   ).bind(venue_id, now).first();
+}
+
+// The campaign behind a live brand challenge, when its sessions are paid for by the brand.
+export async function brandPaysFor(env, contest_id) {
+  return env.DB.prepare(
+    `SELECT c.id FROM contests k JOIN campaigns c ON c.id = k.campaign_id WHERE k.id = ?1 AND k.kind = 'brand' AND c.session_paid_by = 'brand' AND c.status = 'live'`,
+  ).bind(contest_id).first();
 }

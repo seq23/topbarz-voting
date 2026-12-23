@@ -1,0 +1,44 @@
+/* P4: the voting page, the sponsor's report, HQ's challenge page and the bar's contest panel. Phone first, on top of booth.css. */
+.vote, .report, .brand-admin { gap: var(--space-4); --brand-accent: var(--color-accent); }
+.vote .presented, .report .presented { font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.06em; color: var(--brand-accent); font-weight: 700; margin: 0; }
+.vote .prize { color: var(--color-warm); font-weight: 700; margin: 0; }
+.vote .flyer { width: 100%; max-width: 360px; height: auto; aspect-ratio: 4 / 5; object-fit: cover; border: 2px solid var(--brand-accent); justify-self: center; }
+.vote .entries { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.vote .entry { display: grid; gap: var(--space-3); padding: var(--space-4); border: 2px solid var(--color-rule); background: var(--color-paper-2); }
+.vote .entry.is-winner { border-color: var(--brand-accent); }
+.vote .entry-top { display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-3); align-items: center; }
+.vote .entry-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.vote .rank { font: 400 var(--text-head)/1 var(--font-display); color: var(--brand-accent); }
+.vote .votes { font: 400 var(--text-head)/1 var(--font-display); }
+.vote .voted { color: var(--color-go); font-weight: 700; margin: 0; }
+.vote audio { width: 100%; }
+.vote .btn, .brand-admin .btn { width: 100%; }
+.vote-form { display: grid; gap: var(--space-3); }
+.v-small { color: var(--color-ink-2); font-size: var(--text-sm); margin: 0; }
+.v-msg { min-height: 1.5em; margin: 0; }
+.v-msg.is-bad { color: var(--color-error); }
+
+.report h2, .brand-admin h2 { font: 400 var(--text-head)/1.17 var(--font-display); color: var(--color-warm); margin: 0; }
+.report .totals { display: grid; gap: var(--space-3); grid-template-columns: 1fr 1fr; margin: 0; }
+.report .total { padding: var(--space-4); border: 2px solid var(--color-rule); background: var(--color-paper-2); display: grid; gap: var(--space-1); }
+.report .total dd { margin: 0; font: 400 1.75rem/1.1 var(--font-display); }
+.report .total dt { font-size: var(--text-sm); color: var(--color-ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.report table { width: 100%; border-collapse: collapse; }
+.report th, .report td { text-align: left; padding: var(--space-2) var(--space-2); border-top: 1px solid var(--color-field-line); overflow-wrap: anywhere; }
+.report .num { text-align: right; white-space: nowrap; }
+.report .kind { padding: var(--space-3); border: 2px dashed var(--color-warm); color: var(--color-warm); font-weight: 700; }
+
+.brand-admin form { display: grid; gap: var(--space-3); }
+.brand-admin fieldset { border: 2px solid var(--color-field-line); padding: var(--space-3); display: grid; gap: var(--space-2); margin: 0; }
+.brand-admin fieldset label { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }
+.brand-admin .challenge { padding: var(--space-4); border: 2px solid var(--color-rule); background: var(--color-paper-2); display: grid; gap: var(--space-2); }
+.brand-admin .challenge p { margin: 0; overflow-wrap: anywhere; }
+.brand-admin .once { padding: var(--space-3); border: 2px solid var(--color-warm); overflow-wrap: anywhere; }
+
+.v-board { display: grid; gap: var(--space-3); }
+.v-board ol { margin: 0; padding-left: var(--space-6); display: grid; gap: var(--space-2); }
+.v-board li { overflow-wrap: anywhere; }
+.v-vote-qr { width: min(100%, 260px); }
+.v-flyer { width: 100%; max-width: 280px; aspect-ratio: 4 / 5; object-fit: cover; border: 2px solid var(--color-field-line); }
+.v-winner { padding: var(--space-3); border: 2px solid var(--color-warm); font-weight: 700; }
+@media (min-width: 720px) { .report .totals { grid-template-columns: repeat(3, 1fr); } .vote, .report, .brand-admin { max-width: 640px; } }

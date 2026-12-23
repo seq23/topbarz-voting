@@ -11,6 +11,7 @@ async function post(context) {
   const { env } = context;
   const found = await loadOpenCheckout(context);
   if (found.response) return found.response;
+  if (found.checkout.price_source === "brand") return json({ ok: false, error: "brand_pays", message: "This session is already paid for. No code needed." }, 409);
   const code = String(found.body.code || "").trim().toUpperCase();
   const promo = /^[A-Z0-9_-]{2,30}$/.test(code) ? await promoByCode(env, code, found.booth.venue_id) : null;
   if (!promo) return no();

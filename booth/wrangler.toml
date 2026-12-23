@@ -25,6 +25,7 @@ bucket_name = "topbarz-booth-media"
 [env.preview.vars]
 APP_ENV = "preview"
 BOOTH_MODE = "test"
+BOOTH_SECOND_STEP = "off"   # staging only: hq signs in with the password alone; production never reads this
 
 [[env.preview.d1_databases]]
 binding = "DB"

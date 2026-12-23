@@ -50,8 +50,8 @@ export async function makeLink(env, { by, kind, email, name, role, venue_id = nu
   return { id, mail_status: status, expires_at, link: status === "accepted" ? null : link };
 }
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const shell = (title, body, status = 200) => new Response(
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+export const shell = (title, body, status = 200) => new Response(
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="color-scheme" content="dark light"><title>${esc(title)}</title><link rel="stylesheet" href="/css/booth.css"></head>` +
     `<body><main class="shell login"><h1 class="shell-title">Top Barz booth</h1>${body}</main></body></html>`,
   { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer" } });

@@ -12,6 +12,8 @@ import { b64urlDecode, b64urlEncode, hmac, hmacOk, parseCookies, safeEqual, sha2
 export const GATE_COOKIE = "booth_gate";
 export const PASS_COOKIE = "booth_pass";
 export const ACCT_COOKIE = "booth_acct";
+export const SECOND_COOKIE = "booth_second";
+export const SECOND_SECONDS = 5 * 60;
 export const GATE_SECONDS = 30 * 24 * 3600;
 export const PASS_SECONDS = 2 * 3600;
 export const ACCT_SECONDS = 12 * 3600;
@@ -31,6 +33,7 @@ const anyUnder = (...bases) => (p) => bases.some((b) => under(p, b));
 export const ROUTE_POLICY = [
   { id: "stripe-webhook", who: "webhook", test: exact("/api/stripe/webhook") },
   { id: "login", who: "open", test: exact("/login", "/login.html") },
+  { id: "second-step", who: "open", test: exact("/second-step") },
   { id: "invite", who: "open", test: (p) => /^\/invite\/[^/]+$/.test(p) },
   { id: "open-assets", who: "open", test: (p) => p === "/robots.txt" || ["/js/common.js", "/js/boot.js", "/js/pay.js", "/js/song.js", "/js/vote.js"].includes(p) || p.startsWith("/css/") || p.startsWith("/fonts/") },
   { id: "hq", who: "hq", test: anyUnder("/admin", "/api/admin", "/api/demo", "/api/brand") },
@@ -110,7 +113,26 @@ export async function verifyPass(env, value, now = new Date()) {
 }
 
 export async function makeAcctCookieValue(env, acct, now = new Date()) {
-  return signPayload(env, "acct", "a1", { aid: acct.id, role: acct.role, venue_id: acct.venue_id ?? null, exp: nowSec(now) + ACCT_SECONDS });
+  return signPayload(env, "acct", "a1", { aid: acct.id, role: acct.role, venue_id: acct.venue_id ?? null, se: acct.second_epoch ?? 0, exp: nowSec(now) + ACCT_SECONDS });
+}
+
+// Two-step sign-in for the team (headquarters roles). Required everywhere except a local run and the test harness, and when
+// APP_ENV is missing or unknown it is required too (fail closed); a test can ask for it with BOOTH_SECOND_STEP=required.
+// Staging and PR previews in test mode set BOOTH_SECOND_STEP=off (wrangler.toml, owner's ruling 23 Dec 2026: one simple
+// password for Scooter there). Nothing else can turn it off: production is never APP_ENV=preview with BOOTH_MODE=test.
+export function secondRequired(env) {
+  if (env.BOOTH_SECOND_STEP === "required") return true;
+  if (env.BOOTH_SECOND_STEP === "off" && env.APP_ENV === "preview" && env.BOOTH_MODE === "test") return false;
+  return !(env.APP_ENV === "local" || env.APP_ENV === "test");
+}
+
+// The five-minute note a person holds between the right password and the right code. It opens nothing by itself.
+export async function makeSecondChallenge(env, acct, next, now = new Date()) {
+  return signPayload(env, "second", "c1", { aid: acct.id, se: acct.second_epoch ?? 0, nx: String(next || "/"), exp: nowSec(now) + SECOND_SECONDS });
+}
+export async function readSecondChallenge(env, value, now = new Date()) {
+  const p = await readPayload(env, "second", "c1", value, now);
+  return p && typeof p.aid === "string" && Number.isInteger(p.se) && typeof p.nx === "string" ? p : null;
 }
 
 // The session an account cookie really gives: the row is reloaded; a changed role, a changed venue or a switched-off account ends it.
@@ -121,6 +143,8 @@ export async function verifyAcct(env, value, now = new Date()) {
   try { row = await accountById(env, p.aid); } catch { return null; }
   if (!row || row.active !== 1) return null;
   if (row.role !== p.role || (row.venue_id ?? null) !== (p.venue_id ?? null)) return null;
+  if ((row.second_epoch ?? 0) !== (Number.isInteger(p.se) ? p.se : 0)) return null; // a reset or a new enrolment ends older sessions
+  if (row.role.startsWith("hq_") && secondRequired(env) && row.second_on !== 1) return null; // no second step on file: not signed in
   return { id: row.id, email: row.email, name: row.name, role: row.role, venue_id: row.venue_id ?? null };
 }
 

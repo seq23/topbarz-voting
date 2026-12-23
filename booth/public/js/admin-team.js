@@ -62,13 +62,18 @@ function memberRow(m, r, draw) {
   return h("li", { class: "a-team-row", "data-member": m.email }, h("div", {},
     h("b", {}, m.name, me ? " (you)" : ""), " ", m.active ? "" : pill("down", "Access off"),
     h("p", { class: "a-soft" }, `${m.email}${m.venue_name ? ` · ${m.venue_name}` : ""}`),
-    h("p", { class: "a-soft" }, m.last_login_at ? `Last signed in ${ago(m.last_login_at)}` : "Has not signed in yet"), linkBox),
+    h("p", { class: "a-soft" }, m.last_login_at ? `Last signed in ${ago(m.last_login_at)}` : "Has not signed in yet"),
+    m.role.startsWith("hq_") && h("p", { class: "a-soft", "data-second": m.second_on ? "on" : "off" }, m.second_on ? "Second step: set up" : "Second step: not set up yet (done at their next sign-in)"), linkBox),
   h("div", { class: "a-row" }, role, venueSel, save,
     !me && m.active && h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: async () => {
       const res = await act("/api/admin/team/link", { id: m.id });
       if (res.ok && res.link) showLink(linkBox, res.link);
       if (res.ok) await draw();
     } }, "New sign-in link"),
+    !me && m.active && m.role.startsWith("hq_") && h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: async () => {
+      if (!(await ask({ title: `Reset ${m.name}'s second step?`, text: "Their phone app stops working and they are signed out. They set it up again at their next sign-in.", yes: "Reset second step" }))) return;
+      if ((await act("/api/admin/team/second-step", { id: m.id })).ok) await draw();
+    } }, "Reset second step"),
     !me && h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: async () => {
       if (m.active && !(await ask({ title: `Remove ${m.name}'s access?`, text: "They are signed out at their next click. You can give it back later.", yes: "Remove access" }))) return;
       if ((await act("/api/admin/team/access", { id: m.id, active: !m.active })).ok) await draw();

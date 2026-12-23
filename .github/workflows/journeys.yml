@@ -27,18 +27,18 @@ permissions:
 
 jobs:
   local:
-    uses: seq23/seq-bin/.github/workflows/journeys.yml@8073e120afd56da81bad81ce6798574ecfde11e1
+    uses: seq23/seq-bin/.github/workflows/journeys.yml@134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
     with:
       config: journeys-local.json
-      tool_ref: 8073e120afd56da81bad81ce6798574ecfde11e1
+      tool_ref: 134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
       server_command: "npm ci --ignore-scripts && mkdir -p journeys-out && node scripts/walk-server.mjs 2>&1 | tee journeys-out/walk-server.log"
       server_url: "http://127.0.0.1:8788/api/state"
       dead_ends: false
       strict: false
   live:
-    uses: seq23/seq-bin/.github/workflows/journeys.yml@8073e120afd56da81bad81ce6798574ecfde11e1
+    uses: seq23/seq-bin/.github/workflows/journeys.yml@134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
     with:
       config: journeys.json
-      tool_ref: 8073e120afd56da81bad81ce6798574ecfde11e1
+      tool_ref: 134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
       dead_ends: true
       strict: false

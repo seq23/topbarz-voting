@@ -1,7 +1,9 @@
 // The bar's dashboard: its money, its feed, its prices and its quick contest, and nobody else's.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeEnv, gateCookie, send } from "./helpers.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT, makeEnv, gateCookie, send } from "./helpers.mjs";
 import { BAR, OTHER, OWNER, account, as, entry, insert, order, song } from "./venue-facts.mjs";
 import { boothStatus, busiestHours, feedLine } from "../functions/_lib/venue/report.js";
 import { nextMonday, parseWall, periodStarts, wallToUtc } from "../functions/_lib/venue/zone.js";
@@ -131,6 +133,29 @@ test("no account, no dashboard: the booth password alone is not enough, and head
   assert.equal((await hq.get("/api/venue/live")).status, 403);
 }));
 
+// ── test mode ──
+test("outside test mode the bar's page and every one of its routes answer the named stop, and nothing is written", async () => withBar(async (env, bar) => {
+  await order(env, { price_cents: 1000, venue_cents: 300 });
+  await bar.post("/api/connect/onboard", { result: "finished" });
+  const rows = async () => (await env.DB.prepare("SELECT (SELECT COUNT(*) FROM payout_records) AS payouts, (SELECT COUNT(*) FROM prices) AS prices, (SELECT COUNT(*) FROM contests) AS contests, (SELECT COUNT(*) FROM price_schedules) AS schedules, (SELECT SUM(sales_paused) FROM booths) AS paused").first());
+  const before = await rows();
+  const live_key = `sk_${"li" + "ve"}_${"x".repeat(24)}`; // built here, so this file never holds a live key's shape
+  for (const [change, stop] of [[{ STRIPE_SECRET_KEY: live_key, STRIPE_WEBHOOK_SECRET: "w" }, "BOOTH_LIVE_KEY_REFUSED"], [{ BOOTH_MODE: "live" }, "BOOTH_MODE_NOT_TEST"], [{ APP_ENV: "production" }, "BOOTH_ENV_PRODUCTION"]]) {
+    const there = await as({ ...env, ...change }, OWNER);
+    for (const path of ["/venue", "/api/venue/live", "/api/venue/song?take=x", "/api/connect"]) {
+      const r = await there.get(path);
+      assert.deepEqual([r.status, r.body?.stop], [503, stop], path);
+    }
+    for (const [path, body] of [["/api/connect/payout", {}], ["/api/connect/onboard", { result: "disconnect" }], ["/api/venue/price", { booth: "sample", price_cents: 700 }], ["/api/venue/pause", { booth: "sample", paused: true }],
+      ["/api/venue/contest", LOVE], ["/api/venue/schedule", { booth: "sample", name: "x", days: ["Mon"], start: "16:00", end: "18:00", price_cents: 50 }]]) {
+      const r = await there.post(path, body);
+      assert.deepEqual([r.status, r.body?.stop], [503, stop], path);
+    }
+  }
+  assert.deepEqual(await rows(), before);
+  assert.equal((await bar.get("/api/connect")).body.state, "ready");
+}));
+
 // ── songs ──
 test("only a public song is named or played; its private link never leaves the server", async () => withBar(async (env, bar) => {
   const hidden = await song(env, { title: "Private one" });
@@ -206,6 +231,25 @@ test("status: never 'open' for a booth nobody has heard from; a closed page or s
   assert.equal(st({ kind: "closing", created_at: at(1) }, true), "down", "down is said even when sales are paused");
   assert.equal(st({ kind: "heartbeat", created_at: at(1) }, true), "paused");
 });
+
+// The door screen and the pay page arrive with P1. Until its route is in this tree there is no door to ask, and this says so by name.
+const NO_DOOR = fs.existsSync(path.join(ROOT, "functions/api/door/state.js")) ? false : "the door (P1) is not in this tree yet";
+test("the door and the pay page show the bar's new price, happy hour and pause on their next look", { skip: NO_DOOR }, async () => withBar(async (env, bar) => {
+  const cookies = { booth_gate: await gateCookie(env) };
+  const door = async () => (await send(env, { path: "/api/door/state?booth=sample", cookies })).body;
+  const pays = async () => (await send(env, { method: "POST", path: "/api/checkout/open", body: { booth: "sample" }, cookies })).body.checkout.price_cents;
+  assert.equal((await door()).price_cents, 100);
+  await bar.post("/api/venue/price", { booth: "sample", price_cents: 700 });
+  assert.equal((await door()).price_cents, 700);
+  assert.equal(await pays(), 700);
+  const all = { booth: "sample", name: "All day", days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], price_cents: 50 };
+  for (const [start, end] of [["00:00", "12:00"], ["12:00", "00:00"]]) await bar.post("/api/venue/schedule", { ...all, start, end });
+  assert.equal((await door()).price_cents, 50);
+  assert.equal(await pays(), 50);
+  assert.equal((await door()).sales_paused, false);
+  await bar.post("/api/venue/pause", { booth: "sample", paused: true });
+  assert.equal((await door()).sales_paused, true);
+}));
 
 // ── the quick contest ──
 test("contest: launch puts it live in the bar's time with a demo prize; the row is what the door reads", async () => withBar(async (env, bar) => {

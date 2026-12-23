@@ -1,5 +1,6 @@
 // The bar's dashboard in a real browser: a sale lands by itself within 5 seconds, the price changes, a contest launches in under a
 // minute, and a simulated payout goes from available to paid out.
+import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
@@ -42,6 +43,9 @@ test("a sale lands within 5 seconds with no reload, and sample data stays apart"
   await expect(sessions).toHaveText(String(before + 1), { timeout: 1000 });
   expect(await page.evaluate(() => window.sameLoad)).toBe(true);
   await noOverflow(page);
+  // Not luck: the page keeps asking, and never leaves 5 seconds between two answers.
+  const asked = () => page.waitForResponse((r) => r.url().includes("/api/venue/live"), { timeout: 5000 });
+  for (let i = 0; i < 3; i += 1) await asked();
 
   await page.getByRole("button", { name: "Sample data" }).click();
   await expect(page.locator("[data-sample-note]")).toBeVisible();
@@ -66,6 +70,24 @@ test("change the price: typing is not wiped by an update, a bad price is explain
   await box.fill("7.50");
   await page.getByRole("button", { name: "Set the price" }).click();
   await expect(now).toHaveText("$7.50", { timeout: 5000 });
+  await post(page, "/api/venue/price", { booth: "sample", price_cents: 100 });
+});
+
+// The door screen arrives with P1; until then there is no door to look at.
+const NO_DOOR = !fs.existsSync(path.join(ROOT, "functions/api/door/state.js"));
+test("the bar changes the price and the door's screen shows it within 5 seconds, with no reload", async ({ page, context }) => {
+  test.skip(NO_DOOR, "the door (P1) is not in this tree yet");
+  await openBar(page);
+  await post(page, "/api/session/finish", { booth: "sample" }); // whatever an earlier journey left behind
+  await post(page, "/api/venue/price", { booth: "sample", price_cents: 100 });
+  const door = await context.newPage();
+  await door.goto("/booth/sample");
+  const price = door.locator("[data-price]");
+  await expect(price).toHaveText("$1.00", { timeout: 15_000 });
+  await page.getByLabel("New price in dollars").fill("7.50");
+  await page.getByRole("button", { name: "Set the price" }).click();
+  await expect(page.getByText("Price set to $7.50.")).toBeVisible();
+  await expect(price).toHaveText("$7.50", { timeout: 5000 });
   await post(page, "/api/venue/price", { booth: "sample", price_cents: 100 });
 });
 

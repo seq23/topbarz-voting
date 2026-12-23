@@ -97,7 +97,30 @@ test("a manager runs the bar but never sees or touches payouts; another bar's ow
   assert.equal((await view(bar)).state, "ready");
 }));
 
+test("connecting, paying out and a payout that fails call nobody, also when Stripe test keys are set", async () => {
+  const { env, dispose } = await makeEnv({ STRIPE_SECRET_KEY: "sk_test_x", STRIPE_PUBLISHABLE_KEY: "pk_test_x", STRIPE_WEBHOOK_SECRET: "whsec_x" });
+  const real = globalThis.fetch;
+  const called = [];
+  // The local database may use fetch on this machine; anything else is written down and never leaves.
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return real(input, init);
+    called.push(url.href);
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const bar = await as(env, OWNER);
+    await order(env, { price_cents: 1000, venue_cents: 300 });
+    await connect(bar);
+    for (const body of [{ fail: true }, {}]) { assert.equal((await bar.post("/api/connect/payout", body)).status, 200); await land(env); }
+    assert.equal((await view(bar)).state, "paid");
+    assert.deepEqual(called, []);
+    assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM payout_records WHERE simulated = 1").first()).n, 2);
+    assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM connect_accounts WHERE simulated <> 1").first()).n, 0);
+  } finally { globalThis.fetch = real; await dispose(); }
+});
+
 test("the simulated payout code reaches no network and stores no bank number", () => {
-  const files = ["functions/_lib/venue/payout.js", "functions/_lib/venue/db.js", ...fs.readdirSync(path.join(ROOT, "functions/api/connect")).map((f) => `functions/api/connect/${f}`)];
+  const files = [...fs.readdirSync(path.join(ROOT, "functions/_lib/venue")).map((f) => `functions/_lib/venue/${f}`), ...fs.readdirSync(path.join(ROOT, "functions/api/connect")).map((f) => `functions/api/connect/${f}`)];
   for (const f of files) assert.ok(!/\bfetch\(|account_number|routing_number|\biban\b/i.test(fs.readFileSync(path.join(ROOT, f), "utf8")), f);
 });

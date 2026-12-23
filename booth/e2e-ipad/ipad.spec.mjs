@@ -17,7 +17,7 @@ const run = (cmd, args, env = {}) => {
 const SIZES = { "ipad-gen7-portrait": [810, 1080], "ipad-gen7-landscape": [1080, 810], "ipad-pro11-portrait": [834, 1194], "ipad-pro11-landscape": [1194, 834] };
 
 test("this really is an iPad in WebKit, at the size its name says (a green run on the wrong screen proves nothing)", async ({ page, browserName }, info) => {
-  await page.goto("/robots.txt");
+  await page.goto("/login.html");
   expect(browserName).toBe("webkit");
   const [w, h] = SIZES[info.project.name];
   expect(page.viewportSize()).toEqual({ width: w, height: h });

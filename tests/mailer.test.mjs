@@ -149,7 +149,9 @@ test("sendMail: unknown outcomes are never sent again (nobody gets two)", async 
 
 test("sendMail: a Cloudflare timeout is unknown and Resend is not tried", async (t) => {
   const mail = stubMail(t);
-  const slow = { fetch: (url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason))) };
+  // What AbortSignal.timeout() rejects with after sendTimeoutMs. The real timer is unref'd, so a
+  // never-settling fetch would end this test process early on a quiet runner; the answer is the same.
+  const slow = { fetch: async (url, init) => { assert.ok(init.signal, "the call carries a timeout signal"); throw new DOMException("The operation timed out.", "TimeoutError"); } };
   const out = await sendMail(env(slow), "voter@example.com", MAIL);
   assert.deepEqual(out, { ok: false, sent: "unknown" });
   assert.equal(mail.attempts.length, 0);

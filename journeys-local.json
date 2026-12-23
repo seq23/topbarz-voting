@@ -1,5 +1,6 @@
 {
   "sites": { "vote-local": "http://127.0.0.1:8788" },
+  "allow_errors": [{ "name": "Refused to apply a stylesheet because its hash", "reason": "WebKit phone scroll run only: the scroll check tool's own screenshot/style is refused by this site's style-src self; no such error in Chromium or in the walked journeys (seq-bin #429 comment 8004488623); remove once the tool stops injecting it" }],
   "buy_paths": ["/"],
   "journeys": [
     {
@@ -11,7 +12,7 @@
         { "go": "/" },
         { "see": "JUMP IN THE BOOTH" },
         { "see": "Ava Walker" },
-        { "tap": "button=Like Ava Walker" },
+        { "tap": "button=Like the track by Ava Walker" },
         { "see": "One quick step to count your vote" },
         { "fill": { "Email": "walk-fan@example.com", "Name": "Walk Fan", "City": "Memphis" } },
         { "tap": "button=Count my vote" },

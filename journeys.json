@@ -1,5 +1,6 @@
 {
   "sites": { "voting": "https://voting.topbarz.com", "preview": "https://staging.topbarz-voting.pages.dev" },
+  "allow_errors": [{ "name": "Refused to apply a stylesheet because its hash", "reason": "WebKit phone scroll run only: the scroll check tool's own screenshot/style is refused by this site's style-src self; no such error in Chromium or in the walked journeys (seq-bin #429 comment 8004488623); remove once the tool stops injecting it" }],
   "buy_paths": ["/", "/track"],
   "journeys": [
     {

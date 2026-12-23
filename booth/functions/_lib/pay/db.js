@@ -1,0 +1,82 @@
+// SQL for the pay page, orders and their consents.
+
+export async function payBooth(env, slug) {
+  return env.DB.prepare(
+    `SELECT b.id, b.slug, b.name, b.device_mode, b.sales_paused, b.venue_id, v.name AS venue_name, v.timezone, v.venue_share_bps, v.share_basis, v.fee_payer
+     FROM booths b JOIN venues v ON v.id = b.venue_id WHERE b.slug = ?1 AND b.active = 1 AND v.active = 1`,
+  ).bind(slug).first();
+}
+
+export async function payBoothById(env, id) {
+  const row = await env.DB.prepare("SELECT slug FROM booths WHERE id = ?1").bind(id).first();
+  return row ? payBooth(env, row.slug) : null;
+}
+
+export async function priceRows(env, booth_id, nowIso) {
+  const [base, schedules] = await env.DB.batch([
+    env.DB.prepare("SELECT price_cents FROM prices WHERE booth_id = ?1 AND effective_from <= ?2 ORDER BY effective_from DESC, created_at DESC LIMIT 1").bind(booth_id, nowIso),
+    env.DB.prepare("SELECT id, days, start_local, end_local, price_cents, active FROM price_schedules WHERE booth_id = ?1 AND active = 1").bind(booth_id),
+  ]);
+  return { base_cents: base.results?.[0]?.price_cents, schedules: schedules.results || [] };
+}
+
+export async function promoByCode(env, code, venue_id) {
+  return env.DB.prepare("SELECT code, price_cents, test_mode_only, active FROM promo_codes WHERE code = ?1 AND (venue_id IS NULL OR venue_id = ?2)").bind(code, venue_id).first();
+}
+
+export async function insertCheckout(env, c) {
+  await env.DB.prepare(
+    `INSERT INTO checkouts (id, booth_id, venue_id, order_id, code_id, price_cents, price_source, state, created_at, expires_at, is_sample)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'open', ?8, ?9, ?10)`,
+  ).bind(c.id, c.booth_id, c.venue_id, c.order_id, c.code_id, c.price_cents, c.price_source, c.created_at, c.expires_at, c.is_sample).run();
+}
+
+export async function checkoutById(env, id) {
+  return env.DB.prepare("SELECT * FROM checkouts WHERE id = ?1").bind(id).first();
+}
+
+// A price can change by promo only while nothing has been sent to Stripe for it.
+export async function setCheckoutPromo(env, id, { price_cents, promo_code }) {
+  const r = await env.DB.prepare("UPDATE checkouts SET price_cents = ?2, price_source = 'promo', promo_code = ?3 WHERE id = ?1 AND state = 'open' AND stripe_session_id IS NULL").bind(id, price_cents, promo_code).run();
+  return r.meta.changes === 1;
+}
+
+export async function setCheckoutCustomer(env, id, { name, email, consents }) {
+  const r = await env.DB.prepare("UPDATE checkouts SET customer_name = ?2, customer_email = ?3, consents = ?4 WHERE id = ?1 AND state = 'open'").bind(id, name, email, JSON.stringify(consents)).run();
+  return r.meta.changes === 1;
+}
+
+export async function setCheckoutStripe(env, id, stripe_session_id) {
+  await env.DB.prepare("UPDATE checkouts SET stripe_session_id = ?2 WHERE id = ?1 AND state = 'open'").bind(id, stripe_session_id).run();
+}
+
+export async function noteStripeEvent(env, { id, type, now }) {
+  await env.DB.prepare("INSERT OR IGNORE INTO stripe_events (id, type, received_at, is_sample) VALUES (?1, ?2, ?3, 0)").bind(id, type, now).run();
+}
+
+export async function orderWithCode(env, order_id) {
+  return env.DB.prepare(
+    `SELECT o.id, o.booth_id, o.venue_id, o.price_cents, o.payment_kind, o.status, o.stripe_session_id, o.customer_name,
+            c.id AS code_id, c.code, c.state AS code_state, c.expires_at AS code_expires_at, c.created_at AS code_created_at
+     FROM orders o JOIN access_codes c ON c.order_id = o.id WHERE o.id = ?1`,
+  ).bind(order_id).first();
+}
+
+// One transaction: the order, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
+// live at this booth) rolls all of it back and throws; fulfil() then looks at which it was.
+export async function insertPaidOrder(env, { order, code, consents, checkout_id, now }) {
+  const o = order;
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO orders (id, venue_id, booth_id, campaign_id, customer_name, customer_email, payment_kind, price_cents, price_source, promo_code, venue_share_bps, share_basis, fee_payer,
+         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20)`,
+    ).bind(o.id, o.venue_id, o.booth_id, o.campaign_id, o.customer_name, o.customer_email, o.payment_kind, o.price_cents, o.price_source, o.promo_code, o.venue_share_bps, o.share_basis, o.fee_payer,
+      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now),
+    env.DB.prepare("INSERT INTO access_codes (id, order_id, booth_id, venue_id, code, state, created_at, updated_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, 'unused', ?6, ?6, ?7)")
+      .bind(code.id, o.id, o.booth_id, o.venue_id, code.code, now, o.is_sample),
+    ...consents.map((c) => env.DB.prepare("INSERT INTO consents (id, order_id, venue_id, kind, wording_hash, wording, version, given, source, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'checkout', ?9, ?10)")
+      .bind(c.id, o.id, o.venue_id, c.kind, c.wording_hash, c.wording, c.version, c.given, now, o.is_sample)),
+    env.DB.prepare("UPDATE checkouts SET state = 'paid' WHERE id = ?1").bind(checkout_id),
+  ]);
+}

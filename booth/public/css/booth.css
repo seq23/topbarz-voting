@@ -206,3 +206,81 @@ button:disabled { cursor: not-allowed; }
   }
   .test-label { background: #9a3412; color: #fff7ed; }
 }
+
+/* ── The customer's screens (P1, P2): door, pay, recording, song. A dark, loud room: always the dark colours, big targets, one action. ── */
+.kiosk { --color-paper: #000; --color-paper-2: hsl(0 0% 5.1%); --color-paper-3: hsl(210 7.41% 10.59%); --color-ink: hsl(60 9.09% 97.84%); --color-ink-2: #b3aeaa; --color-accent: hsl(16.91 100% 56.86%); --color-accent-ink: hsl(210 7.41% 10.59%); --color-warm: hsl(31.65 90.1% 80.2%); --color-warm-ink: hsl(0 0% 5.1%); --color-rule: hsl(16.91 100% 56.86% / 0.5); --color-field-line: #86807c; --color-error: #ff9d8a; --color-focus: hsl(31.65 90.1% 80.2%); color-scheme: dark; background: var(--color-paper); color: var(--color-ink); }
+.kiosk .test-label { background: var(--color-warm); color: var(--color-warm-ink); }
+.kiosk .shell { gap: var(--space-6); text-align: center; }
+.kiosk .shell.pay { gap: var(--space-4); padding-top: var(--space-5); }
+.kiosk h1:focus { outline: none; }
+.muted { color: var(--color-ink-2); }
+.small { font-size: var(--text-sm); }
+.eyebrow { color: var(--color-ink-2); text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--text-sm); }
+.tag-test { justify-self: center; display: inline-block; padding: var(--space-1) var(--space-3); border: 2px solid var(--color-warm); color: var(--color-warm); text-transform: uppercase; font-size: var(--text-sm); }
+.door-head, .door-body { display: grid; gap: var(--space-4); }
+.door-body { gap: var(--space-6); }
+.slogan { font: 400 var(--text-head)/1.2 var(--font-display); color: var(--color-accent); }
+.door-big { font: 400 var(--text-display)/1.12 var(--font-display); letter-spacing: var(--tracking-display); }
+.btn-huge { min-height: 76px; width: 100%; font-size: 1.25rem; white-space: normal; }
+.btn-stop { background: var(--color-stop); border-color: var(--color-stop); color: var(--color-status-ink); }
+.kiosk .link-btn { min-height: var(--tap-big); justify-self: center; padding: var(--space-3) var(--space-5); margin: 0; display: inline-flex; align-items: center; }
+.kiosk .door-actions { gap: var(--space-4); }
+.scan { display: grid; gap: var(--space-4); justify-items: center; }
+.scan-code { width: min(100%, 340px); }
+.scan-small .scan-code { width: min(100%, 260px); }
+.qr-svg { display: block; width: 100%; height: auto; }
+.price { font: 400 var(--text-display)/1.1 var(--font-display); color: var(--color-warm); }
+.contest { display: grid; gap: var(--space-2); padding: var(--space-4); border: 2px solid var(--color-rule); background: var(--color-paper-2); }
+.contest-name { font: 400 var(--text-head)/1.2 var(--font-display); color: var(--color-warm); }
+.notice { padding: var(--space-3) var(--space-4); border: 2px solid var(--color-field-line); background: var(--color-paper-3); }
+.notice[hidden] { display: none; }
+.digits { display: flex; justify-content: center; gap: var(--space-3); }
+.digit { width: 64px; height: 80px; display: grid; place-items: center; border: 3px solid var(--color-field-line); font: 400 2.5rem/1 var(--font-display); }
+.key-message { min-height: 1.6em; color: var(--color-error); font-size: var(--text-lead); }
+.keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); max-width: 460px; width: 100%; margin: 0 auto; }
+.key { min-height: 84px; background: var(--color-paper-3); border: 2px solid var(--color-field-line); font: 400 1.75rem/1 var(--font-display); }
+.key:active { background: var(--color-accent); color: var(--color-accent-ink); }
+.key-word { font: 400 var(--text-base)/1 var(--font-body); text-transform: uppercase; }
+.door-anim { width: 180px; height: 240px; margin: 0 auto; border: 6px solid var(--color-warm); background: var(--color-warm-glow); perspective: 700px; }
+.door-leaf { width: 100%; height: 100%; background: var(--color-accent); transform-origin: left; animation: door-open 1.6s ease-in-out 0.2s both; }
+@keyframes door-open { from { transform: rotateY(0); } to { transform: rotateY(-100deg); } }
+.code { font: 400 clamp(4.5rem, 24vw, 8rem)/1 var(--font-display); letter-spacing: 0.08em; color: var(--color-warm); }
+.pay-form { display: grid; gap: var(--space-4); text-align: left; }
+.tick { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); text-align: left; }
+.tick input { width: 32px; height: 32px; margin: 0; accent-color: var(--color-accent); }
+.promo summary { min-height: var(--tap); padding: 10px 0; color: var(--color-accent); cursor: pointer; }
+.promo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); }
+.promo-row input { min-width: 0; min-height: var(--tap); padding: 0 var(--space-3); background: var(--color-paper); border: 2px solid var(--color-field-line); text-transform: uppercase; }
+.steps { display: grid; gap: var(--space-3); text-align: left; list-style: decimal; padding-left: 1.5em; font-size: var(--text-lead); }
+.beats, .takes { display: grid; gap: var(--space-3); }
+.beat, .take { display: grid; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border: 3px solid var(--color-field-line); background: var(--color-paper-2); }
+.beat { grid-template-columns: minmax(0, 1fr) auto; }
+.beat.on { border-color: var(--color-accent); background: var(--color-accent-wash); }
+.beat-pick { display: grid; gap: var(--space-1); min-height: var(--tap-big); align-content: center; text-align: left; background: none; border: 0; padding: 0; }
+.beat-name { font: 400 var(--text-head)/1.2 var(--font-display); }
+.kiosk audio { width: 100%; min-height: 54px; }
+.count { font: 400 clamp(9rem, 40vw, 18rem)/1 var(--font-display); color: var(--color-accent); }
+.time { font: 400 clamp(4rem, 20vw, 8rem)/1 var(--font-display); }
+.rec { display: inline-flex; gap: var(--space-3); align-items: center; justify-content: center; color: var(--color-stop); font: 400 var(--text-display)/1 var(--font-display); }
+.rec-dot { width: 0.8em; height: 0.8em; border-radius: 50%; background: currentColor; animation: rec-blink 1.2s steps(2, jump-none) infinite; }
+@keyframes rec-blink { from { opacity: 1; } to { opacity: 0.25; } }
+.wave { width: 100%; height: 160px; color: var(--color-accent); background: var(--color-paper-2); }
+.kiosk progress { width: 100%; height: 14px; accent-color: var(--color-accent); }
+.upload-note { position: fixed; inset: auto 0 0; padding: var(--space-2) var(--space-3); background: var(--color-paper-3); color: var(--color-ink-2); text-align: center; font-size: var(--text-sm); }
+.upload-note[hidden] { display: none; }
+.pay-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-2) var(--space-4); }
+.kiosk .pay-form { gap: var(--space-3); }
+.kiosk .pay-form .field input { min-height: 52px; }
+/* The iPad, read at arm's length in a dark room: everything a third larger, and the screen's one action in the middle. */
+@media (min-width: 740px) and (min-height: 900px) {
+  :root:has(.kiosk) { font-size: 21px; }
+  .kiosk .shell { max-width: 860px; min-height: calc(100vh - 48px); align-content: center; padding-block: var(--space-8); }
+  .btn-huge { min-height: 104px; }
+  .key { min-height: 112px; }
+  .keys { max-width: 600px; }
+  .digit { width: 92px; height: 112px; }
+  .kiosk .pay-form .field input { min-height: 72px; }
+}
+@media (min-width: 700px) { .scan { grid-template-columns: auto auto; justify-content: center; align-items: center; } .scan-text { text-align: left; } .take { grid-template-columns: auto minmax(0, 1fr); } }
+@media (max-width: 360px) { .digit { width: 52px; height: 68px; } .key { min-height: 72px; } .beat { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .door-leaf { animation: none; transform: rotateY(-100deg); } .rec-dot { animation: none; } }

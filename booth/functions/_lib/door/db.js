@@ -1,0 +1,74 @@
+// SQL for the door: codes, the line, the keypad and the booth's health. A code moves only by UPDATE ... WHERE state = ?, so two
+// people (or two taps) can never use one code, and two codes can never open one booth at once.
+const LIVE = "('unused', 'door_opened', 'active')";
+
+export async function doorBooth(env, slug) {
+  return env.DB.prepare("SELECT b.id, b.slug, b.name, b.device_mode, b.sales_paused, b.venue_id, v.name AS venue_name FROM booths b JOIN venues v ON v.id = b.venue_id WHERE b.slug = ?1 AND b.active = 1 AND v.active = 1").bind(slug).first();
+}
+
+export async function liveCodes(env, booth_id) {
+  const res = await env.DB.prepare(
+    `SELECT c.id, c.code, c.state, c.order_id, c.turn_started_at, c.expires_at, c.created_at, c.updated_at, s.id AS session_id, s.started_at AS session_started_at
+     FROM access_codes c LEFT JOIN sessions s ON s.code_id = c.id WHERE c.booth_id = ?1 AND c.state IN ${LIVE} ORDER BY c.created_at ASC, c.id ASC`,
+  ).bind(booth_id).all();
+  return res.results || [];
+}
+
+const changed = (r) => r.meta.changes === 1;
+
+export async function moveCode(env, id, from, to, now) {
+  return changed(await env.DB.prepare("UPDATE access_codes SET state = ?3, updated_at = ?4 WHERE id = ?1 AND state = ?2").bind(id, from, to, now).run());
+}
+
+export async function startTurn(env, id, { now, expires_at }) {
+  return changed(await env.DB.prepare("UPDATE access_codes SET turn_started_at = ?2, expires_at = ?3, updated_at = ?2 WHERE id = ?1 AND state = 'unused' AND turn_started_at IS NULL").bind(id, now, expires_at).run());
+}
+
+// The door opens for one unused, unexpired code, and only while nobody is inside: checked and written in one statement.
+export async function openDoorWith(env, { id, booth_id, now }) {
+  return changed(await env.DB.prepare(
+    `UPDATE access_codes SET state = 'door_opened', updated_at = ?3 WHERE id = ?1 AND state = 'unused' AND (expires_at IS NULL OR expires_at > ?3)
+       AND NOT EXISTS (SELECT 1 FROM access_codes o WHERE o.booth_id = ?2 AND o.state IN ('door_opened', 'active'))`,
+  ).bind(id, booth_id, now).run());
+}
+
+// Waiting for someone else to finish never counts: everyone still in line gets a fresh clock when their turn comes.
+export async function pauseWaitingClocks(env, booth_id, now) {
+  await env.DB.prepare("UPDATE access_codes SET turn_started_at = NULL, expires_at = NULL, updated_at = ?2 WHERE booth_id = ?1 AND state = 'unused' AND expires_at > ?2").bind(booth_id, now).run();
+}
+
+export async function codeAtBooth(env, booth_id, code) {
+  return env.DB.prepare(
+    `SELECT c.id, c.state, c.expires_at, c.updated_at, o.customer_name, o.id AS order_id FROM access_codes c JOIN orders o ON o.id = c.order_id
+     WHERE c.booth_id = ?1 AND c.code = ?2 ORDER BY CASE WHEN c.state IN ${LIVE} THEN 0 ELSE 1 END, c.updated_at DESC LIMIT 1`,
+  ).bind(booth_id, code).first();
+}
+
+export async function logAttempt(env, { id, booth_id, venue_id, code_tried, ok, now }) {
+  await env.DB.prepare("INSERT INTO code_attempts (id, booth_id, venue_id, code_tried, ok, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)").bind(id, booth_id, venue_id, code_tried, ok, now).run();
+}
+
+export async function recentAttempts(env, booth_id, limit, since) {
+  const res = await env.DB.prepare("SELECT ok, created_at FROM code_attempts WHERE booth_id = ?1 AND created_at >= ?3 ORDER BY created_at DESC, rowid DESC LIMIT ?2").bind(booth_id, limit, since).all();
+  return res.results || [];
+}
+
+export async function lastCheckin(env, booth_id) {
+  return env.DB.prepare("SELECT kind, created_at FROM device_checkins WHERE booth_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(booth_id).first();
+}
+
+export async function lastEndedSession(env, booth_id) {
+  return env.DB.prepare("SELECT id, ended_at FROM sessions WHERE booth_id = ?1 AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 1").bind(booth_id).first();
+}
+
+export async function abandonSession(env, session_id, now) {
+  await env.DB.prepare("UPDATE sessions SET state = 'abandoned', ended_at = ?2 WHERE id = ?1 AND ended_at IS NULL").bind(session_id, now).run();
+}
+
+// The bar's live contest, if P4 has launched one. Read only.
+export async function liveContest(env, venue_id, now) {
+  return env.DB.prepare(
+    `SELECT id, kind, name, prompt, prize_text, ends_at FROM contests WHERE venue_id = ?1 AND kind = 'bar' AND status = 'live' AND is_sample = 0
+       AND (starts_at IS NULL OR starts_at <= ?2) AND (ends_at IS NULL OR ends_at > ?2) ORDER BY created_at DESC LIMIT 1`,
+  ).bind(venue_id, now).first();
+}

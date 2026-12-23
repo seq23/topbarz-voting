@@ -3,7 +3,12 @@
   "venue": { "name": "Sample Bar", "city": "Sampletown", "state": "ST", "timezone": "America/New_York", "venue_share_percent": 50, "platform_fee_cents": 0, "share_basis": "gross_sale", "min_price_cents": 0, "max_price_cents": 1000 },
   "booth": { "id": "booth-sample-1", "name": "Sample Bar Booth", "route": "/booth/sample" },
   "second_test_booth": { "id": "booth-sample-2", "name": "Sample Booth 2", "venue": "Sample Lab", "city": "Sampletown", "state": "ST", "timezone": "America/New_York", "route": "/booth/sample-2" },
-  "pricing": { "test_price_cents": 100 },
+  "pricing": { "test_price_cents": 100, "promo_codes": [{ "code": "FREETEST", "price_cents": 0, "test_mode_only": true }] },
+  "beats": [
+    { "file": "beat_01.mp3", "name": "Sample Beat 1", "genre": "Boom bap", "bpm": 90 },
+    { "file": "beat_02.mp3", "name": "Sample Beat 2", "genre": "Club", "bpm": 120 },
+    { "file": "beat_03.mp3", "name": "Sample Beat 3", "genre": "Trap", "bpm": 140 }
+  ],
   "session_rules": { "recording_seconds": 60, "total_attempts": 3, "countdown_seconds": 5, "access_code_minutes": 15, "reset_seconds": 10 },
   "health_rules": { "checkin_seconds": 60, "down_after_seconds": 300 }
 }

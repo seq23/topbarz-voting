@@ -1,0 +1,60 @@
+// Stripe, test keys only (the guard refuses anything else before a route runs). Two ways to pay share one road:
+//   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook
+//   simulated    no key yet: this server writes the same kind of event and signs it with its own secret
+// Both events go through verifySignature() and fulfil(). Docs: docs.stripe.com/webhooks/signature, docs.stripe.com/api/checkout/sessions
+import { safeEqual, sha256Hex } from "../core/http.js";
+
+const TOLERANCE_SECONDS = 300;
+
+export const paymentsMode = (env) => (env.STRIPE_SECRET_KEY ? "stripe_test" : "simulated");
+
+async function hmacHex(secret, message) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(message)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function signPayload(payload, secret, now = new Date()) {
+  const t = Math.floor(now.getTime() / 1000);
+  return `t=${t},v1=${await hmacHex(secret, `${t}.${payload}`)}`;
+}
+
+export async function verifySignature(payload, header, secret, now = new Date()) {
+  if (!secret || typeof header !== "string") return false;
+  const parts = header.split(",").map((p) => p.trim().split("="));
+  const t = parts.find(([k]) => k === "t")?.[1];
+  if (!/^\d+$/.test(t || "") || Math.abs(now.getTime() / 1000 - Number(t)) > TOLERANCE_SECONDS) return false;
+  const expected = await hmacHex(secret, `${t}.${payload}`);
+  for (const [k, v] of parts) if (k === "v1" && (await safeEqual(v, expected))) return true;
+  return false;
+}
+
+export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here }) {
+  const back = new URL(`/pay/${slug}`, origin);
+  back.searchParams.set("checkout", checkout.id);
+  if (here) back.searchParams.set("here", "1");
+  const form = new URLSearchParams({
+    mode: "payment",
+    success_url: `${back}&paid=1`,
+    cancel_url: String(back),
+    client_reference_id: checkout.id,
+    customer_email: checkout.customer_email,
+    "metadata[checkout_id]": checkout.id,
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": "usd",
+    "line_items[0][price_data][unit_amount]": String(checkout.price_cents),
+    "line_items[0][price_data][product_data][name]": `Top Barz booth session, ${venueName}`,
+  });
+  const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+      "content-type": "application/x-www-form-urlencoded",
+      "idempotency-key": await sha256Hex(form.toString()), // the same tap twice is one Stripe page
+    },
+    body: form.toString(),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.id || !body?.url) throw new Error(`STRIPE_SESSION_FAILED:${res.status}`);
+  return { id: body.id, url: body.url };
+}

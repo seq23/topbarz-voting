@@ -2,13 +2,9 @@
 // middleware exactly as Pages would: guard, route policy, then the matching function.
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { getPlatformProxy } from "wrangler";
 import { onRequest as middleware } from "../functions/_middleware.js";
-import { onRequest as loginRoute } from "../functions/login.js";
-import { onRequest as stateRoute } from "../functions/api/state/index.js";
-import { onRequest as shellRoute } from "../functions/booth/[slug].js";
-import { onRequest as pairRoute } from "../functions/api/device/pair.js";
-import { onRequest as heartbeatRoute } from "../functions/api/device/heartbeat.js";
 import { buildSeedSql } from "../scripts/lib/seed-sql.mjs";
 import { makeGateCookieValue, makeAcctCookieValue, makePass } from "../functions/_lib/core/auth.js";
 
@@ -63,13 +59,16 @@ export async function seedExample(env, { passwords = { hq_owner: HQ_PASSWORD, ve
   for (const stmt of await buildSeedSql(data, { passwords })) await env.DB.prepare(stmt).run();
 }
 
-const ROUTES = [
-  [/^\/login\/?$/, loginRoute],
-  [/^\/api\/state\/?$/, stateRoute],
-  [/^\/booth\/([^/]+)\/?$/, shellRoute, ["slug"]],
-  [/^\/api\/device\/pair\/?$/, pairRoute],
-  [/^\/api\/device\/heartbeat\/?$/, heartbeatRoute],
-];
+// Every file under functions/ is a route, found the way Pages finds it (index.js, [param].js), so a new route needs no edit here.
+const FN = path.join(ROOT, "functions");
+const ROUTES = [];
+for (const file of fs.readdirSync(FN, { recursive: true }).map(String).filter((f) => f.endsWith(".js") && !f.split(path.sep).some((p) => p.startsWith("_")))) {
+  const names = [];
+  const parts = file.replace(/\.js$/, "").split(path.sep).filter((p, i, all) => !(p === "index" && i === all.length - 1));
+  const pattern = parts.map((p) => { const m = p.match(/^\[(\w+)\]$/); if (m) { names.push(m[1]); return "([^/]+)"; } return p; }).join("/");
+  ROUTES.push([new RegExp(`^/${pattern}/?$`), (await import(pathToFileURL(path.join(FN, file)).href)).onRequest, names]);
+}
+ROUTES.sort((a, b) => a[2].length - b[2].length); // a fixed name wins over a [param]
 
 // send(env, { method, path, headers, body, form, cookies }) -> { status, body, text, headers }
 export async function send(env, { method = "GET", path: p = "/", headers = {}, body, form, cookies = {}, ip = "198.51.100.7", origin = "https://booth.test" } = {}) {
@@ -78,7 +77,7 @@ export async function send(env, { method = "GET", path: p = "/", headers = {}, b
   if (cookie) h.set("cookie", cookie);
   let payload;
   if (form) { h.set("content-type", "application/x-www-form-urlencoded"); payload = new URLSearchParams(form).toString(); }
-  else if (body !== undefined) { h.set("content-type", "application/json"); payload = typeof body === "string" ? body : JSON.stringify(body); }
+  else if (body !== undefined) { if (!(body instanceof Uint8Array)) h.set("content-type", "application/json"); payload = typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body); }
   const request = new Request(`${origin}${p}`, { method, headers: h, body: payload });
   const pending = [];
   const url = new URL(request.url);
@@ -96,10 +95,11 @@ export async function send(env, { method = "GET", path: p = "/", headers = {}, b
   const context = { request, env, params: {}, data: {}, waitUntil: (x) => pending.push(x), next };
   const res = await middleware(context);
   await Promise.all(pending);
-  const text = await res.text();
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const text = new TextDecoder().decode(bytes);
   let parsed = null;
   try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: res.status, body: parsed, text, headers: res.headers };
+  return { status: res.status, body: parsed, text, bytes, headers: res.headers };
 }
 
 export const gateCookie = (env, now) => makeGateCookieValue(env, now);

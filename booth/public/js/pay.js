@@ -10,6 +10,8 @@ const draw = (...nodes) => root.replaceChildren(...nodes.flat().filter(Boolean))
 const title = (venue) => [h("p", { class: "slogan" }, "JUMP IN THE BOOTH"), h("h1", { class: "shell-title" }, venue)];
 const address = (id) => `/pay/${slug}?${new URLSearchParams({ checkout: id, ...(here ? { here: "1" } : {}) })}`;
 let stopWatching = null;
+// The booth's check-in file is behind the gate: only the booth's own iPad (?here=1, signed in) may ask for it. A customer's phone, which has only the pay pass, never does.
+if (here) import("/js/heartbeat.js").catch(() => {});
 
 function stopped(message, venue) {
   draw(title(venue || "Top Barz booth"), h("p", { class: "form-error", role: "alert" }, message), h("button", { class: "btn btn-huge", type: "button", onclick: () => location.assign(`/pay/${slug}${here ? "?here=1" : ""}`) }, "Try again"),

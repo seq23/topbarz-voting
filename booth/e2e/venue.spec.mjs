@@ -75,7 +75,7 @@ test("a quick contest: typed, previewed, launched in under a minute, then ended"
   if (running?.status === "live") await post(page, "/api/venue/contest", { end: running.id });
   await expect(page.getByLabel("What should they make?")).toBeVisible({ timeout: 5000 });
   const started = Date.now();
-  await page.getByLabel("Name", { exact: true }).first().fill("Love Song Contest");
+  await page.locator("[data-contest]").getByLabel("Name", { exact: true }).fill("Love Song Contest");
   await page.getByLabel("What should they make?").fill("Make a love song for February");
   await page.getByLabel("Prize").fill("Dinner for two");
   await page.getByRole("button", { name: "Preview" }).click();

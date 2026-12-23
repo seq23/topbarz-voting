@@ -62,17 +62,27 @@ export async function signUp(env, voters, { name = "Jane Doe", email, city = "At
   return res.body;
 }
 
-// Calls fn(i) until it answers 429 → how many calls were accepted first. Allows for one fixed
-// window rolling over mid-test (so at most 2 × max + 2 calls), which a plain "max + 1" loop does not.
+// Calls fn(i) until it answers 429 → how many calls were accepted first. The clock is frozen at
+// its value on entry for the whole count, so every call lands in ONE fixed rate-limit window: a
+// slow machine can no longer cross a window boundary mid-count and be let through twice (main
+// went red on that, 23 Dec 2026: 95 accepted, not 60). The real clock is put back on the way out,
+// even when fn throws. The loop bound is only a backstop for a limit that never answers 429.
 export async function acceptedBeforeLimit(fn, max) {
-  for (let i = 0; i < 2 * max + 2; i++) {
-    const res = await fn(i);
-    if (res.status === 429) {
-      if (res.body?.error !== "rate_limited") throw new Error(`429 without the rate_limited code: ${res.text}`);
-      return i;
+  const realNow = Date.now;
+  const frozen = realNow.call(Date);
+  Date.now = () => frozen;
+  try {
+    for (let i = 0; i < 2 * max + 2; i++) {
+      const res = await fn(i);
+      if (res.status === 429) {
+        if (res.body?.error !== "rate_limited") throw new Error(`429 without the rate_limited code: ${res.text}`);
+        return i;
+      }
     }
+    return Infinity;
+  } finally {
+    Date.now = realNow;
   }
-  return Infinity;
 }
 
 // A song owner's verified session (9 Dec 2026): the voter row a correct emailed code leaves (verified = 1)

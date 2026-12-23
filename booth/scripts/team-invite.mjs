@@ -42,6 +42,7 @@ const dest = a.headers.get("location") || "";
 if (a.status !== 303 || dest.includes("e=")) { console.error(`SIGN_IN_FAILED at the account step (status ${a.status})`); process.exit(1); }
 if (dest.startsWith("/second-step")) {
   // Headquarters needs a second step: the owner's current six-digit code from their authenticator app (BOOTH_HQ_OWNER_CODE).
+  // Foot-gun: after --enrol-owner the key is discarded, so the next run needs BOOTH_HQ_OWNER_CODE (recovery: the deploy-side D1 reset in docs/BOOTH.md).
   let code = process.env.BOOTH_HQ_OWNER_CODE;
   if (!code && args.includes("--enrol-owner")) {
     // The seed placeholder owner has never set up a second step: this run does it, from the key on the page, so the first real

@@ -6,3 +6,4 @@ e2e/.state/
 e2e/fixtures/*.wav
 exports/
 e2e/fixtures/out/
+walk-out/

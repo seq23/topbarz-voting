@@ -57,6 +57,34 @@ jobs:
       - name: Journeys (gate, pay, door, record, song link)
         run: npm run test:e2e
 
+  walk:
+    # The customer walk: gate, price, simulated checkout, door code, three takes, mix, download, song link on a phone, in WebKit at
+    # iPad 1024x1366, iPad 820x1180 and phone 390x844. It fails on a tap target under 44 px, text under 12 px, sideways scroll or a
+    # console error, and keeps every screenshot and the step-by-step report as an artifact.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Migrate and seed the local database
+        run: npm run -s e2e:prepare
+      - name: Browsers
+        run: npx playwright install --with-deps webkit
+      - name: Walk
+        run: npm run test:walk
+      - name: Keep the walk (screenshots and report)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: booth-walk
+          path: booth/walk-out
+          retention-days: 30
+
   preview:
     # A pull request from a fork gets no secrets, so only same-repo pull requests deploy a preview.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

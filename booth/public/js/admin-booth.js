@@ -41,9 +41,10 @@ export async function boothPage(box, { slug, tab, query }) {
   }
   function visits() {
     if (!d.visits.length) return h("p", {}, "No visits yet.");
+    const canHelp = !d.booth.made_up && query().get("view") !== "sample" && d.me.role !== "hq_viewer"; // the server refuses these for a made-up visit and for a viewer
     const help = async (v, action) => { const reason = await ask({ title: action === "refund" ? "Refund this visit" : "Give a new code", input: "Why", yes: "Continue" }); if (reason) act("/api/admin/order", { order: v.order_id, action, reason }).then(refresh); };
     return h("ul", { class: "a-list", "data-visits": "" }, d.visits.map((v) => h("li", {}, h("b", {}, v.name || "Customer"), ` ${when(v.created_at)}, ${dollars(v.price_cents)}${v.status === "refunded" ? ", refunded" : ""}. ${v.code ? `Code ${v.code}, ` : "Code "}${String(v.code_state || "none").replace(/_/g, " ")}. ${v.takes} recording${v.takes === 1 ? "" : "s"}. ${v.email || ""}`,
-      !d.booth.made_up && h("div", { class: "a-row" }, h("button", { class: "link-btn", type: "button", onclick: () => help(v, "new_code") }, "New code"), v.take && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: v.take, action: "resend" }).then(refresh) }, "Resend song"), d.me.role === "hq_owner" && v.status === "paid" && h("button", { class: "link-btn", type: "button", onclick: () => help(v, "refund") }, "Refund")))));
+      canHelp && h("div", { class: "a-row" }, h("button", { class: "link-btn", type: "button", onclick: () => help(v, "new_code") }, "New code"), v.take && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: v.take, action: "resend" }).then(refresh) }, "Resend song"), d.me.role === "hq_owner" && v.status === "paid" && h("button", { class: "link-btn", type: "button", onclick: () => help(v, "refund") }, "Refund")))));
   }
   function draw() {
     head.replaceChildren(h("p", {}, h("a", { href: "#/" }, "All booths")), h("h2", {}, d.booth.name), h("p", { class: "a-soft" }, `${d.booth.venue}, ${d.booth.city}`), h("p", { class: "a-health", "data-health": d.health.state }, pill(d.health.state, d.health.word), " ", d.health.reason),

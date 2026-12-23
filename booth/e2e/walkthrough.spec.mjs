@@ -45,6 +45,9 @@ test("the five numbers show without scrolling on a phone; week and month change 
   expect((await read()).cells).not.toEqual(month.cells);
   await page.locator("[data-range]").selectOption("all");
   await expect.poll(async () => { const n = (await page.locator("[data-booths] [data-cell=Revenue]").allTextContents()).map((t) => Number(t.match(/\$([\d,.]+)/)[1].replace(/,/g, ""))); return n[0] > 0 && n.every((v, i) => i === 0 || n[i - 1] >= v); }).toBe(true);
+  await page.goto("/admin#/booth/sample/fix");
+  await expect(page.locator("[data-visits] > li").first()).toBeVisible();
+  await expect(page.locator("[data-visits] button")).toHaveCount(0); // a made-up visit has nobody to help
 });
 
 test("the export holds what is on screen, and a made-up row says SAMPLE", async ({ page }) => {

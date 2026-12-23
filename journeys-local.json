@@ -6,7 +6,7 @@
     {
       "id": "fan-votes-from-the-qr",
       "site": "vote-local",
-      "who": "A fan at a Top Barz show scans the QR on an iPhone, finds a song, taps the heart, gives an email, name and city, and the vote is counted (throwaway local data: scripts/walk-server.mjs)",
+      "who": "A fan at a Top Barz show scans the QR on an iPhone, finds a song, taps the heart, gives an email, name and city, signs in, taps the heart again, and the vote is counted and remembered after a reload (throwaway local data: scripts/walk-server.mjs)",
       "must": true,
       "steps": [
         { "go": "/" },
@@ -16,7 +16,11 @@
         { "see": "One quick step to count your vote" },
         { "fill": { "Email": "walk-fan@example.com", "Name": "Walk Fan", "City": "Memphis" } },
         { "tap": "button=Count my vote" },
-        { "see": "Vote counted" }
+        { "see": "You’re in" },
+        { "tap": "button=Like the track by Ava Walker" },
+        { "go": "/" },
+        { "see": "Ava Walker" },
+        { "tap": "button=You like it" }
       ]
     },
     {

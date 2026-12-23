@@ -7,6 +7,7 @@ import { makeAcctCookieValue, secondRequired } from "../functions/_lib/core/auth
 import { sha256Hex } from "../functions/_lib/core/http.js";
 import * as second from "../functions/_lib/team/second.js";
 import { cleanDetail } from "../functions/api/admin/audit.js";
+import { totp, keyFromPage } from "../scripts/totp.mjs";
 
 const HQ = "hq-owner@booth.invalid";
 const VENUE = "venue-owner@booth.invalid";
@@ -200,6 +201,72 @@ test("an invite does not skip the second step: redeeming sets no session, goes t
     assert.ok(setCookieValue(done, "booth_acct"));
     assert.equal((await row(env, "pat@team.invalid")).second_on, 1);
   } finally { globalThis.fetch = real; }
+}));
+
+// The invited person's whole first visit, in one go: invite, mail, redeem, set a password, read the key off the real setup page,
+// type the code, and get in. The caller says which rule is on when the invite is redeemed (the deploy happening, or not).
+async function inviteAndEnrol(env, { ownerCookies }) {
+  const mails = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("api.resend.com")) { mails.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); }
+    return real(url, init);
+  };
+  try {
+    env.RESEND_API_KEY = "test-key-not-real"; env.BOOTH_EMAIL_FROM = "booth@team.invalid"; env.BOOTH_EMAIL_ALLOW = "@team.invalid";
+    const made = await send(env, { method: "POST", path: "/api/admin/team/invite", body: { name: "Pat Lee", email: "pat@team.invalid", role: "hq_support" }, cookies: ownerCookies });
+    assert.equal(made.status, 200, made.text);
+    const path = mails[0].text.match(/https:\/\/booth\.test(\/invite\/[A-Za-z0-9_-]+)/)[1];
+    return await send(env, { method: "POST", path, form: { password: "a long enough password 42", again: "a long enough password 42" } });
+  } finally { globalThis.fetch = real; }
+}
+
+test("the setup key on the real page, read the way the invite script reads it, is the key the server checks", () => withEnv(async (env) => {
+  const { cookies } = await signIn(env);
+  const redeem = await inviteAndEnrol(env, { ownerCookies: cookies });
+  const held = { booth_gate: setCookieValue(redeem, "booth_gate"), booth_second: setCookieValue(redeem, "booth_second") };
+  const page = await send(env, { path: "/second-step", cookies: held });
+  assert.equal(page.status, 200);
+  const key = keyFromPage(page.text);
+  assert.ok(key, "the setup page shows a key to a person with no second step yet");
+  const done = await typeCode(env, held, totp(key));
+  assert.ok(setCookieValue(done, "booth_acct"), "the code made from the page's key gets the person in");
+  assert.equal((await row(env, "pat@team.invalid")).second_on, 1);
+  // Once set up, the page never shows the key again, so the script cannot enrol over a real owner.
+  const again = await password(env, "pat@team.invalid", "a long enough password 42");
+  const second = await send(env, { path: "/second-step", cookies: { booth_gate: again.booth_gate, booth_second: again.booth_second } });
+  assert.equal(keyFromPage(second.text), null, "an enrolled person's page has no key");
+}));
+
+test("the invite script's code maker passes the RFC 6238 vectors and refuses a key that is not base32", () => {
+  assert.equal(totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59_000), "287082");
+  assert.equal(totp("GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ", 1111111109_000), "081804");
+  assert.throws(() => totp("not a key!"), /base32/);
+  assert.equal(keyFromPage("<p>Enter the code</p>"), null);
+});
+
+test("no ordering between the invite and the deploy: a person redeemed before the second step existed is asked to enrol, not locked out", () => withEnv(async (env) => {
+  // The owner is signed in under the required rule; the invite is sent and redeemed while the old code runs (rule off).
+  const owner = await signIn(env);
+  env.BOOTH_SECOND_STEP = "off"; env.APP_ENV = "test";
+  assert.equal(secondRequired(env), false, "this is the world before the deploy");
+  const redeem = await inviteAndEnrol(env, { ownerCookies: owner.cookies });
+  const oldSession = setCookieValue(redeem, "booth_acct");
+  assert.ok(oldSession, "before the deploy, the invite gives a session straight away");
+  assert.equal((await send(env, { path: "/admin", cookies: { booth_gate: owner.cookies.booth_gate, booth_acct: oldSession } })).status, 200);
+  // The deploy lands: the rule is on. The old session is refused, the password still works, and enrolment is offered.
+  env.BOOTH_SECOND_STEP = "required";
+  assert.equal(secondRequired(env), true);
+  assert.equal((await send(env, { path: "/admin", cookies: { booth_gate: owner.cookies.booth_gate, booth_acct: oldSession } })).status, 302, "the old session is no longer enough");
+  const held = await password(env, "pat@team.invalid", "a long enough password 42");
+  assert.equal(held.res.headers.get("location"), "/second-step", "the password still works and leads to setup");
+  const page = await send(env, { path: "/second-step", cookies: { booth_gate: held.booth_gate, booth_second: held.booth_second } });
+  const key = keyFromPage(page.text);
+  assert.ok(key, "the person with no second step is shown the setup key");
+  const done = await typeCode(env, held, totp(key));
+  const acct = setCookieValue(done, "booth_acct");
+  assert.ok(acct);
+  assert.equal((await send(env, { path: "/admin", cookies: { booth_gate: held.booth_gate, booth_acct: acct } })).status, 200, "and they are in");
 }));
 
 test("a password reset link does not reset the second step", () => withEnv(async (env) => {

@@ -14,7 +14,7 @@ export async function team(env) {
 export async function ipad(env, slug = "sample") {
   const cookies = { booth_gate: await gateCookie(env, new Date()) };
   const { token } = (await send(env, { method: "POST", path: "/api/device/pair", body: { booth: slug }, cookies })).body;
-  const say = async (body) => (await send(env, { method: "POST", path: "/api/device/heartbeat", body, headers: { authorization: `Bearer ${token}` } })).body;
+  const say = async (body) => (await send(env, { method: "POST", path: "/api/device/heartbeat", body, cookies, headers: { authorization: `Bearer ${token}` } })).body;
   const well = { page: "p1", mic: "granted", mic_level: 0.4, kbps: 9000, beats: { total: 3, bad: 0 }, waiting: 0, free_mb: 5000 };
   return { say, well, beat: (extra = {}, more = {}) => say({ app_version: "abc", details: { ...well, ...extra }, ...more }), close: (page = "p1") => say({ kind: "closing", details: { page } }) };
 }

@@ -36,6 +36,18 @@ export async function buildSeedSql(data, { passwords = {}, emails = {}, now = ne
     out.push(boothRow(s.id, v2Id, s, slugOf(s.route, idOf(s.name))));
     out.push(priceRow(s.id));
   }
+  for (const p of data.pricing.promo_codes || []) {
+    need(/^[A-Z0-9_-]{2,30}$/.test(p.code || "") && Number.isInteger(p.price_cents) && p.price_cents >= 0, "a promo code needs a CAPITALS code and price_cents");
+    out.push(`INSERT INTO promo_codes (code, venue_id, price_cents, test_mode_only, active, is_sample, created_at) VALUES (${q(p.code)}, NULL, ${q(p.price_cents)}, ${p.test_mode_only === false ? 0 : 1}, 1, ${sample}, ${q(now)}) ON CONFLICT(code) DO UPDATE SET price_cents = excluded.price_cents, test_mode_only = excluded.test_mode_only`);
+  }
+  // Beats: names only. The audio is put in storage by scripts/load-beats.mjs, and seeding again never clears it (file_key is untouched).
+  const venueIds = [venueId, ...(data.second_test_booth ? [`venue-${idOf(data.second_test_booth.venue)}`] : [])];
+  (data.beats || []).forEach((b, i) => {
+    need(b && b.name, "a beat needs a name");
+    const id = `beat-${idOf(String(b.file || b.name).replace(/\.[a-z0-9]+$/i, ""))}`;
+    out.push(`INSERT INTO beats (id, name, genre, bpm, active, created_at) VALUES (${q(id)}, ${q(b.name)}, ${q(b.genre)}, ${q(b.bpm)}, 1, ${q(now)}) ON CONFLICT(id) DO UPDATE SET name = excluded.name, genre = excluded.genre, bpm = excluded.bpm`);
+    for (const vid of venueIds) out.push(`INSERT INTO venue_beats (venue_id, beat_id, sort, active) VALUES (${q(vid)}, ${q(id)}, ${i + 1}, 1) ON CONFLICT(venue_id, beat_id) DO UPDATE SET sort = excluded.sort`);
+  });
   const settings = { ...(data.session_rules || {}) };
   if (data.health_rules) {
     if (data.health_rules.checkin_seconds !== undefined) settings.health_checkin_seconds = data.health_rules.checkin_seconds;

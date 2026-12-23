@@ -72,21 +72,57 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/state` | GET | gate, pass (own booth), venue (own venue), hq | P0 | built |
 | `/api/device/pair` | POST | gate or acct | P0 | built: returns a device token once; only its hash is stored |
 | `/api/device/heartbeat` | POST | Bearer device token | P0 | built: records a check-in for the token's own booth; 401 unknown/revoked/inactive, 400 bad kind or version, 413 over 4096 bytes of details |
-| `/api/stripe/webhook` | POST | Stripe signature | P1 | stub |
-| `/api/checkout`, `/api/door`, `/pay/<booth>` | | gate or pass `b` | P1 | stub |
-| `/api/session`, `/s/<song>` | | gate or pass `s` | P2 | stub |
+| `/pay/<booth>` (`?here=1` on the booth's iPad) | GET page | gate or pass `b` | P1 | built |
+| `/api/checkout/open` `{booth}` | POST | gate or pass `b` | P1 | built: locks the price in a `checkouts` row; 409 `booth_down` or `sales_paused` |
+| `/api/checkout/promo` `{checkout, code}` | POST | gate or pass `b` | P1 | built: a `promo_codes` row; 404 `promo_unknown` |
+| `/api/checkout/pay` `{checkout, name, email, consents, here?}` | POST | gate or pass `b` | P1 | built: answers `next`: `code` ($0), `stripe` (+`url`) or `simulate` |
+| `/api/checkout/simulate` `{checkout}` | POST | gate or pass `b` | P1 | built: only while no Stripe key exists |
+| `/api/checkout/status?checkout=` | GET | gate or pass `b` | P1 | built: the code, its state, `people_ahead`, `busy` |
+| `/api/stripe/webhook` | POST | Stripe signature | P1 | built: 400 `bad_signature`, `amount_mismatch`, `live_event_refused`; 503 `webhook_unconfigured` |
+| `/api/door/state?booth=` | GET | gate | P1 | built: `state` idle, occupied, finishing or down; price, contest, health, `pay_url` (the QR) |
+| `/api/door/unlock` `{booth, code}` | POST | gate | P1 | built: 403 invalid, 410 expired, 409 occupied, 429 `cooldown` |
+| `/api/session/current?booth=` | GET | gate | P2 | built: `phase` none, door_opened or active; takes, beats, limits |
+| `/api/session/start` `{booth}`, `/finish` `{booth, session?}` | POST | gate | P2 | built |
+| `/api/session/beat?booth=&id=` | GET | gate | P2 | built: the beat's audio |
+| `/api/session/takes/start` `{session, beat_id}` | POST | gate | P2 | built: 409 `no_attempts_left` |
+| `/api/session/takes/upload?session=&take=&part=vocal\|mix` | PUT | gate | P2 | built: 16-bit WAV, 24 MB at most, safe to repeat, accepted after the session ends |
+| `/api/session/takes/audio?session=&take=` | GET | gate | P2 | built: only while that session is open |
+| `/api/session/song` `{session, take, title}`, `/send` `{session}` | POST | gate | P2 | built: `sent` is true only when the mail service accepted it |
+| `/s/<song>`, `/s/<song>/info`, `/s/<song>/audio` (`?download=1`) | GET | gate or pass `s` | P2 | built: song ids are 64 lower-case hex characters |
+| `/api/contest/enter` `{session, contest, public_ok, ad_use_ok}` | POST | gate | P4 | **P4 must build it.** The keep screen calls it, and shows it only while a contest is live. Policy today is `api_shared` |
 | `/venue`, `/api/venue`, `/api/connect` | | venue_owner, hq | P3 | stub |
 | `/vote/<contest>`, `/api/contest`, `/api/brand` | | pass `c`, hq | P4 | stub |
 | `/admin`, `/api/admin`, `/api/demo` | | hq (viewer read-only) | P5 | stub |
 
-Front-end stubs the owner replaces: `public/js/door.js` (P1), `public/js/session/index.js` (P2), `public/js/heartbeat.js` (P5), `public/js/venue-contest.js` (P4). The Start button on the door stays disabled until P1 lands.
+Front-end stubs the owner replaces: `public/js/heartbeat.js` (P5), `public/js/venue-contest.js` (P4).
+
+## Money, codes and sessions (P1, P2)
+
+- **One road to an order.** `fulfil()` in `functions/_lib/pay/fulfil.js` is the only place an order and a door code are made. The webhook, the simulated payment (a signed event through the same `handlePaymentEvent`), a $0 order and P4's brand-paid order all end there. The order id is fixed when the pay page opens, so calling it twice makes one order. For a brand-paid session P4 writes a `checkouts` row with `campaign_id`, `price_cents` 0 and `price_source` `brand`, saves the customer and consents, then calls `fulfil(env, { checkout_id, payment_kind: "brand" })`.
+- **`is_sample` is 0 for everything a person does at a booth** (orders, codes, sessions, takes, songs, events), even though the seeded venue and booth rows are 1. Live totals read facts with `is_sample = 0`; do not filter them by the booth's own flag.
+- **The line has no cron.** `settleBooth()` in `functions/_lib/door/line.js` runs whenever a door, pay or session route is called: it frees a door nobody walked through, closes a forgotten session, starts the next person's clock and expires codes.
+- **Health.** A booth that never checked in is `unknown` (it sells, and no screen may show it green). Once it has checked in, silence past `health_down_after_seconds` or a `closing` check-in makes it Down and checkout is refused. The threshold in test should be 60 (P5 sets it with the check-in loop).
+- **Card fees are an estimate** (`card_fee_bps`, `card_fee_fixed_cents`) until Stripe reports the real one.
+- **Events for the feed and the timeline:** `sale`, `door_opened`, `code_refused`, `code_blocked`, `code_while_occupied`, `code_expired`, `door_timeout`, `left_before_start`, `session_started`, `take_started`, `take_uploaded`, `song_finished`, `song_sent`, `song_not_sent`, `session_finished`, `session_left`, `session_timeout`, `payment_mismatch`, `payment_duplicate`.
+- **Settings added** (migrations 0100, 0200): `checkout_minutes`, `code_wrong_tries`, `code_cooldown_seconds`, `door_open_seconds`, `session_max_minutes`, `card_fee_bps`, `card_fee_fixed_cents`, `calibration_ms`, `song_link_days`.
+- **Two devices.** One page plays the door and the recording screen. For two devices open `/booth/<slug>?screen=door` outside and `?screen=session` inside.
+- **Song links** carry a pass for that one song for `song_link_days` (30). The QR on the door carries a 2-hour pass for that one booth.
+
+### Beats
+
+Seeding writes beat names only. A beat with no file plays a stand-in drum loop and says so on its card. Load the audio (never in the repo) with `npm run load-beats -- --target preview --beat beat-beat-01=<file> --beat beat-beat-02=<file> ...`, through the vault. It cuts each file to 60 seconds and makes an MP3.
+
+### Sound
+
+`public/js/session/audio/`: one AudioContext, made on the START tap; a worklet stamps every block of the voice with the frame it began at, on the clock the beat plays from. The voice is moved back by the output, base and input delay the browser reports plus `calibration_ms`. **`calibration_ms` is 0 until someone measures it on the real iPad and headphones**: record the click beat once with the microphone against a headphone cup, and set the leftover delay for that booth (`scope` `booth:<id>`).
 
 Known gap, deliberate: `/api/device/pair` and `/api/device/heartbeat` have no rate limit yet (P5 owns it). The heartbeat takes its booth from the device row and ignores any booth in the body.
 
-The device-side WAV mix of the beat and the voice is a departure from the panel's server-side plan; P2 records the decision in its own PR.
+**Decision (panel, 22 Dec 2026): the booth mixes the song itself** (an OfflineAudioContext, a 16-bit 44.1 kHz WAV) instead of the server the spec asks for, because Workers have no ffmpeg. The raw voice and the mix are both kept (`live/<session>/<take>-vocal.wav`, `-mix.wav`), so a server remix and a smaller AAC file can come in Phase 2.
 
 ## Tests
 
+- `npm run e2e:prepare` first: it migrates and seeds the LOCAL database, loads one test beat and makes takes 4 seconds long.
 - `npm test` (all rules, in memory, no network, no Stripe) and `npm run test:e2e` (Playwright, iPad, iPhone and 320 px) run on GitHub CI. Run one test file at a time on a laptop: `node --test --test-force-exit tests/<file>.test.mjs`.
 - `tests/hygiene.test.mjs` fails on the strings the repo must never hold: the owner's confidential partner name, secret literals, real email domains (test addresses end `.invalid`), voting-site ids, an inline script or third-party host in `public/`, a second place that prepares SQL, and any number on a private deny-list. Build that list on your machine with `node scripts/make-denylist.mjs <pdf>`; it writes outside the repo and prints only a count.
 - `tests/helpers.mjs` gives later PRs an in-memory D1 and R2 (`makeEnv`), a request sender (`send`) and cookie makers (`gateCookie`, `passCookie`, `acctCookie`) so their journeys seed their own preconditions.

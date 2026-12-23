@@ -4,23 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Top Barz booth</title>
 <link rel="stylesheet" href="/css/booth.css">
 </head>
-<body>
+<body class="kiosk">
 <main class="shell door" data-screen="door">
-  <h1 class="shell-title" data-booth-name>Top Barz booth</h1>
-  <p class="shell-sub" data-venue-name>Loading the door</p>
+  <header class="door-head">
+    <p class="tag-test">Test booth</p>
+    <h1 class="shell-title" data-venue-name>Top Barz booth</h1>
+    <p class="shell-sub" data-booth-name></p>
+  </header>
   <p class="form-error" data-error role="alert" hidden></p>
-  <section class="door-status card" aria-live="polite">
-    <p class="door-line" data-door-line>Checking the booth.</p>
-    <p class="sim-label" data-sim hidden>SIMULATED: no real payment</p>
-  </section>
-  <div class="door-actions">
-    <button class="btn door-tap" type="button" data-action="start" disabled>Start a session</button>
-  </div>
+  <div class="door-body" data-door aria-live="polite"><p class="door-line">Checking the booth.</p></div>
+  <p class="sim-label" data-sim hidden>SIMULATED: no real door and no real payment</p>
 </main>
+<main class="shell session" data-screen="session" hidden></main>
+<p class="upload-note" data-uploads role="status" hidden></p>
 <script type="module" src="/js/door.js"></script>
 <script type="module" src="/js/heartbeat.js"></script>
 </body>

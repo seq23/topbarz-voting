@@ -50,13 +50,11 @@ jobs:
           cache: npm
           cache-dependency-path: booth/package-lock.json
       - run: npm ci --ignore-scripts
-      - name: Migrate and seed the local database (placeholder sample bar only)
-        run: |
-          npm run -s migrate:local
-          node scripts/seed.mjs --target local
+      - name: Migrate and seed the local database (placeholder sample bar, one test beat, short takes)
+        run: npm run -s e2e:prepare
       - name: Browsers
         run: npx playwright install --with-deps chromium webkit
-      - name: Journeys (gate, door screen)
+      - name: Journeys (gate, pay, door, record, song link)
         run: npm run test:e2e
 
   preview:

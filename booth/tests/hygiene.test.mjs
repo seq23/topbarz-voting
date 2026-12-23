@@ -148,6 +148,18 @@ test("workflows: booth runs only on booth paths; the voting workflows ignore boo
   assert.ok(!/topbarz-voting/.test(deploy), "the booth deploy never names the voting project");
 });
 
+test("workflows: no unquoted one-line name, run or if value holds a colon and space (GitHub rejects the whole file as invalid YAML)", () => {
+  assert.ok(boothWorkflows.length >= 2, "the scan sees both booth workflows");
+  const bad = [];
+  for (const file of boothWorkflows) {
+    read(file).split("\n").forEach((line, i) => {
+      const m = line.match(/^\s*(?:- )?(?:name|run|if):\s+([^"'|>\s].*)$/);
+      if (m && /:(\s|$)/.test(m[1])) bad.push(`${path.basename(file)}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
 test("deny-list: none of the confidential PDF's distinctive numbers is in the booth app (runs where the private list exists)", (t) => {
   const file = process.env.BOOTH_DENYLIST || path.join(os.homedir(), "Work", "topbarz-booth", "denylist.txt");
   if (!fs.existsSync(file)) { t.skip("no private deny-list on this machine"); return; }

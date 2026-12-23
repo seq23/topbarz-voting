@@ -94,7 +94,7 @@ jobs:
           test "$ok" -ge 1 || { echo "::error::NAMED STOP: no green Booth validate run for $GITHUB_SHA"; exit 1; }
       - name: Migrate the production database (additive only; never seeded)
         run: npm run -s migrate:production
-      - name: Deploy production (closed: answers Coming soon)
+      - name: "Deploy production (closed, answers Coming soon)"
         run: npx wrangler pages deploy public --project-name topbarz-booth --branch main --commit-dirty=true
       - name: Live check (Coming soon, no data)
         run: |

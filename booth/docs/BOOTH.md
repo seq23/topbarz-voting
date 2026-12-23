@@ -89,12 +89,15 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/session/takes/audio?session=&take=` | GET | gate | P2 | built: only while that session is open |
 | `/api/session/song` `{session, take, title}`, `/send` `{session}` | POST | gate | P2 | built: `sent` is true only when the mail service accepted it |
 | `/s/<song>`, `/s/<song>/info`, `/s/<song>/audio` (`?download=1`) | GET | gate or pass `s` | P2 | built: song ids are 64 lower-case hex characters |
-| `/api/contest/enter` `{session, contest, public_ok, ad_use_ok}` | POST | gate | P4 | **P4 must build it.** The keep screen calls it, and shows it only while a contest is live. Policy today is `api_shared` |
+| `/api/contest/enter` `{session, contest, public_ok, ad_use_ok}` | POST | gate | P4 | built: the song comes from the session, the venue from the song; entering needs the song public; `ad_use_ok` counts only on a brand challenge that asked for it; 409 `already_in`, `closed` |
 | `/venue`, `/api/venue`, `/api/connect` | | venue_owner, hq | P3 | stub |
-| `/vote/<contest>`, `/api/contest`, `/api/brand` | | pass `c`, hq | P4 | stub |
-| `/admin`, `/api/admin`, `/api/demo` | | hq (viewer read-only) | P5 | stub |
+| `/vote/<contest>`, `/api/contest/{state,vote,flyer,audio}` | GET, POST | pass `c` | P4 | built: one vote per voter per song, a song's own singer cannot vote for it, nothing after the end (409 `closed`); a draft or unknown contest is 404 |
+| `/api/brand` | GET, POST | hq (viewer read-only) | P4 | built: launch `{brand_name, name, prompt, prize, hours, session_paid_by, brand_pays_cents, venue_share_bps, booths}`, `{end}`, `{new_report_link}`; 409 `booth_busy` leaves nothing running |
+| `/brand/<token>`, `/api/report/<token>` | GET | none (the token is the key) | P4 | built: the sponsor's report holds counts only; the token is stored as a sha256 and shown once |
+| `/api/venue/flyer`, `/api/contest/flyer` | POST, GET | venue (own contest), pass `c` | P4 | built: a JPEG up to 1.5 MB, checked by its first bytes; a contest with none gets a drawn one |
+| `/admin`, `/admin/demo`, `/api/admin/*`, `/api/demo` | | hq (viewer read-only) | P5 | built: see "Headquarters" |
 
-Front-end stubs the owner replaces: `public/js/heartbeat.js` (P5), `public/js/venue-contest.js` (P4).
+Front-end stub the owner replaces: `public/js/venue-contest.js` (P4).
 
 ## Money, codes and sessions (P1, P2)
 
@@ -116,9 +119,59 @@ Seeding writes beat names only. A beat with no file plays a stand-in drum loop a
 
 `public/js/session/audio/`: one AudioContext, made on the START tap; a worklet stamps every block of the voice with the frame it began at, on the clock the beat plays from. The voice is moved back by the output, base and input delay the browser reports plus `calibration_ms`. **`calibration_ms` is 0 until someone measures it on the real iPad and headphones**: record the click beat once with the microphone against a headphone cup, and set the leftover delay for that booth (`scope` `booth:<id>`).
 
-Known gap, deliberate: `/api/device/pair` and `/api/device/heartbeat` have no rate limit yet (P5 owns it). The heartbeat takes its booth from the device row and ignores any booth in the body.
+Limits: 200 pairings an hour for one booth, 60 check-ins a minute for one iPad (429 `slow_down`). The heartbeat takes its booth from the device row and ignores any booth in the body.
 
 **Decision (panel, 22 Dec 2026): the booth mixes the song itself** (an OfflineAudioContext, a 16-bit 44.1 kHz WAV) instead of the server the spec asks for, because Workers have no ffmpeg. The raw voice and the mix are both kept (`live/<session>/<take>-vocal.wav`, `-mix.wav`), so a server remix and a smaller AAC file can come in Phase 2.
+
+## The bar's dashboard (P3)
+
+Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api/connect` in the table above. All of it needs the bar's own account; the venue comes from the session and nothing else.
+
+| Route | Methods | Who | What |
+|---|---|---|---|
+| `/venue` | GET page | venue owner, manager | the page; it holds no data itself |
+| `/api/venue/live?view=live\|sample` | GET | owner, manager | the whole dashboard, asked every 2 seconds |
+| `/api/venue/price` `{booth, price_cents}` | POST | owner, manager | a new `prices` row from now; 400 `price_range` |
+| `/api/venue/schedule` `{booth, name, days, start, end, price_cents}` or `{stop}` | POST | owner, manager | a happy hour in the bar's time; stopping keeps the row |
+| `/api/venue/pause` `{booth, paused}` | POST | owner, manager | `booths.sales_paused` |
+| `/api/venue/contest` `{name, prompt, prize, ends}` or `{end}` | POST | owner, manager | the quick contest; 409 `already_live`; 400 `real_prize_refused` |
+| `/api/venue/song?take=&view=` | GET | owner, manager | plays a PUBLIC song of this bar; a private one is 404 |
+| `/api/connect?view=` | GET | owner only | available, on the way, paid out, the bank's state |
+| `/api/connect/onboard` `{result}`, `/api/connect/payout` `{fail?}` | POST | owner only | SIMULATED; no Stripe call exists here |
+
+- **Sessions = paid orders**, so a FREETEST or brand-paid session counts as one session and $0. Totals read the split saved on each order. "Top Barz's share" is before card fees unless the bar pays them.
+- **Live and sample** are two views of the same queries; each query takes `sample` as its own argument. P5's `scripts/sample.mjs` fills the sample side.
+- **`sponsorship_lines` contract (P4):** a row with a `venue_id` is what THAT BAR earns. What the brand pays Top Barz goes in a row with `venue_id` NULL. Sponsorship is shown on its own line and is not part of a payout.
+- **Contest rules (P4):** a bar's contest is one `contests` row (`kind` `bar`); a sponsored challenge is a `campaigns` row plus a `kind` `brand` contest plus one `campaign_booths` row per booth (migration `0400_brand.sql`). A contest past `ends_at` counts as ended even while its row says `live`. `vote_events` is append-only; the leader is the song that reached its count first, then the earlier entry. The winner is written once by `settle` and confirmed once by the bar (bar contests only). A booth holds one live challenge of each data kind (sample and live-test never block each other); a refused launch ends what it wrote and answers 409 `booth_busy`. The prize is always a demo prize; a real one is refused (400 `real_prize_refused`).
+- **Brand-paid sessions:** the checkout shows $0, takes no promo code (409 `brand_pays`), and `fulfil(..., payment_kind: "brand")` writes one order and one `sponsorship_lines` row (unique on `order_id`, so a repeat writes nothing). A campaign that cannot be read refuses the session (`FULFIL_BRAND_NO_CAMPAIGN`); it is never given for free.
+- **What a sponsor and a voter can see:** the report holds counts, the top songs by the name the singer gave, and spend. Never an email, a phone or a voter. A voter's email is stored only on their vote; the singer's order email is used only to stop a person voting for their own song.
+- **The simulator is never a production path.** `paymentsMode(env)` is `stripe_test` with a test key, `simulated` with none outside production, and `not_set_up` in production (`APP_ENV` `production`) whatever the keys: `/api/checkout/pay` answers 409 `payments_not_set_up`, `/api/checkout/simulate` answers 409 `simulator_off`, and the pay page says "Payments are not set up yet. Nothing was charged." (`tests/payments-env.test.mjs`). Taking real money later needs a Top Barz Stripe account of its own (one Stripe account per business); today's test charges use a shared test account.
+- **Payouts** are worked out when someone looks (no cron): a simulated payout is `pending` until `settles_at` (`sim_payout_seconds`), then becomes `settles_as`. The amount is computed inside the INSERT, so two taps pay once. `connect_accounts.state` holds `not_connected`, `more_info_needed` or `ready`; `paid` and `failed` are read from the latest payout.
+- `boothStatus()` reads the one health rule, `reachability()` in `functions/_lib/health/rules.js`, like the door and headquarters.
+
+## Headquarters, health and test controls (P5)
+
+| Route | Methods | Who | What |
+|---|---|---|---|
+| `/admin`, `/admin/demo` | GET page | hq | the pages hold no data |
+| `/api/admin/overview?range=today\|week\|month\|all\|custom&from=&to=&view=live\|sample` | GET | hq | the front page, asked every 3 seconds |
+| `/api/admin/booth?slug=` | GET | hq | health, checks, commands, timeline, visits (a viewer gets no email and no code) |
+| `/api/admin/check` `{booth}` | POST | owner, support | RUN FULL CHECK, kept in `diagnostic_runs` |
+| `/api/admin/command` `{booth, type, confirmed?}` | POST | owner, support | the fixed list in `_lib/admin/commands.js`; 409 `confirm_first`, `someone_inside`, `booth_in_use` |
+| `/api/admin/order` `{order, action, reason, confirmed?}` | POST | owner, support | `new_code`; `refund` is owner only and SIMULATED |
+| `/api/admin/songs`, `/song` `{take, action}`, `/listen` `{take, reason}`, `/audio` | | hq (writes: owner, support) | a private song plays only after a reason from the list is written down; the link lasts 10 minutes for that account |
+| `/api/admin/locations`, `/location` | | hq (writes: owner, support) | contacts, details, repairs; a Wi-Fi password is refused |
+| `/api/demo` | GET, POST `{action}` | hq (reset: owner) | `reset`, `sample_load`, `sample_clear`, `simulate`, `contest`, `votes`, `challenge`; each asks the test-mode guard again |
+
+- **One health rule**: `functions/_lib/health/rules.js`. Worked out when someone looks (no cron); looking also opens and closes `incidents`, one alert per problem. Test mode checks in every 10 seconds and is Down after 60 (`health_rules.test_mode` in the seed file).
+- **A booth page that closes says so** and the booth is Down at once. Going to the iPad's own pay page is not closing: that page keeps checking in. A late goodbye from a page that was reloaded is ignored.
+- **Green needs a measurement.** Simulated, unavailable and unmeasured parts are never green.
+- **Simulated faults run the real paths** (`booth_sims`): a stuck upload is refused by the upload route until Retry, a failed email is written down as failed until Resend, an offline booth or failing payments stop sales at the door. The action that would fix the real one clears it.
+- **Commands** go sent, received, finished or failed, and fail after 5 minutes unanswered so none is replayed later. None can keep a person inside.
+- **Songs are named by their take** in every admin answer: the song id is the customer's private link.
+- **Sample data** comes from the seed file's `sample_booths` and `sample_history`, kept in `meta.sample_spec` when seeding, so `/admin/demo` can load and clear it. Made-up booths are `active = 0`: no door, pay page or iPad opens one.
+- **Reset** deletes every `is_sample = 0` row and the `live/` files. It keeps booths, accounts, pairings, check-ins, the audit log and the email log (it holds the daily limit).
+- Headquarters' days are New York days and weeks start Monday.
 
 ## Tests
 

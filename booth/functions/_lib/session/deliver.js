@@ -3,6 +3,7 @@ import { makePass } from "../core/auth.js";
 import { recordEvent } from "../core/events.js";
 import { sendMail } from "../core/mail.js";
 import { requireIntSetting } from "../core/settings.js";
+import { simsAt } from "../health/db.js";
 import { claimSend, setSongEmail } from "./db.js";
 import { songEmail } from "./rules.js";
 
@@ -19,7 +20,8 @@ export async function deliverSong(env, { song, session, origin, now = new Date()
   let status = "failed";
   try {
     const { url, days } = await songLink(env, song, origin, now);
-    status = (await sendMail(env, { to: session.customer_email, ...songEmail({ name: session.customer_name, title: song.title, venue_name: song.venue_name, url, days }), is_sample: song.is_sample, now })).status;
+    // The simulated "song not delivered" fault sends nothing and is written down as failed, like a real refusal.
+    if (!(await simsAt(env, song.booth_id)).includes("song_not_delivered")) status = (await sendMail(env, { to: session.customer_email, ...songEmail({ name: session.customer_name, title: song.title, venue_name: song.venue_name, url, days }), is_sample: song.is_sample, now })).status;
   } finally {
     await setSongEmail(env, song.id, status, status === "accepted" ? now.toISOString() : null);
   }

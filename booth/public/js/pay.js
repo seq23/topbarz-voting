@@ -18,6 +18,7 @@ function stopped(message, venue) {
 
 function form(o) {
   let price = o.checkout.price_cents;
+  if (o.payments === "not_set_up" && price > 0) return draw(title(o.booth.venue_name), h("p", { class: "notice", role: "status" }, "Payments are not set up yet. Nothing was charged."));
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const say = (m) => { error.textContent = m || ""; error.hidden = !m; };
   const word = () => (price === 0 ? "Get my code, free" : o.payments === "simulated" ? `Pay ${money(price)}` : `Pay ${money(price)} with Apple Pay or card`);

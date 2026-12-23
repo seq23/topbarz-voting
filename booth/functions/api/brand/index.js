@@ -1,0 +1,44 @@
+// HQ only (the route policy gates /api/brand to HQ accounts; a read-only HQ viewer cannot write).
+// GET: the challenges and how they stand. POST {...}: launch one. POST {end: <campaign>}: end it now.
+// POST {new_report_link: <campaign>}: a fresh report address (the old one stops working).
+import { audit } from "../../_lib/core/db.js";
+import { json, readJson } from "../../_lib/core/http.js";
+import { methods } from "../../_lib/core/router.js";
+import { activeBooths, challengeList, endCampaign, setReportHash } from "../../_lib/contest/db.js";
+import { hashReportToken, launchChallenge, newReportToken, readChallenge } from "../../_lib/contest/brand.js";
+
+const refuse = (error, status, message) => json({ ok: false, error, message }, status);
+const who = (data) => ({ actor_account_id: data?.auth?.acct?.id ?? null, actor_role: data?.auth?.acct?.role ?? "gate" });
+
+async function get({ env }) {
+  const [rows, booths] = await Promise.all([challengeList(env), activeBooths(env)]);
+  return json({ ok: true, mode: "test", challenges: rows.map((r) => ({ ...r, booths: r.booths ? r.booths.split(", ") : [] })), booths });
+}
+
+async function post({ request, env, data }) {
+  const body = await readJson(request);
+  if (body.error) return refuse(body.error, body.error === "too_large" ? 413 : 400, "That could not be read. Try again.");
+  const now = new Date();
+  const iso = now.toISOString();
+  if (body.value.end !== undefined) {
+    const id = String(body.value.end);
+    if (!(await endCampaign(env, id, iso))) return refuse("not_live", 409, "That challenge is not running.");
+    await audit(env, { ...who(data), action: "brand_ended", target: id });
+    return json({ ok: true });
+  }
+  if (body.value.new_report_link !== undefined) {
+    const id = String(body.value.new_report_link);
+    const token = newReportToken();
+    if (!(await setReportHash(env, id, await hashReportToken(token)))) return refuse("not_found", 404, "That challenge was not found.");
+    await audit(env, { ...who(data), action: "brand_report_link_renewed", target: id });
+    return json({ ok: true, report_path: `/brand/${token}` });
+  }
+  const wanted = readChallenge(body.value);
+  if (wanted.error) return refuse(wanted.error, 400, wanted.message);
+  const made = await launchChallenge(env, wanted.value, now);
+  if (made.error) return refuse(made.error, made.error === "booth_busy" ? 409 : 400, made.message);
+  await audit(env, { ...who(data), action: "brand_launched", target: made.value.campaign_id, detail: { booths: wanted.value.booths, hours: wanted.value.hours, paid_by: wanted.value.session_paid_by } });
+  return json({ ok: true, ...made.value, report_note: "Shown once. Keep it; the page never shows it again." });
+}
+
+export const onRequest = methods({ GET: get, POST: post });

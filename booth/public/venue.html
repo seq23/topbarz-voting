@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<title>Top Barz booth: your bar</title>
+<link rel="stylesheet" href="/css/booth.css">
+<link rel="stylesheet" href="/css/venue.css">
+<link rel="stylesheet" href="/css/contest.css">
+</head>
+<body>
+<main class="shell venue">
+  <header class="v-head">
+    <h1 class="shell-title" data-venue>Your bar</h1>
+    <p class="v-fresh" data-fresh role="status">Loading.</p>
+  </header>
+  <div class="v-switch" role="group" aria-label="Which numbers to show">
+    <button type="button" data-view="live" aria-pressed="true">Live test data</button>
+    <button type="button" data-view="sample" aria-pressed="false">Sample data</button>
+  </div>
+  <p class="v-sample" data-sample-note hidden>SAMPLE DATA: made-up numbers. None of this happened.</p>
+
+  <section aria-labelledby="t-money">
+    <h2 id="t-money">Money made</h2>
+    <div class="v-totals" data-totals></div>
+    <p class="v-small" data-split></p>
+    <ul class="v-small" data-sponsors></ul>
+  </section>
+
+  <section aria-labelledby="t-feed">
+    <h2 id="t-feed">Right now</h2>
+    <ul data-status></ul>
+    <ol class="v-feed" data-feed aria-live="polite"></ol>
+  </section>
+
+  <section aria-labelledby="t-hours">
+    <h2 id="t-hours">Busiest hours</h2>
+    <p data-busiest></p>
+    <div class="v-hours" data-hours aria-hidden="true"></div>
+    <p class="v-small">Last 30 days, in your bar's time.</p>
+  </section>
+
+  <section aria-labelledby="t-song">
+    <h2 id="t-song">Top song</h2>
+    <p data-song></p>
+    <audio controls preload="none" data-player aria-label="Top song" hidden></audio>
+  </section>
+
+  <div data-actions>
+    <section aria-labelledby="t-price">
+      <h2 id="t-price">Change the price</h2>
+      <div data-prices></div>
+    </section>
+    <section aria-labelledby="t-contest">
+      <h2 id="t-contest">Quick contest</h2>
+      <div data-contest></div>
+    </section>
+  </div>
+
+  <section aria-labelledby="t-paid" data-paid hidden>
+    <h2 id="t-paid">Get paid</h2>
+    <p class="sim-label">SIMULATED: no real bank, no real money</p>
+    <div data-payout></div>
+  </section>
+</main>
+<script type="module" src="/js/venue.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<title>Top Barz headquarters</title>
+<link rel="stylesheet" href="/css/booth.css">
+<link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+<header class="a-top">
+  <h1>Headquarters</h1>
+  <nav aria-label="Headquarters"><a href="#/">Booths</a><a href="#/songs">Songs</a><a href="#/locations">Locations</a><a href="/admin/demo">Test controls</a></nav>
+</header>
+<main class="a-main">
+  <div class="a-controls">
+    <label class="a-pick"><span>Dates</span><select data-range><option value="today">Today</option><option value="week" selected>This week</option><option value="month">This month</option><option value="all">All time</option><option value="custom">Custom</option></select></label>
+    <label class="a-pick"><span>Data</span><select data-view><option value="live" selected>Live test data</option><option value="sample">Sample data</option></select></label>
+    <span class="a-custom" data-custom hidden><label class="a-pick"><span>From</span><input type="date" data-from></label><label class="a-pick"><span>To</span><input type="date" data-to></label></span>
+  </div>
+  <p class="a-sample" data-sample hidden>SAMPLE DATA: made-up booths and sales</p>
+  <p class="form-error" data-error role="alert" hidden></p>
+  <div data-page><p>Loading.</p></div>
+</main>
+<dialog class="a-dialog" data-dialog aria-labelledby="ask-title"></dialog>
+<p class="a-toast" data-toast role="status" hidden></p>
+<script type="module" src="/js/admin.js"></script>
+</body>
+</html>

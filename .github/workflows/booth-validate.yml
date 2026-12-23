@@ -54,7 +54,7 @@ jobs:
         run: npm run -s e2e:prepare
       - name: Browsers
         run: npx playwright install --with-deps chromium webkit
-      - name: Journeys (gate, pay, door, record, song link)
+      - name: Journeys (gate, pay, door, record, song link, bar, headquarters)
         run: npm run test:e2e
 
   walk:

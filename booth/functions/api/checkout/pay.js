@@ -30,6 +30,7 @@ async function post(context) {
     await fulfil(env, { checkout_id: checkout.id, payment_kind: checkout.price_source === "brand" ? "brand" : "freetest" });
     return json({ ok: true, next: "code" });
   }
+  if (paymentsMode(env) === "not_set_up") return json({ ok: false, error: "payments_not_set_up", message: "Payments are not set up yet. Nothing was charged." }, 409);
   if (paymentsMode(env) === "simulated") return json({ ok: true, next: "simulate" });
   let session;
   try {

@@ -8,7 +8,7 @@ import { paymentsMode, signPayload } from "../../_lib/pay/stripe.js";
 
 async function post(context) {
   const { env } = context;
-  if (paymentsMode(env) !== "simulated") return json({ ok: false, error: "simulator_off", message: "Payments go through Stripe." }, 409);
+  if (env.APP_ENV === "production" || paymentsMode(env) !== "simulated") return json({ ok: false, error: "simulator_off", message: env.APP_ENV === "production" ? "Payments are not set up yet. Nothing was charged." : "Payments go through Stripe." }, 409);
   const found = await loadOpenCheckout(context);
   if (found.response) return found.response.status === 409 ? json({ ok: true, next: "code" }) : found.response; // paid already: a second tap changes nothing
   const { checkout } = found;

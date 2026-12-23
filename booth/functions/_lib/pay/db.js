@@ -26,9 +26,9 @@ export async function promoByCode(env, code, venue_id) {
 
 export async function insertCheckout(env, c) {
   await env.DB.prepare(
-    `INSERT INTO checkouts (id, booth_id, venue_id, order_id, code_id, price_cents, price_source, state, created_at, expires_at, is_sample)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'open', ?8, ?9, ?10)`,
-  ).bind(c.id, c.booth_id, c.venue_id, c.order_id, c.code_id, c.price_cents, c.price_source, c.created_at, c.expires_at, c.is_sample).run();
+    `INSERT INTO checkouts (id, booth_id, venue_id, order_id, code_id, price_cents, price_source, state, created_at, expires_at, is_sample, campaign_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'open', ?8, ?9, ?10, ?11)`,
+  ).bind(c.id, c.booth_id, c.venue_id, c.order_id, c.code_id, c.price_cents, c.price_source, c.created_at, c.expires_at, c.is_sample, c.campaign_id ?? null).run();
 }
 
 export async function checkoutById(env, id) {
@@ -37,7 +37,7 @@ export async function checkoutById(env, id) {
 
 // A price can change by promo only while nothing has been sent to Stripe for it.
 export async function setCheckoutPromo(env, id, { price_cents, promo_code }) {
-  const r = await env.DB.prepare("UPDATE checkouts SET price_cents = ?2, price_source = 'promo', promo_code = ?3 WHERE id = ?1 AND state = 'open' AND stripe_session_id IS NULL").bind(id, price_cents, promo_code).run();
+  const r = await env.DB.prepare("UPDATE checkouts SET price_cents = ?2, price_source = 'promo', promo_code = ?3 WHERE id = ?1 AND state = 'open' AND stripe_session_id IS NULL AND price_source != 'brand'").bind(id, price_cents, promo_code).run();
   return r.meta.changes === 1;
 }
 
@@ -64,7 +64,7 @@ export async function orderWithCode(env, order_id) {
 
 // One transaction: the order, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
 // live at this booth) rolls all of it back and throws; fulfil() then looks at which it was.
-export async function insertPaidOrder(env, { order, code, consents, checkout_id, now }) {
+export async function insertPaidOrder(env, { order, code, consents, checkout_id, now, sponsorship = null }) {
   const o = order;
   await env.DB.batch([
     env.DB.prepare(
@@ -78,5 +78,15 @@ export async function insertPaidOrder(env, { order, code, consents, checkout_id,
     ...consents.map((c) => env.DB.prepare("INSERT INTO consents (id, order_id, venue_id, kind, wording_hash, wording, version, given, source, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'checkout', ?9, ?10)")
       .bind(c.id, o.id, o.venue_id, c.kind, c.wording_hash, c.wording, c.version, c.given, now, o.is_sample)),
     env.DB.prepare("UPDATE checkouts SET state = 'paid' WHERE id = ?1").bind(checkout_id),
+    // A brand-paid session also writes its sponsorship line, in this same transaction: the order and its line stand together or not at all.
+    // The unique index on order_id means one order can never earn the bar two lines.
+    ...(sponsorship ? [env.DB.prepare(
+      `INSERT INTO sponsorship_lines (id, campaign_id, venue_id, booth_id, label, amount_cents, brand_cents, order_id, created_at, is_sample)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+    ).bind(sponsorship.id, sponsorship.campaign_id, o.venue_id, o.booth_id, sponsorship.label, sponsorship.amount_cents, sponsorship.brand_cents, o.id, now, o.is_sample)] : []),
   ]);
+}
+
+export async function campaignById(env, id) {
+  return env.DB.prepare("SELECT id, brand_name, brand_pays_cents, venue_share_bps, session_paid_by, status FROM campaigns WHERE id = ?1").bind(id).first();
 }

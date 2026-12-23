@@ -12,7 +12,7 @@ This file is the contract the five build PRs (P1 to P5) share. Change a row here
 | `staging.topbarz-booth.pages.dev` and every PR preview | D1 `topbarz-booth-preview`, R2 `topbarz-booth-media-preview` | `BOOTH_MODE=test`, behind the booth password |
 | `npm run dev` | `wrangler pages dev` on a local D1 | test, with a non-secret local password from the dev script |
 
-Deploys: `booth-validate.yml` (tests, browser journeys, a PR preview) and `booth-deploy.yml` (staging on a green `main`; production **only** by a manual dispatch with `target=production`). The voting `validate.yml` ignores `booth/**`, so a booth-only change never runs or deploys the vote. The voting `deploy.yml` fires only when that Validate finishes on `main`, and GitHub allows no paths filter on that trigger, so it carries no edit.
+Deploys: `booth-validate.yml` (tests, browser journeys, a PR preview) and `booth-deploy.yml` (staging on a green `main`; production **only** by a manual dispatch from `main` with `target=production`). The voting `validate.yml` ignores `booth/**`, so a booth-only change never runs or deploys the vote. The voting `deploy.yml` fires only when that Validate finishes on `main`, and GitHub allows no paths filter on that trigger, so it carries no edit.
 
 ## The guard (money safety)
 

@@ -145,6 +145,10 @@ test("workflows: booth runs only on booth paths; the voting workflows ignore boo
   // The production job runs only on a manual dispatch.
   const prod = deploy.slice(deploy.search(/^\s{2}production:/m));
   assert.match(prod, /github\.event_name == 'workflow_dispatch'/);
+  // ... and only from main: a dispatch from any other branch or tag skips the job.
+  const prodIf = prod.match(/^ {4}if: (.*)$/m)?.[1] || "";
+  assert.match(prodIf, /&& github\.ref == 'refs\/heads\/main'$/);
+  assert.ok(!prodIf.includes("||"), "no other way into the production job");
   assert.ok(!/topbarz-voting/.test(deploy), "the booth deploy never names the voting project");
 });
 

@@ -67,8 +67,8 @@ jobs:
           curl -s https://staging.topbarz-booth.pages.dev/api/state | grep -q BOOTH_GATE_CLOSED
 
   production:
-    # By hand only: never from a push, a pull request or the workflow_run above.
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'production'
+    # By hand only, and only from main: never from another branch or tag, a push, a pull request or the workflow_run above.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'production' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: booth-production

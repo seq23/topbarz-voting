@@ -1,0 +1,66 @@
+// Puts the dashboard's one answer together, and the words of the live feed.
+import { resolvePrice } from "../core/price.js";
+import { requireIntSetting } from "../core/settings.js";
+import * as db from "./db.js";
+import { localHour, periodStarts } from "./zone.js";
+
+const usd = (c) => `$${(c / 100).toFixed(2)}`;
+const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "Someone";
+
+export function feedLine(row) {
+  if (row.type === "song") return `${firstName(row.name)} finished a song`;
+  if (row.type === "entry") return `New contest entry${row.label ? `: ${row.label}` : ""}`;
+  if (row.kind === "brand") return `${firstName(row.name)} started a session. Sponsored by ${row.label || "a brand"}`;
+  if (row.kind === "freetest") return `${firstName(row.name)} started a free test session`;
+  return `${firstName(row.name)} paid ${usd(row.cents)}`;
+}
+
+export function busiestHours(rows, timeZone) {
+  const hours = Array(24).fill(0);
+  for (const r of rows) hours[localHour(new Date(`${r.hour}:00:00.000Z`), timeZone)] += Number(r.n);
+  return hours;
+}
+
+// Never "good" for a booth nobody has heard from. The same rule as the door's: a closing page or silence is Down.
+export function boothStatus({ paused, last, limitSeconds, now }) {
+  if (last && last.kind === "closing") return { state: "down", text: "Down: the booth page was closed" };
+  if (last && Date.parse(last.created_at) + limitSeconds * 1000 <= now.getTime()) return { state: "down", text: "Down: the booth stopped checking in" };
+  if (paused) return { state: "paused", text: "Sales are paused" };
+  if (!last) return { state: "unknown", text: "Not checked in yet" };
+  return { state: "up", text: "Open and checking in" };
+}
+
+async function boothView(env, s, booth, venue, now) {
+  const iso = now.toISOString();
+  const [base, schedules, last, limitSeconds] = await Promise.all([
+    db.basePrice(env, s, booth.id, iso), db.schedules(env, s, booth.id), db.lastCheckin(env, s, booth.id),
+    requireIntSetting(env, "health_down_after_seconds", { booth_id: booth.id, venue_id: booth.venue_id }),
+  ]);
+  const price = resolvePrice({ base_cents: base?.price_cents, schedules, now, timeZone: venue.timezone });
+  return {
+    slug: booth.slug, name: booth.name, paused: booth.sales_paused === 1, status: boothStatus({ paused: booth.sales_paused === 1, last, limitSeconds, now }),
+    price_cents: price.price_cents, base_cents: base.price_cents, schedule_now: price.source === "schedule" ? price.ref : null,
+    schedules: schedules.map(({ id, name, days, start_local, end_local, price_cents }) => ({ id, name, days, start: start_local, end: end_local, price_cents })),
+  };
+}
+
+export async function liveReport(env, s, sample, now = new Date()) {
+  const venue = await db.venueRow(env, s);
+  if (!venue) return null;
+  const from = periodStarts(now, venue.timezone);
+  const monthAgo = new Date(now.getTime() - 30 * 86400000).toISOString();
+  const [today, week, month, sponsors, hourRows, feed, song, boothRows, contest] = await Promise.all([
+    db.salesSince(env, s, sample, from.today), db.salesSince(env, s, sample, from.week), db.salesSince(env, s, sample, from.month),
+    db.sponsorSince(env, s, sample, from.month), db.salesByUtcHour(env, s, sample, monthAgo), db.feedRows(env, s, sample, 20), db.topSong(env, s, sample),
+    db.booths(env, s), db.latestContest(env, s, sample),
+  ]);
+  return {
+    now: now.toISOString(), view: sample ? "sample" : "live",
+    venue: { name: venue.name, timezone: venue.timezone, share_bps: venue.venue_share_bps, min_price_cents: venue.min_price_cents, max_price_cents: venue.max_price_cents },
+    totals: { today, week, month }, sponsors, hours: busiestHours(hourRows, venue.timezone),
+    feed: feed.map((r) => ({ type: r.type, text: feedLine(r), at: r.at })),
+    top_song: song ? { title: song.title || "Untitled", name: firstName(song.name), votes: song.votes, take: song.take } : null,
+    booths: await Promise.all(boothRows.map((b) => boothView(env, s, b, venue, now))),
+    contest: contest ? { ...contest, status: contest.status === "live" && contest.ends_at && contest.ends_at <= now.toISOString() ? "ended" : contest.status } : null,
+  };
+}

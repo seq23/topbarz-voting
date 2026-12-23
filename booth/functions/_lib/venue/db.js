@@ -1,0 +1,117 @@
+// SQL for the bar's dashboard. Every statement runs through scopedDb, so the venue is always ?1 from the signed session. Every read of
+// sales, songs, contests or payouts takes `sample` (0 or 1) as its own argument: live and sample rows can never be added together.
+import { scopedDb } from "../core/db.js";
+
+const flag = (sample) => { if (sample !== 0 && sample !== 1) throw new Error("VENUE_NEEDS_SAMPLE"); return sample; };
+const changed = (r) => r.meta.changes === 1;
+
+export const venueRow = (env, s) =>
+  scopedDb(env, s).first("SELECT v.id, v.name, v.timezone, v.venue_share_bps, v.min_price_cents, v.max_price_cents FROM venues v JOIN booths b ON b.venue_id = v.id WHERE b.venue_id = ?1 LIMIT 1");
+
+// ── Money and sessions. The split is what was SAVED on each order at sale time, never today's setting. ──
+export const salesSince = (env, s, sample, since) => scopedDb(env, s).first(
+  `SELECT COUNT(*) AS sessions, COALESCE(SUM(price_cents), 0) AS sales_cents, COALESCE(SUM(venue_cents), 0) AS venue_cents,
+          COALESCE(SUM(CASE WHEN fee_payer = 'venue' THEN fee_cents ELSE 0 END), 0) AS venue_fee_cents,
+          COALESCE(SUM(price_cents - venue_cents - CASE WHEN fee_payer = 'venue' THEN fee_cents ELSE 0 END), 0) AS platform_cents
+   FROM orders WHERE venue_id = ?1 AND is_sample = ?2 AND status = 'paid' AND created_at >= ?3`, flag(sample), since);
+
+export const sponsorSince = (env, s, sample, since) => scopedDb(env, s).all(
+  "SELECT label, SUM(amount_cents) AS amount_cents FROM sponsorship_lines WHERE venue_id = ?1 AND is_sample = ?2 AND created_at >= ?3 GROUP BY label ORDER BY label LIMIT 10", flag(sample), since);
+
+export const salesByUtcHour = (env, s, sample, since) => scopedDb(env, s).all(
+  "SELECT substr(created_at, 1, 13) AS hour, COUNT(*) AS n FROM orders WHERE venue_id = ?1 AND is_sample = ?2 AND status = 'paid' AND created_at >= ?3 GROUP BY 1", flag(sample), since);
+
+// The feed is read from the facts themselves (orders, songs, entries), so it can never say something the totals do not.
+export const feedRows = (env, s, sample, limit) => scopedDb(env, s).all(
+  `SELECT * FROM (
+     SELECT 'sale' AS type, o.customer_name AS name, o.price_cents AS cents, o.payment_kind AS kind, c.brand_name AS label, o.created_at AS at
+       FROM orders o LEFT JOIN campaigns c ON c.id = o.campaign_id WHERE o.venue_id = ?1 AND o.is_sample = ?2 AND o.status = 'paid'
+     UNION ALL
+     SELECT 'song', o.customer_name, NULL, NULL, NULL, g.created_at
+       FROM songs g JOIN sessions x ON x.id = g.session_id JOIN orders o ON o.id = x.order_id WHERE g.venue_id = ?1 AND g.is_sample = ?2 AND g.deleted_at IS NULL
+     UNION ALL
+     SELECT 'entry', NULL, NULL, NULL, k.name, e.entered_at
+       FROM contest_entries e JOIN contests k ON k.id = e.contest_id WHERE e.venue_id = ?1 AND e.is_sample = ?2
+   ) ORDER BY at DESC, type ASC LIMIT ?3`, flag(sample), limit);
+
+// Only a song its singer made public is ever named or played here. The song's own id is its private link, so it never leaves the server.
+const PUBLIC_SONG = "g.venue_id = ?1 AND g.is_sample = ?2 AND g.visibility = 'public' AND g.deleted_at IS NULL AND t.mix_key IS NOT NULL";
+export const topSong = (env, s, sample) => scopedDb(env, s).first(
+  `SELECT g.title, o.customer_name AS name, g.take_id AS take,
+          (SELECT COUNT(*) FROM contest_entries e JOIN vote_events v ON v.entry_id = e.id WHERE e.song_id = g.id AND v.active = 1 AND v.is_sample = ?2) AS votes
+   FROM songs g JOIN takes t ON t.id = g.take_id JOIN sessions x ON x.id = g.session_id JOIN orders o ON o.id = x.order_id
+   WHERE ${PUBLIC_SONG} ORDER BY votes DESC, g.created_at DESC LIMIT 1`, flag(sample));
+export const publicSongKey = (env, s, sample, take) => scopedDb(env, s).first(
+  `SELECT t.mix_key FROM songs g JOIN takes t ON t.id = g.take_id WHERE ${PUBLIC_SONG} AND g.take_id = ?3 LIMIT 1`, flag(sample), take);
+
+// ── Booths, prices and happy hours ──
+export const booths = (env, s) => scopedDb(env, s).all("SELECT id, venue_id, slug, name, sales_paused FROM booths WHERE venue_id = ?1 AND active = 1 ORDER BY name LIMIT 50");
+
+export const basePrice = (env, s, booth_id, now) => scopedDb(env, s).first(
+  `SELECT p.price_cents FROM prices p JOIN booths b ON b.id = p.booth_id WHERE b.venue_id = ?1 AND b.id = ?2 AND p.effective_from <= ?3
+   ORDER BY p.effective_from DESC, p.created_at DESC LIMIT 1`, booth_id, now);
+
+export const schedules = (env, s, booth_id) => scopedDb(env, s).all(
+  `SELECT h.id, h.name, h.days, h.start_local, h.end_local, h.price_cents, h.active FROM price_schedules h JOIN booths b ON b.id = h.booth_id
+   WHERE b.venue_id = ?1 AND b.id = ?2 AND h.active = 1 ORDER BY h.created_at LIMIT 20`, booth_id);
+
+export const lastCheckin = (env, s, booth_id) => scopedDb(env, s).first(
+  "SELECT d.kind, d.created_at FROM device_checkins d JOIN booths b ON b.id = d.booth_id WHERE b.venue_id = ?1 AND b.id = ?2 ORDER BY d.created_at DESC, d.rowid DESC LIMIT 1", booth_id);
+
+export const insertPrice = async (env, s, { id, slug, price_cents, by, now }) => changed(await scopedDb(env, s).run(
+  `INSERT INTO prices (id, booth_id, price_cents, effective_from, set_by, is_sample, created_at)
+   SELECT ?2, b.id, ?4, ?6, ?5, 0, ?6 FROM booths b WHERE b.venue_id = ?1 AND b.slug = ?3 AND b.active = 1`, id, slug, price_cents, by, now));
+
+export const insertSchedule = async (env, s, { id, slug, name, days, start, end, price_cents, now, max }) => changed(await scopedDb(env, s).run(
+  `INSERT INTO price_schedules (id, booth_id, name, days, start_local, end_local, price_cents, active, is_sample, created_at)
+   SELECT ?2, b.id, ?4, ?5, ?6, ?7, ?8, 1, 0, ?9 FROM booths b WHERE b.venue_id = ?1 AND b.slug = ?3 AND b.active = 1
+     AND (SELECT COUNT(*) FROM price_schedules h WHERE h.booth_id = b.id AND h.active = 1) < ?10`, id, slug, name, days, start, end, price_cents, now, max));
+
+export const stopSchedule = async (env, s, id) => changed(await scopedDb(env, s).run(
+  "UPDATE price_schedules SET active = 0 WHERE id = ?2 AND active = 1 AND booth_id IN (SELECT id FROM booths WHERE venue_id = ?1)", id));
+
+export const setPaused = async (env, s, slug, paused) => changed(await scopedDb(env, s).run(
+  "UPDATE booths SET sales_paused = ?3 WHERE venue_id = ?1 AND slug = ?2 AND active = 1", slug, paused ? 1 : 0));
+
+// ── The quick contest. One live contest per bar, checked and written in one statement. ──
+export const latestContest = (env, s, sample) => scopedDb(env, s).first(
+  `SELECT c.id, c.name, c.prompt, c.prize_text, c.ends_at, c.status,
+          (SELECT COUNT(*) FROM contest_entries e WHERE e.contest_id = c.id) AS entries,
+          (SELECT COUNT(*) FROM vote_events v WHERE v.contest_id = c.id AND v.active = 1) AS votes
+   FROM contests c WHERE c.venue_id = ?1 AND c.is_sample = ?2 AND c.kind = 'bar' AND c.status IN ('live', 'ended') ORDER BY c.created_at DESC LIMIT 1`, flag(sample));
+
+export const insertContest = async (env, s, { id, name, prompt, prize_text, ends_at, now }) => changed(await scopedDb(env, s).run(
+  `INSERT INTO contests (id, venue_id, kind, name, prompt, prize_text, prize_real, winner_method, starts_at, ends_at, status, created_at, is_sample)
+   SELECT ?2, ?1, 'bar', ?3, ?4, ?5, 0, 'most_votes', ?7, ?6, 'live', ?7, 0
+   WHERE NOT EXISTS (SELECT 1 FROM contests WHERE venue_id = ?1 AND kind = 'bar' AND is_sample = 0 AND status = 'live' AND (ends_at IS NULL OR ends_at > ?7))`,
+  id, name, prompt, prize_text, ends_at, now));
+
+export const endContest = async (env, s, id, now) => changed(await scopedDb(env, s).run(
+  "UPDATE contests SET status = 'ended', ends_at = ?3 WHERE venue_id = ?1 AND id = ?2 AND kind = 'bar' AND status = 'live' AND is_sample = 0 AND (ends_at IS NULL OR ends_at > ?3)", id, now));
+
+// ── Getting paid. Nothing here can hold a bank number. ──
+export const connectRow = (env, s) => scopedDb(env, s).first("SELECT state, state_reason, simulated FROM connect_accounts WHERE venue_id = ?1");
+
+export const saveConnect = (env, s, { state, reason, now }) => scopedDb(env, s).run(
+  `INSERT INTO connect_accounts (venue_id, state, state_reason, simulated, updated_at, is_sample) VALUES (?1, ?2, ?3, 1, ?4, 0)
+   ON CONFLICT(venue_id) DO UPDATE SET state = excluded.state, state_reason = excluded.state_reason, simulated = 1, updated_at = excluded.updated_at
+   WHERE connect_accounts.venue_id = ?1`, state, reason, now);
+
+export const settlePayouts = (env, s, now) => scopedDb(env, s).run(
+  "UPDATE payout_records SET state = settles_as WHERE venue_id = ?1 AND state = 'pending' AND simulated = 1 AND settles_as IS NOT NULL AND settles_at <= ?2", now);
+
+export const balance = (env, s, sample) => scopedDb(env, s).first(
+  `SELECT (SELECT COALESCE(SUM(venue_cents), 0) FROM orders WHERE venue_id = ?1 AND is_sample = ?2 AND status = 'paid') AS earned_cents,
+          (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records WHERE venue_id = ?1 AND is_sample = ?2 AND state = 'pending') AS on_the_way_cents,
+          (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records WHERE venue_id = ?1 AND is_sample = ?2 AND state = 'paid') AS paid_out_cents`, flag(sample));
+
+export const recentPayouts = (env, s, sample) => scopedDb(env, s).all(
+  "SELECT amount_cents, state, simulated, CASE WHEN state = 'failed' THEN failure_reason END AS failure_reason, created_at FROM payout_records WHERE venue_id = ?1 AND is_sample = ?2 ORDER BY created_at DESC, rowid DESC LIMIT 5", flag(sample));
+
+// The amount is worked out inside the same statement that writes it, so two taps can never pay one dollar out twice.
+export const insertPayout = async (env, s, { id, settles_at, settles_as, failure_reason, now }) => changed(await scopedDb(env, s).run(
+  `INSERT INTO payout_records (id, venue_id, amount_cents, state, simulated, failure_reason, created_at, is_sample, settles_at, settles_as)
+   SELECT ?2, ?1, b.free, 'pending', 1, ?5, ?6, 0, ?3, ?4 FROM (
+     SELECT (SELECT COALESCE(SUM(venue_cents), 0) FROM orders WHERE venue_id = ?1 AND is_sample = 0 AND status = 'paid')
+          - (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records WHERE venue_id = ?1 AND is_sample = 0 AND state IN ('pending', 'paid')) AS free) b
+   WHERE b.free > 0 AND EXISTS (SELECT 1 FROM connect_accounts WHERE venue_id = ?1 AND state = 'ready')`, id, settles_at, settles_as, failure_reason, now));

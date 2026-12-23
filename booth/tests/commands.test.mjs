@@ -82,7 +82,7 @@ test("a stuck upload is really stuck: found, retried from headquarters, delivere
   await pad.beat();
   const s = await me.enter();
   await owner.post("/api/demo", { action: "simulate", booth: "sample", kind: "upload_stuck" });
-  const take = (await me.take(s)).body.take.id;
+  const take = (await me.take(s)).body.take;
   for (const part of ["vocal", "mix"]) assert.equal((await me.upload(s, take, part, wav())).body.error, "sim_upload_stuck");
   await me.post("/api/session/song", { session: s.session, take, title: "Stuck One" });
   assert.equal((await me.post("/api/session/send", { session: s.session })).body.status, "waiting_upload");

@@ -80,7 +80,7 @@ test("a private song plays only with a reason from the list, written down first,
   const { owner, support } = await team(env);
   const me = await customer(env);
   const s = await me.enter();
-  const take = (await me.take(s)).body.take.id;
+  const take = (await me.take(s)).body.take;
   for (const part of ["vocal", "mix"]) await me.upload(s, take, part, wav());
   await me.post("/api/session/song", { session: s.session, take, title: "Mine" });
   const listed = await owner.get("/api/admin/songs");
@@ -102,7 +102,7 @@ test("the simulated 'song not delivered' really fails, shows up, and Resend send
   const { owner } = await team(env);
   const me = await customer(env);
   const s = await me.enter();
-  const take = (await me.take(s)).body.take.id;
+  const take = (await me.take(s)).body.take;
   for (const part of ["vocal", "mix"]) await me.upload(s, take, part, wav());
   await me.post("/api/session/song", { session: s.session, take, title: "Lost" });
   await owner.post("/api/demo", { action: "simulate", booth: "sample", kind: "song_not_delivered" });

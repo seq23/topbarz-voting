@@ -31,7 +31,7 @@ test("reset asks first, is the owner's, removes live test rows and files only, a
   const pad = await ipad(env);
   await run(owner, { action: "sample_load" });
   const s = await me.enter();
-  const take = (await me.take(s)).body.take.id;
+  const take = (await me.take(s)).body.take;
   for (const part of ["vocal", "mix"]) await me.upload(s, take, part, wav());
   await me.post("/api/session/song", { session: s.session, take, title: "Gone soon" });
   await me.leave(s.session);
@@ -96,7 +96,7 @@ test("a test contest switches on and off; five test votes are marked and count f
   const me = await customer(env);
   assert.ok((await me.door()).contest);
   const s = await me.enter();
-  const take = (await me.take(s)).body.take.id;
+  const take = (await me.take(s)).body.take;
   await me.post("/api/session/song", { session: s.session, take, title: "Vote me" });
   await env.DB.prepare("INSERT INTO contest_entries (id, contest_id, song_id, venue_id, entered_at, is_sample) SELECT 'e1', c.id, g.id, g.venue_id, ?1, 0 FROM contests c, songs g").bind(new Date().toISOString()).run();
   assert.equal((await run(owner, { action: "votes", booth: "sample" })).status, 200);

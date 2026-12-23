@@ -4,6 +4,7 @@
 // page asks an unconfirmed voter to confirm; 13 Dec 2026), and `held`: whether their likes wait for
 // that code outside the party too (let in without one). 401 means: show the gate again.
 import { HttpError, json, route } from "../_lib/http.js";
+import { verificationStatus } from "../_lib/config.js";
 import { likesHeld } from "../_lib/tally.js";
 import { requireVoter } from "../_lib/token.js";
 import { firstName } from "../_lib/validate.js";
@@ -18,6 +19,6 @@ export const onRequest = route({
     ]);
     const voter = voterRes.results[0];
     if (!voter) throw new HttpError(401, "invalid_token", "Sign in again to continue.");
-    return json({ voter: { first_name: firstName(voter.name) }, liked: likedRes.results.map((r) => r.slug), confirmed: voter.verified === 1, held: voter.verified !== 1 && likesHeld(voter) });
+    return json({ voter: { first_name: firstName(voter.name) }, liked: likedRes.results.map((r) => r.slug), confirmed: voter.verified === 1, held: likesHeld(voter, { codesOn: verificationStatus(env).available }) });
   },
 });

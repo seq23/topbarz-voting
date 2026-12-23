@@ -9,7 +9,7 @@
 // ever sent to that email — the answer never says whether an email is known), 409
 // verification_off, 429 rate_limited. Every try, right or wrong, is taken atomically, so racing
 // requests cannot buy extra guesses.
-import { LIMITS, VERIFICATION, verificationStatus, votingWindow } from "../../_lib/config.js";
+import { LIMITS, VERIFICATION, verificationStatus } from "../../_lib/config.js";
 import { HttpError, ipHash, json, readJson, route } from "../../_lib/http.js";
 import { assertUnderLimit, limitStatement } from "../../_lib/ratelimit.js";
 import { HELD_REASONS } from "../../_lib/tally.js";
@@ -20,10 +20,11 @@ import { openSession } from "../voters.js";
 
 const expired = () => new HttpError(410, "code_expired", "That code has expired. Send a new one.");
 const exhausted = () => new HttpError(410, "code_exhausted", "Too many wrong tries. Send a new code.");
-// A code entered after voting has closed adds no vote (Scooter, 19 Nov 2026), so a voter who was let
-// in without one keeps their reason then, and their likes stay out of the count.
+// A voter let in without a code keeps that reason once verified: tally.js (likesHeld) then judges their
+// likes by when the code was entered, so one entered after voting closed adds no vote (Scooter,
+// 19 Nov 2026).
 const VERIFIED_SQL = `UPDATE voters SET verified = 1, verified_at = COALESCE(verified_at, ?2),
-  unverified_reason = CASE WHEN ?3 = 1 AND unverified_reason IN (${HELD_REASONS.map((r) => `'${r}'`).join(", ")}) THEN unverified_reason END WHERE id = ?1`;
+  unverified_reason = CASE WHEN unverified_reason IN (${HELD_REASONS.map((r) => `'${r}'`).join(", ")}) THEN unverified_reason END WHERE id = ?1`;
 
 export const onRequest = route({
   async POST(context) {
@@ -72,9 +73,8 @@ export const onRequest = route({
       throw new HttpError(400, "wrong_code", `That code is not right. ${left} ${left === 1 ? "try" : "tries"} left.`, { tries_left: left });
     }
 
-    const { closed } = await votingWindow(env, nowMs);
     await db.batch([
-      db.prepare(VERIFIED_SQL).bind(voter.id, new Date(nowMs).toISOString(), closed ? 1 : 0),
+      db.prepare(VERIFIED_SQL).bind(voter.id, new Date(nowMs).toISOString()),
       db.prepare("DELETE FROM email_codes WHERE voter_id = ?1").bind(voter.id),
     ]);
     // "Returning" = this voter had been let in before (verified earlier, or let in without a code).

@@ -13,13 +13,15 @@
 // query as /team's "Download the confirmed votes" (functions/_lib/party-export.js votesSql). No name,
 // email or phone is read. Stops (exit 2) when there is no confirmed vote yet.
 // Likes from flagged voters and hidden comments are not counted. One row per voter (email is unique).
-// `likes` counts every voter who is not flagged and not waiting on a code (what the page shows, and what the rank uses);
+// `likes` counts every voter who is not flagged and not waiting on a code (what the page shows, and what the rank uses;
+// while some voter was let in without a code, the site is asked whether codes are on and when voting ends);
 // `likes_verified` is the part of it from voters who entered an email code. `verified` is "yes",
 // or "no (<why>)": before_verification, pending (sent a code, never let in), mail_budget,
 // mail_error, verification_off.
 import fs from "node:fs";
 import path from "node:path";
-import { computeTally, likesHeld } from "../functions/_lib/tally.js";
+import { HELD_REASONS, computeTally, likesHeld } from "../functions/_lib/tally.js";
+import { SITE_ORIGIN } from "../public/js/site.js";
 import { PARTY_TRACK_PREFIX } from "../functions/_lib/party.js";
 import { PARTY_END_KEY, PARTY_VOTING_ENDS_AT } from "../functions/_lib/config.js";
 import { ROOT, d1, parseArgs, stopOnError, targets } from "./lib/cf.mjs";
@@ -55,7 +57,24 @@ export function entryMembersCsv(rows) {
 }
 export const ENTRIES_SQL = "SELECT e.id, e.first_name, e.last_name, e.city, e.email, e.phone, e.instagram, e.track_title, e.in_group, e.rules_agreed_at, e.created_at, u.file_name FROM entries e JOIN entry_uploads u ON u.id = e.upload_id ORDER BY e.id";
 // Which like events the tally takes (the party's rule, else the one the page counts by).
-export const tallyCounts = (e, { party, partyEnd }) => (party ? partyCounts(e, partyEnd) : !likesHeld(e));
+export const tallyCounts = (e, { party, partyEnd, codesOn, endsAtMs }) => (party ? partyCounts(e, partyEnd) : !likesHeld(e, { codesOn, endsAtMs }));
+
+const SITE = { production: SITE_ORIGIN, preview: "https://staging.topbarz-voting.pages.dev", local: "http://localhost:8788" };
+// What the page counts by outside the party: whether codes are on, and when voting ends. This script
+// cannot see the site's settings, so it asks the site; an answer it cannot read stops the export.
+export async function siteVoting(url, get = fetch) {
+  let body = null;
+  try {
+    const res = await get(`${url}/api/state`);
+    if (res.ok) body = await res.json();
+  } catch { /* unread: refused below */ }
+  const codesOn = body?.verification?.available;
+  const endsAtMs = body?.voting_ends_at === null ? Infinity : Date.parse(body?.voting_ends_at);
+  if (typeof codesOn !== "boolean" || Number.isNaN(endsAtMs)) {
+    throw new Error(`could not read from ${url} whether codes are on and when voting ends, so the tally cannot be counted. Nothing written.`);
+  }
+  return { codesOn, endsAtMs };
+}
 // A party like counts: its voter entered a code, before the end, and the like itself is before it.
 export function partyCounts(e, endsAt = PARTY_VOTING_ENDS_AT) {
   const end = Date.parse(endsAt ?? "");
@@ -96,7 +115,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // The end is the team's saved one when they moved it on /team (party_window_changes), else the default.
   const savedEnd = args.party ? (await d1(target, `SELECT value FROM settings WHERE key = '${PARTY_END_KEY}'`))[0]?.value : null;
   const partyEnd = partyEndFrom(savedEnd);
-  const events = (await d1(target, "SELECT e.id, e.track_id, e.action, e.created_at, v.verified, v.verified_at, v.unverified_reason FROM like_events e JOIN voters v ON v.id = e.voter_id WHERE v.flagged = 0 ORDER BY e.id")).filter((e) => tallyCounts(e, { party: args.party, partyEnd }));
+  const liked = await d1(target, "SELECT e.id, e.track_id, e.action, e.created_at, v.verified, v.verified_at, v.unverified_reason FROM like_events e JOIN voters v ON v.id = e.voter_id WHERE v.flagged = 0 ORDER BY e.id");
+  const site = !args.party && liked.some((e) => HELD_REASONS.includes(e.unverified_reason)) ? await siteVoting(SITE[args.env]) : {};
+  const events = liked.filter((e) => tallyCounts(e, { party: args.party, partyEnd, ...site }));
   const commentRows = await d1(target, "SELECT track_id, COUNT(*) AS n FROM comments WHERE hidden = 0 GROUP BY track_id");
   const voters = await d1(target, "SELECT name, email, city, marketing_opt_in, created_at, flagged, flag_reason, verified, unverified_reason FROM voters ORDER BY created_at, id");
   const entries = await d1(target, ENTRIES_SQL);

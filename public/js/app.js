@@ -362,7 +362,7 @@ const gate = createGate({
       card.like = likeReduce(card.like, { type: "want", liked: action.liked !== false });
       card.renderLike();
       const result = await pumpLike(card);
-      return result.ok ? { ok: true, done: "Vote counted" } : { ok: false };
+      return result.ok ? { ok: true, done: app.held ? "Like saved" : "Vote counted" } : { ok: false };
     }
     if (action.type === "comment") {
       const result = await card.thread.post(action.payload);

@@ -5,15 +5,15 @@
 // masked): on a shared phone the code goes only to the owner's inbox, and the person holding the
 // phone learns nothing. The code is then entered at POST /api/voters/verify with the same token.
 //
-// Same rules as the gate's send (functions/_lib/verify.js): the daily budget, the 60-second resend
-// and the per-email hourly cap. Answers:
+// Same rules as the gate's send (functions/_lib/verify.js): the daily budget, one address's share of
+// it, the 60-second resend and the per-email hourly cap. Answers:
 //   { verification: "code_sent", sent, resend_in_seconds, expires_in_seconds }  (sent: false = the
 //     code sent under a minute ago is still good; nothing new went out)
 //   { verification: "confirmed" }  the email has already entered its code: nothing to do
 //   401 invalid_token, 409 verification_off, 429 resend_cooldown / code_limit,
 //   503 code_unavailable (the budget is spent, or the mail service failed: never a pass).
 import { VERIFICATION, verificationStatus } from "../../_lib/config.js";
-import { HttpError, json, route } from "../../_lib/http.js";
+import { HttpError, ipHash, json, route } from "../../_lib/http.js";
 import { requireVoter } from "../../_lib/token.js";
 import { newCode, releaseSendSlot, sendCode, storeCode, takeSendSlot } from "../../_lib/verify.js";
 
@@ -30,7 +30,7 @@ export const onRequest = route({
 
     const nowS = Math.floor(Date.now() / 1000);
     const codeSent = (sent, resendIn, expiresIn) => json({ verification: "code_sent", sent, resend_in_seconds: resendIn, expires_in_seconds: expiresIn });
-    const take = await takeSendSlot(env, voter.id, nowS);
+    const take = await takeSendSlot(env, voter.id, nowS, await ipHash(request, env));
     if (take.refused === "cooldown") {
       if (take.liveFor > 0) return codeSent(false, take.wait, take.liveFor);
       throw new HttpError(429, "resend_cooldown", `You can ask for a new code in ${take.wait} seconds.`, { retry_after_seconds: take.wait });

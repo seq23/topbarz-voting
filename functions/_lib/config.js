@@ -73,6 +73,9 @@ export const VERIFICATION = {
   maxTries: 5,
   resendCooldown: 60,
   sendsPerEmailPerHour: 3,
+  // Outside the holiday party, the voters' codes one internet address may take in any 24 hours, so
+  // one or two connections cannot use up the day's codes. Past it a voter is let in and confirms later.
+  sendsPerAddressPerDay: 20,
   // The sending domain decides inbox or spam (measured 2 Oct 2026, see RUNBOOK "Sender and spam").
   // The Resend key is tied to this one domain: change both together.
   from: "Top Barz Voting <topbarz@joinwestpeek.com>",

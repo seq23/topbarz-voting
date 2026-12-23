@@ -1,7 +1,11 @@
 // A voter let in without a code (the day's codes ran out, or the mail service failed). Outside the
-// holiday party their likes are kept, and counted once they enter their email's code.
+// holiday party their likes are kept, and counted once they enter their email's code. They wait only
+// while a code can be sent (codesOn): with codes switched off there is nothing to enter, so they count.
+// A code entered at or after `endsAtMs` (voting closed) does not count them in that vote.
 export const HELD_REASONS = ["mail_budget", "mail_error"];
-export const likesHeld = (voter) => HELD_REASONS.includes(voter.unverified_reason);
+export const likesHeld = (voter, { codesOn, endsAtMs = Infinity }) => Boolean(codesOn)
+  && HELD_REASONS.includes(voter.unverified_reason)
+  && !(voter.verified && !(Date.parse(voter.verified_at) >= endsAtMs));
 
 // The count and the tie-break, from the like events alone. Pure: used by scripts/export.mjs and
 // checked against the live SQL count in tests/likes.test.mjs.

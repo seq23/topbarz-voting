@@ -99,11 +99,18 @@ export function cookieHeader(name, value, { maxAgeSeconds, clear = false, url } 
   return parts.join("; ");
 }
 
-// Only a same-site path may be a `next` target: never //host, never a scheme, never a backslash trick.
-export function safeNext(value, fallback = "/") {
+// Only a same-site path may be a `next` target. Browsers drop tab, CR and LF from an address and read "\" as "/", so "/<tab>/host" is
+// "//host" to them: any control character or backslash is refused, then the address is parsed the way a browser would, against the
+// request's own origin. The parsed path is checked too ("/.//host" parses to "//host") and is what we send.
+export function safeNext(value, requestUrl, fallback = "/") {
   if (typeof value !== "string" || value.length > 300) return fallback;
-  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\") || /[\r\n]/.test(value)) return fallback;
-  return value;
+  if (!/^\/(?!\/)/.test(value) || /[\u0000-\u001f\u007f\\]/.test(value)) return fallback;
+  try {
+    const { origin } = new URL(requestUrl);
+    const to = new URL(value, origin);
+    if (to.origin !== origin || to.pathname.startsWith("//")) return fallback;
+    return to.pathname + to.search + to.hash;
+  } catch { return fallback; }
 }
 
 export const isApiPath = (path) => path === "/api" || path.startsWith("/api/");

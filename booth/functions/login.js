@@ -24,7 +24,7 @@ async function callerKey(request) {
 async function post({ request, env }) {
   const form = await readForm(request);
   if (!form) return back("bad");
-  const next = safeNext(form.get("next") || "/");
+  const next = safeNext(form.get("next") || "/", request.url);
   const step = form.get("step") === "account" ? "account" : "gate";
   if (!secretsConfigured(env)) return back("unconfigured", next, step);
 

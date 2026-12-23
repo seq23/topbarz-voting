@@ -1,0 +1,53 @@
+{
+  "sites": { "vote-local": "http://127.0.0.1:8788" },
+  "buy_paths": ["/"],
+  "journeys": [
+    {
+      "id": "fan-votes-from-the-qr",
+      "site": "vote-local",
+      "who": "A fan at a Top Barz show scans the QR on an iPhone, finds a song, taps the heart, gives an email, name and city, and the vote is counted (throwaway local data: scripts/walk-server.mjs)",
+      "must": true,
+      "steps": [
+        { "go": "/" },
+        { "see": "JUMP IN THE BOOTH" },
+        { "see": "Ava Walker" },
+        { "tap": "button=Like Ava Walker" },
+        { "see": "One quick step to count your vote" },
+        { "fill": { "Email": "walk-fan@example.com", "Name": "Walk Fan", "City": "Memphis" } },
+        { "tap": "button=Count my vote" },
+        { "see": "Vote counted" }
+      ]
+    },
+    {
+      "id": "fan-finds-a-song-and-sorts",
+      "site": "vote-local",
+      "who": "A fan types an artist's name into the search, sees the song, clears it, and orders the songs by Top Voted",
+      "must": true,
+      "steps": [
+        { "go": "/" },
+        { "see": "Ben Walker" },
+        { "fill": { "Find a song by artist": "Ben" } },
+        { "see": "Ben Walker" },
+        { "fill": { "Find a song by artist": "" } },
+        { "tap": "button=Top Voted" },
+        { "see": "Dee Walker" }
+      ]
+    },
+    {
+      "id": "fan-reads-the-fine-print",
+      "site": "vote-local",
+      "who": "A fan wants to know what happens to their email before they give it, and what the rules are",
+      "must": true,
+      "steps": [
+        { "go": "/" },
+        { "see": "JUMP IN THE BOOTH" },
+        { "go": "/privacy" },
+        { "see": "Privacy note" },
+        { "go": "/rules" },
+        { "see": "Official Rules" },
+        { "go": "/select" },
+        { "see": "JUMP IN THE BOOTH" }
+      ]
+    }
+  ]
+}

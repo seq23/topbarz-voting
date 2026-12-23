@@ -16,7 +16,7 @@ export const ALLOWED = [
   { name: "take-start-dropped", url: /^\/api\/session\/takes\/start$/, status: "failed", reason: "the walk drops the network once as a take begins, to read what the booth says" },
   { name: "audio-range-cancelled", url: /^\/(s\/[^/]+\/audio|media\/)/, status: "failed", type: "media", reason: "the browser cancels the audio request it no longer needs when the walk pauses the player" },
   { name: "take-blob-cancelled", url: /^(https?:\/\/[^/]+)?\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, status: "failed", type: "media", reason: "the browser cancels the load of a take's own recording (a blob address) when the walk pauses that take to try the next one" },
-  { name: "navigation-cancelled", url: /^\/(api\/session\/beat|fonts\/[^/]+\.woff2)$/, status: "failed", error: /^(Load request cancelled|net::ERR_ABORTED)$/, reason: "the browser reports a load it cancelled itself when the booth page moves on to the next screen while the beat poll or a font is still on its way" },
+  { name: "navigation-cancelled", url: /^\/(api\/session\/beat|api\/checkout\/status|fonts\/[^/]+\.woff2)$/, status: "failed", error: /^(Load request cancelled|net::ERR_ABORTED)$/, reason: "the browser reports a load it cancelled itself when the booth page moves on to the next screen or the phone leaves the pay page while the beat poll, the checkout status poll or a font is still on its way" },
 ];
 
 // The microphone is a quiet tone from a second audio context: WebKit on a build machine has no real one, and a tone is all the booth needs to hear.
@@ -72,7 +72,7 @@ export class Walk {
       if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) this.problems.push({ who, kind: "console", text: `${m.text().slice(0, 200)} (${where()}, from ${m.location().url || "no url"}; asked by ${asked.join(" | ") || "nobody"})` }); });
     // Who asked for a script the page should not need: kept so a "module script" finding names the page that made the request.
     const asked = [];
-    page.on("request", (r) => { if (/\/js\/heartbeat\.js$/.test(new URL(r.url()).pathname)) asked.push(`${r.frame()?.url?.() ?? "?"} referer=${r.headers().referer ?? "none"}`); });
+    page.on("request", async (r) => { if (/\/js\/heartbeat\.js$/.test(new URL(r.url()).pathname)) { const f = r.frame(); asked.push(`${f?.url?.() ?? "?"} scripts=${await f?.evaluate(() => [...document.scripts].map((s) => s.src.split("/").pop()).join(",")).catch(() => "?")} title=${await f?.title().catch(() => "?")}`); } });
     page.on("pageerror", (e) => this.problems.push({ who, kind: "pageerror", text: `${String(e.message).slice(0, 200)} (${where()})` }));
     page.on("response", (r) => {
       if (r.status() < 400 || new URL(r.url()).origin !== origin()) return;

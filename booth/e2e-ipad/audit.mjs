@@ -13,6 +13,11 @@ function measure({ minTap }) {
   const shown = (el) => {
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0 || el.closest("[hidden]")) return false;
+    // content inside a shut <details> is not on the screen (only its <summary> is)
+    for (let d = el.closest("details"); d; d = d.parentElement ? d.parentElement.closest("details") : null) {
+      const sum = el.closest("summary");
+      if (!d.open && !(sum && sum.parentElement === d)) return false;
+    }
     const r = rectOf(el);
     return r.width > 0 && r.height > 0;
   };

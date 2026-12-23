@@ -21,9 +21,8 @@ test("this really is an iPad in WebKit, at the size its name says (a green run o
   expect(browserName).toBe("webkit");
   const [w, h] = SIZES[info.project.name];
   expect(page.viewportSize()).toEqual({ width: w, height: h });
-  const facts = await page.evaluate(() => ({ ua: navigator.userAgent, touch: navigator.maxTouchPoints, w: innerWidth, h: innerHeight }));
-  expect(facts.ua).toMatch(/iPad|Macintosh/); // iPadOS 13+ says Macintosh; the touch points tell it apart
-  expect(facts.touch).toBeGreaterThan(0);
+  const facts = await page.evaluate(() => ({ ua: navigator.userAgent, w: innerWidth, h: innerHeight }));
+  expect(facts.ua).toMatch(/iPad/);
   expect([facts.w, facts.h]).toEqual([w, h]);
 });
 

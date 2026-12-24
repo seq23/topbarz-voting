@@ -1,0 +1,46 @@
+name: Booth on an iPad
+# The booth in WebKit at four real iPad sizes (iPad gen 7 and iPad Pro 11, upright and on their side): the customer's walk through
+# the door, pay, code, recording and keep, and the bar's dashboard. No sideways scroll, finger-sized buttons, nothing cut off or
+# covered, the primary button reachable with the keyboard up, the session alive after a reload. It runs only when the booth, these
+# tests or this file change, so it costs a few minutes on those PRs and nothing on the rest. Test logins only (booth/e2e-ipad/).
+on:
+  pull_request:
+    paths:
+      - "booth/**"
+      - ".github/workflows/booth-ipad.yml"
+  workflow_dispatch:
+concurrency:
+  group: booth-ipad-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: booth
+jobs:
+  ipad:
+    name: iPad layouts in WebKit
+    # Pinned: ubuntu-latest became 26.04, which Playwright's browser install refuses (same pin as the West Peek camera test).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: booth/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Migrate and seed the local database (placeholder sample bar, one test beat, short takes)
+        run: npm run -s e2e:prepare
+      - name: WebKit and its system libraries
+        run: npx playwright install --with-deps webkit
+      - name: Walk the booth and the bar's dashboard on each iPad
+        run: npm run test:ipad
+      - name: Keep the failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: booth-ipad-report-${{ github.run_id }}
+          path: booth/test-results/
+          retention-days: 14

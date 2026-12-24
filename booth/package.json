@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test --test-force-exit --test-concurrency=1 tests/*.test.mjs",
     "test:e2e": "playwright test --config e2e/playwright.config.mjs",
+    "test:ipad": "playwright test --config e2e-ipad/playwright.config.mjs",
     "e2e:prepare": "node e2e/prepare.mjs",
     "test:walk": "playwright test --config walk/playwright.config.mjs",
     "walk:filmstrip": "node walk/filmstrip.mjs",

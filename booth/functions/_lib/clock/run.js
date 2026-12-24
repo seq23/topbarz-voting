@@ -6,7 +6,7 @@ import { sendDue } from "../health/alerts.js";
 import { saveClockRun } from "../health/db.js";
 
 export async function tick(env, now = new Date()) {
-  const list = await booths(env, false);
+  const list = await booths(env, 0);
   const failed = [];
   for (const b of list) {
     try {

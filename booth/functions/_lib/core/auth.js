@@ -13,10 +13,12 @@ export const GATE_COOKIE = "booth_gate";
 export const PASS_COOKIE = "booth_pass";
 export const ACCT_COOKIE = "booth_acct";
 export const SECOND_COOKIE = "booth_second";
+export const ME_COOKIE = "booth_me";
 export const SECOND_SECONDS = 5 * 60;
 export const GATE_SECONDS = 30 * 24 * 3600;
 export const PASS_SECONDS = 2 * 3600;
 export const ACCT_SECONDS = 12 * 3600;
+export const ME_SECONDS = 30 * 60;
 export const PBKDF2_ITERATIONS = 100000; // the most the Workers runtime allows
 
 export const HQ_ROLES = ["hq_owner", "hq_support", "hq_viewer"];
@@ -39,6 +41,8 @@ export const ROUTE_POLICY = [
   { id: "login", who: "open", test: exact("/login", "/login.html") },
   { id: "second-step", who: "open", test: exact("/second-step") },
   { id: "invite", who: "open", test: (p) => /^\/invite\/[^/]+$/.test(p) },
+  // A customer who lost their song or wants their details deleted has no door password; an emailed code is their proof.
+  { id: "lost", who: "open", test: (p) => p === "/lost" || p === "/lost.html" || p === "/js/lost.js" || p.startsWith("/api/lost/") },
   { id: "open-assets", who: "open", test: (p) => p === "/robots.txt" || ["/js/common.js", "/js/boot.js", "/js/pay.js", "/js/song.js", "/js/vote.js"].includes(p) || p.startsWith("/css/") || p.startsWith("/fonts/") },
   { id: "hq", who: "hq", test: anyUnder("/admin", "/api/admin", "/api/demo", "/api/brand") },
   { id: "venue", who: "venue", test: anyUnder("/venue", "/api/venue", "/api/connect") },
@@ -137,6 +141,15 @@ export async function makeSecondChallenge(env, acct, next, now = new Date()) {
 export async function readSecondChallenge(env, value, now = new Date()) {
   const p = await readPayload(env, "second", "c1", value, now);
   return p && typeof p.aid === "string" && Number.isInteger(p.se) && typeof p.nx === "string" ? p : null;
+}
+
+// Proof that someone read the code mailed to an address: it opens that address's own songs for half an hour, and nothing else.
+export async function makeMeCookieValue(env, email, now = new Date()) {
+  return signPayload(env, "me", "m1", { exp: nowSec(now) + ME_SECONDS, e: String(email) });
+}
+export async function verifyMeCookie(env, value, now = new Date()) {
+  const p = await readPayload(env, "me", "m1", value, now);
+  return p && typeof p.e === "string" && p.e ? p : null;
 }
 
 // The session an account cookie really gives: the row is reloaded; a changed role, a changed venue or a switched-off account ends it.

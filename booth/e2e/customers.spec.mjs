@@ -1,0 +1,151 @@
+// Looking after customers, seen by a person: a singer on their own phone gets a lost song back and then deletes their details, the
+// bar sees only the people who asked for offers, and headquarters deletes someone for them. The mail service is a local stand-in
+// (package.json and playwright.config.mjs point the server at it). Set BOOTH_PICTURES to a folder to keep a picture of each screen.
+import http from "node:http";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { test, expect } from "@playwright/test";
+import { SHORT_TAKES } from "./short-takes.mjs";
+import { emptyBooth, noOverflow, signIn } from "./steps.mjs";
+import { MAIL_PORT } from "./mail-stub.mjs";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const HQ = { email: "hq-owner@booth.invalid", password: "local-hq-not-a-secret" };
+const BAR = { email: "venue-owner@booth.invalid", password: "local-bar-not-a-secret" };
+const booth = "sample";
+const run = (...args) => { const r = spawnSync(args[0], args.slice(1), { cwd: ROOT, encoding: "utf8", env: { ...process.env, BOOTH_HQ_OWNER_PASSWORD: HQ.password, BOOTH_VENUE_OWNER_PASSWORD: BAR.password } }); if (r.status !== 0) throw new Error(`setup failed: ${r.stderr || r.stdout}`); };
+
+const mails = [];
+let server;
+test.beforeAll(async () => {
+  run("node", "scripts/seed.mjs", "--target", "local");
+  run("npx", ...SHORT_TAKES);
+  server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => { body += d; });
+    req.on("end", () => { mails.push(JSON.parse(body)); res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); });
+  });
+  await new Promise((ok) => server.listen(MAIL_PORT, "127.0.0.1", ok));
+});
+test.afterAll(async () => { await new Promise((ok) => server.close(ok)); });
+
+const picture = async (page, info, name) => {
+  await noOverflow(page);
+  if (process.env.BOOTH_PICTURES) await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-${name}.png`), fullPage: true, animations: "disabled" });
+};
+
+// A second of silence, as a WAV file.
+function silence(frames = 4410, rate = 44100) {
+  const b = Buffer.alloc(44 + frames * 2);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + frames * 2, 4); b.write("WAVEfmt ", 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36);
+  b.writeUInt32LE(frames * 2, 40);
+  return b;
+}
+
+// One whole visit through the booth's own routes (the recording screens have their own journey).
+async function visit(api, { email, name, title, marketing }) {
+  const call = async (method, url, options) => {
+    const res = await api[method](url, options);
+    expect(res.ok(), `${url} ${res.status()} ${await res.text()}`).toBe(true);
+    return res.json();
+  };
+  const post = (url, data) => call("post", url, { data });
+  await api.post("/api/session/finish", { data: { booth } });
+  const { checkout } = await post("/api/checkout/open", { booth });
+  await post("/api/checkout/promo", { checkout: checkout.id, code: "FREETEST" });
+  await post("/api/checkout/pay", { checkout: checkout.id, name, email, consents: { recording_terms: true, age_21: true, marketing } });
+  const { code } = await call("get", `/api/checkout/status?checkout=${checkout.id}`);
+  await post("/api/door/unlock", { booth, code: code.value });
+  const { session } = await post("/api/session/start", { booth });
+  const { beats } = await call("get", `/api/session/current?booth=${booth}`);
+  const { take } = await post("/api/session/takes/start", { session, beat_id: beats[0].id });
+  for (const part of ["vocal", "mix"]) await call("put", `/api/session/takes/upload?session=${session}&take=${take}&part=${part}`, { data: silence(), headers: { "content-type": "audio/wav" } });
+  await post("/api/session/song", { session, take, title });
+  await post("/api/session/finish", { booth, session });
+}
+
+async function otherDevice(browser, page) {
+  const other = await (await browser.newContext()).newPage();
+  await other.setViewportSize(page.viewportSize());
+  return other;
+}
+
+async function hqSignIn(page) {
+  await signIn(page, "/admin#/customers");
+  await page.getByLabel("Email").fill(HQ.email);
+  await page.getByLabel("Password", { exact: true }).fill(HQ.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+test("a lost song comes back by email, and the details are deleted by the singer and by headquarters", async ({ page, browser }, info) => {
+  const dee = `dee.${info.project.name}@lost.invalid`;
+  const sam = `sam.${info.project.name}@lost.invalid`;
+  const kiosk = await otherDevice(browser, page);
+  await signIn(kiosk, `/booth/${booth}`);
+  await emptyBooth(kiosk, booth);
+  await visit(kiosk.request, { email: dee, name: "Dee", title: "Friday Night", marketing: false });
+  await visit(kiosk.request, { email: sam, name: "Sam", title: "Second Round", marketing: true });
+
+  // The singer's own phone: no door password.
+  await page.goto("/lost");
+  await expect(page.getByRole("heading", { name: "Lost your song?" })).toBeVisible();
+  await picture(page, info, "lost-email");
+  mails.length = 0;
+  await page.getByLabel("Email").fill(dee);
+  await page.getByRole("button", { name: "Send my code" }).click();
+  await expect(page.getByLabel("6-digit code")).toBeVisible();
+  await picture(page, info, "lost-code");
+  await expect.poll(() => mails.filter((m) => m.subject === "TEST: Your Top Barz code").length).toBe(1);
+  const mail = mails.find((m) => m.subject === "TEST: Your Top Barz code");
+  expect(mail.to).toEqual([dee]);
+  await page.getByLabel("6-digit code").fill(mail.text.match(/code is (\d{6})/)[1]);
+  await page.getByRole("button", { name: "Open my songs" }).click();
+  await expect(page.getByRole("heading", { name: "Your songs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Friday Night" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Second Round" })).toHaveCount(0); // never anyone else's
+  await picture(page, info, "lost-songs");
+  const link = await page.getByRole("link", { name: "Play or download" }).getAttribute("href");
+
+  const letter = await otherDevice(browser, page);
+  await letter.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font:16px sans-serif;margin:16px"><p><b>${mail.subject}</b></p>${mail.html}</body>`);
+  await picture(letter, info, "email-code");
+
+  const song = await otherDevice(browser, page);
+  await song.goto(link);
+  await expect(song.getByRole("link", { name: "Delete my song and details" })).toBeVisible({ timeout: 15000 });
+  await picture(song, info, "song-page");
+
+  // The bar sees only Sam, who ticked the offers box.
+  const bar = await otherDevice(browser, page);
+  await signIn(bar, "/venue");
+  await bar.getByLabel("Email").fill(BAR.email);
+  await bar.getByLabel("Password", { exact: true }).fill(BAR.password);
+  await bar.getByRole("button", { name: "Sign in" }).click();
+  await expect(bar.getByText(sam)).toBeVisible({ timeout: 15000 });
+  await expect(bar.getByText(dee)).toHaveCount(0);
+  await picture(bar, info, "venue-customers");
+
+  await page.getByRole("button", { name: "Delete my song and details" }).click();
+  await expect(page.getByText("This cannot be undone.")).toBeVisible();
+  await picture(page, info, "lost-delete-confirm");
+  await page.getByRole("button", { name: "Yes, delete it all" }).click();
+  await expect(page.getByRole("heading", { name: "Deleted" })).toBeVisible({ timeout: 15000 });
+  await picture(page, info, "lost-deleted");
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "Friday Night" })).toHaveCount(0);
+  await expect(page.locator("audio")).toHaveCount(0);
+
+  const hq = await otherDevice(browser, page);
+  await hqSignIn(hq);
+  const row = hq.locator("[data-person]").filter({ hasText: sam });
+  await expect(row).toBeVisible({ timeout: 15000 });
+  await expect(hq.getByText(dee)).toHaveCount(0);
+  await picture(hq, info, "admin-customers");
+  await row.getByRole("button", { name: "Delete details" }).click();
+  await hq.getByLabel("Why, for the record").fill("TEST asked at the bar");
+  await picture(hq, info, "admin-delete-ask");
+  await hq.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row).toHaveCount(0, { timeout: 15000 });
+});

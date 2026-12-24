@@ -3,6 +3,8 @@
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
+import { MAIL_BINDINGS } from "./mail-stub.mjs";
+
 const PORT = 8789;
 const VOICE = path.join(import.meta.dirname, "fixtures", "out", "voice.wav"); // what the fake microphone hears (e2e/prepare.mjs makes it)
 export default defineConfig({
@@ -19,7 +21,7 @@ export default defineConfig({
     { name: "small-320", use: { browserName: "chromium", viewport: { width: 320, height: 640 }, colorScheme: "dark" } },
   ],
   webServer: {
-    command: "npm run dev -- --ip 127.0.0.1",
+    command: `npm run dev -- --ip 127.0.0.1 ${MAIL_BINDINGS.map((b) => `--binding ${b}`).join(" ")}`,
     url: `http://127.0.0.1:${PORT}/robots.txt`,
     reuseExistingServer: false,
     timeout: 120_000,

@@ -9,7 +9,8 @@ const draw = (...nodes) => root.replaceChildren(...nodes.flat().filter(Boolean))
 async function load() {
   const s = await api(`/s/${id}/info`);
   if (!s.ok) {
-    draw(h("h1", { class: "shell-title" }, "SONG NOT FOUND"), h("p", { class: "door-line" }, s.status === 0 ? "No internet. Trying again." : "Open the link in your email again."));
+    draw(h("h1", { class: "shell-title" }, "SONG NOT FOUND"), h("p", { class: "door-line" }, s.status === 0 ? "No internet. Trying again." : "Open the link in your email again."),
+      s.status !== 0 && h("p", { class: "muted" }, h("a", { href: "/lost" }, "Lost your song? Get it by email")));
     if (s.status === 0) setTimeout(load, 4000);
     return;
   }
@@ -22,6 +23,7 @@ async function load() {
   draw(head,
     h("audio", { controls: true, preload: "metadata", src: `/s/${id}/audio`, "aria-label": s.title }),
     h("a", { class: "btn btn-huge", href: `/s/${id}/audio?download=1`, download: "" }, "Download"),
-    h("p", { class: "muted" }, "This is a private link. Anyone you give it to can listen."));
+    h("p", { class: "muted" }, "This is a private link. Anyone you give it to can listen."),
+    h("p", { class: "muted" }, h("a", { href: "/lost?delete=1" }, "Delete my song and details")));
 }
 load();

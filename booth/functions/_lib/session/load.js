@@ -6,7 +6,8 @@ import { ID } from "./rules.js";
 export const refuse = (error, status, message) => json({ ok: false, error, message }, status);
 
 export async function findSession(env, id) {
-  return ID.test(String(id || "")) ? sessionById(env, String(id)) : null;
+  const found = ID.test(String(id || "")) ? await sessionById(env, String(id)) : null;
+  return found && !found.erased_at ? found : null;
 }
 
 export async function loadSession({ request, env }) {

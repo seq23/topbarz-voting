@@ -25,7 +25,7 @@ export async function startSession(env, { session_id, code_id, total_attempts, n
 
 export async function sessionById(env, id) {
   return env.DB.prepare(
-    `SELECT s.id, s.venue_id, s.booth_id, s.order_id, s.code_id, s.beat_id, s.total_attempts, s.state, s.started_at, s.ended_at, s.is_sample, o.customer_name, o.customer_email,
+    `SELECT s.id, s.venue_id, s.booth_id, s.order_id, s.code_id, s.beat_id, s.total_attempts, s.state, s.started_at, s.ended_at, s.is_sample, o.customer_name, o.customer_email, o.erased_at,
             v.name AS venue_name, b.slug AS booth_slug
      FROM sessions s JOIN orders o ON o.id = s.order_id JOIN venues v ON v.id = s.venue_id JOIN booths b ON b.id = s.booth_id WHERE s.id = ?1`,
   ).bind(id).first();
@@ -62,6 +62,8 @@ export async function startTake(env, { take_id, session_id, beat_id, now }) {
 export async function takeById(env, id, session_id) {
   return env.DB.prepare("SELECT id, session_id, venue_id, booth_id, attempt_no, state, vocal_key, mix_key, is_sample FROM takes WHERE id = ?1 AND session_id = ?2").bind(id, session_id).first();
 }
+
+export const dropTake = (env, take_id) => env.DB.prepare("UPDATE takes SET vocal_key = NULL, mix_key = NULL WHERE id = ?1").bind(take_id).run();
 
 // A take is "uploaded" once both files are in storage. Sending the same file twice changes nothing.
 export async function savePart(env, { take_id, part, key, duration_ms, now }) {

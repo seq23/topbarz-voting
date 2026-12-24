@@ -1,0 +1,41 @@
+// Headquarters and its customers. GET: every address with a visit, and any delete that has not finished. POST erase (owner or
+// support, with a reason) and POST export (owner only: the people who ticked the offers box). A look-only account only reads.
+import { hqGet, hqPost, note, refuse } from "../../_lib/admin/route.js";
+import { json } from "../../_lib/core/http.js";
+import { methods } from "../../_lib/core/router.js";
+import { allCustomers, offerCustomers, pendingJobs } from "../../_lib/customers/db.js";
+import { erasePerson } from "../../_lib/customers/erase.js";
+
+const HELD = {
+  unused_session: "They have a paid session that is not used yet. Use it or refund it first.",
+  open_payment: "A payment page is still open for this email. Wait for it to close.",
+};
+
+// A look-only account gets no address, as on every other headquarters screen.
+const get = hqGet(async ({ env, acct, sample }) => {
+  const addr = (email) => (acct.role === "hq_viewer" ? null : email);
+  return json({
+    ok: true,
+    role: acct.role,
+    rows: (await allCustomers(env, sample)).map((p) => ({ ...p, email: addr(p.email) })),
+    unfinished: sample ? [] : (await pendingJobs(env)).map((j) => ({ email: addr(j.email), at: j.created_at })),
+  });
+});
+
+const post = hqPost(async ({ env, acct, body, now }) => {
+  if (body.action === "export") {
+    if (acct.role !== "hq_owner") return refuse("owner_only", 403, "Only an owner can download the list.");
+    const rows = await offerCustomers(env, 0);
+    await note(env, acct, "customer_export", null, { detail: { people: rows.length } });
+    return json({ ok: true, rows });
+  }
+  if (body.action !== "erase") return refuse("bad_request", 400, "That could not be read. Try again.");
+  const reason = String(body.reason || "").trim().replace(/[^\s@]+@[^\s@]+/g, "[email]").slice(0, 200);
+  if (!reason) return refuse("reason_needed", 400, "Say why, for the record.");
+  const out = await erasePerson(env, { email: body.email, asked_by: "hq", actor_account_id: acct.id, actor_role: acct.role, reason, now });
+  if (out.status === "held") return refuse("held", 409, out.holds.map((h) => HELD[h]).join(" "));
+  if (out.status === "pending") return refuse("not_finished", 503, "Not finished. The request is saved and will be tried again; you can also press Delete again.");
+  return json({ ok: true, status: out.status, message: out.status === "nothing" ? "Nothing is stored under that email." : "Deleted. The payment records stay, with no name on them." });
+});
+
+export const onRequest = methods({ GET: get, POST: post });

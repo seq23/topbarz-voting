@@ -31,6 +31,12 @@ for (const [file, route] of Object.entries(PAGES)) {
   });
 }
 
+test("lost.html: every script it loads is open to a phone with no door password", () => {
+  const scripts = staticScripts(read("lost.html"));
+  assert.ok(scripts.includes("/js/lost.js"));
+  for (const s of scripts) assert.equal(policyFor(s).who, "open", `${s} is kept from a customer's phone`);
+});
+
 test("the check-in file is behind the gate, and only the pay page of the booth's own iPad (?here=1) asks for it", () => {
   assert.notEqual(policyFor("/js/heartbeat.js").who, "open");
   const pay = read("/js/pay.js");

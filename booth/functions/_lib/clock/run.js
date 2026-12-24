@@ -1,6 +1,7 @@
 // What the clock does every five minutes. Anything timed hangs on this one call: there is no second scheduler. One booth that cannot
 // be checked does not stop the others, and the run is recorded as failed by name, never as fine.
 import { booths } from "../admin/db.js";
+import { retryErasures } from "../customers/erase.js";
 import { healthOfAll } from "../admin/report.js";
 import { sendDue } from "../health/alerts.js";
 import { saveClockRun } from "../health/db.js";
@@ -20,6 +21,12 @@ export async function tick(env, now = new Date()) {
     await sendDue(env, now);
   } catch {
     failed.push("alert emails");
+  }
+  // A delete request that did not finish (storage or the database was down) is tried again until it does.
+  try {
+    if (!(await retryErasures(env, now))) failed.push("delete requests");
+  } catch {
+    failed.push("delete requests");
   }
   const run = { at: now.toISOString(), ok: failed.length === 0, booths: list.length, failed };
   await saveClockRun(env, JSON.stringify(run), run.at);

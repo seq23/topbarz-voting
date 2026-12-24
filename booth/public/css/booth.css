@@ -299,3 +299,6 @@ button:disabled { cursor: not-allowed; }
 .ideas [aria-pressed=true] { background: var(--color-warm); color: var(--color-warm-ink); font-size: 1.375rem; white-space: normal; padding-block: var(--space-2); }
 .idea-big { margin: 0; font: 400 1.75rem/1.2 var(--font-display); overflow-wrap: anywhere; }
 .say-this { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+
+/* Lost song page: the list and the two-step delete stack like the other kiosk cards. */
+.lost-songs, .lost-actions { display: grid; gap: var(--space-4); }

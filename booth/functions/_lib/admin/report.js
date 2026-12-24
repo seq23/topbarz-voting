@@ -115,7 +115,7 @@ export async function boothDetail(env, booth, { sample, when, role, now, visit =
 }
 
 export async function locationList(env, { sample, role }) {
-  const [rows, contacts, repairs] = await Promise.all([db.locations(env, sample), db.contacts(env), db.repairs(env)]);
+  const [rows, contacts, repairs, hours] = await Promise.all([db.locations(env, sample), db.contacts(env), db.repairs(env), db.venueHours(env)]);
   return rows.map((v) => {
     const people = contacts.filter((c) => c.venue_id === v.id);
     const missing = [!people.some((c) => /main/i.test(c.role)) && "a main contact", !people.some((c) => c.after_hours === 1) && "an after-hours contact"].filter(Boolean);
@@ -124,6 +124,7 @@ export async function locationList(env, { sample, role }) {
       ...rest, made_up: is_made_up === 1, bank_state: v.bank_state || "not_connected", owed_cents: role === "hq_owner" ? Number(owed_cents) : null, missing,
       contacts: canSeeContacts(role) ? people.map((c) => ({ id: c.id, role: c.role, name: c.name, phone: c.phone, email: c.email, after_hours: c.after_hours === 1 })) : people.map((c) => ({ role: c.role, hidden: true, after_hours: c.after_hours === 1 })),
       repairs: repairs.filter((r) => r.venue_id === id).slice(0, 20).map(({ venue_id, ...r }) => r),
+      hours: hours.filter((d) => d.venue_id === id).map((d) => ({ weekday: d.weekday, open: d.open_time, close: d.close_time })),
     };
   });
 }

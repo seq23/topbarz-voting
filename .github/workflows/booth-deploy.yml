@@ -80,7 +80,15 @@ jobs:
       - name: Live check (the clock route answers its token and nothing else)
         run: |
           url=https://staging.topbarz-booth.pages.dev/api/clock/tick
-          curl -s -X POST "$url" | grep -q BOOTH_CLOCK_REFUSED || { echo "::error::the clock route did not refuse a call with no token"; exit 1; }
+          # The staging address serves the previous build for a few seconds after a deploy, so both checks try again. A 200 with
+          # no token is never a timing matter: it fails at once.
+          for i in 1 2 3 4 5 6; do
+            out=$(curl -s -w '\n%{http_code}' -X POST "$url" || true)
+            test "${out##*$'\n'}" = "200" && { echo "::error::the clock route answered 200 with no token"; exit 1; }
+            printf '%s' "$out" | grep -q BOOTH_CLOCK_REFUSED && break
+            test "$i" = 6 && { echo "::error::the clock route did not refuse a call with no token"; exit 1; }
+            sleep 10
+          done
           for i in 1 2 3 4 5 6; do
             code=$(printf 'Authorization: Bearer %s' "$CLOCK_TOKEN" | curl -s -o /dev/null -w '%{http_code}' -X POST -H @- "$url")
             test "$code" = "200" && exit 0

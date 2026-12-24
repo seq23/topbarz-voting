@@ -42,17 +42,26 @@ export const closeIncident = async (env, id, now) => changed(await env.DB.prepar
 export const openOutageOf = (env, booth_id) => env.DB.prepare("SELECT id FROM booth_outages WHERE booth_id = ?1 AND closed_at IS NULL").bind(booth_id).first();
 
 // Headquarters owners and support, plus this bar's own owner and manager. Viewers are never emailed. It writes nothing unless the
-// outage it is about exists, and the unique index makes a second run add nothing.
+// outage it is about exists, and the unique index makes a second run add nothing. "down" is only queued while the outage is open;
+// "clear" only for someone whose "down" went out or is going out now.
 const queueAlerts = (env, outage_id, venue_id, kind, now) => env.DB.prepare(
   `INSERT OR IGNORE INTO alert_emails (id, outage_id, kind, account_id, status, created_at, is_sample)
    SELECT 'alm_' || lower(hex(randomblob(12))), o.id, ?3, a.id, 'pending', ?4, 0 FROM booth_outages o, accounts a
-   WHERE o.id = ?1 AND a.active = 1 AND (a.role IN ('hq_owner', 'hq_support') OR (a.venue_id = ?2 AND a.role IN ('venue_owner', 'venue_manager')))`).bind(outage_id, venue_id, kind, now);
+   WHERE o.id = ?1 AND a.active = 1 AND (a.role IN ('hq_owner', 'hq_support') OR (a.venue_id = ?2 AND a.role IN ('venue_owner', 'venue_manager')))
+     AND (CASE ?3 WHEN 'down' THEN o.closed_at IS NULL
+          ELSE EXISTS (SELECT 1 FROM alert_emails d WHERE d.outage_id = o.id AND d.kind = 'down' AND d.account_id = a.id AND d.status IN ('accepted', 'team_only', 'sending')) END)`).bind(outage_id, venue_id, kind, now);
+
+export const queueDown = async (env, { id, venue_id, now }) => (await queueAlerts(env, id, venue_id, "down", now).run()).meta.changes > 0;
+export async function hoursOf(env, venue_id) {
+  const rows = await all(env.DB.prepare("SELECT v.timezone, h.weekday, h.open_time, h.close_time FROM venues v LEFT JOIN venue_hours h ON h.venue_id = v.id WHERE v.id = ?1").bind(venue_id));
+  return { timeZone: rows[0].timezone, rows: rows.filter((r) => r.weekday !== null) };
+}
 
 // The outage and its alerts are written together (one transaction): an outage can never be left with nobody to tell.
-export async function openOutage(env, { id, booth_id, venue_id, reason, next_step, now }) {
+export async function openOutage(env, { id, booth_id, venue_id, reason, next_step, now, tell }) {
   const [opened] = await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO booth_outages (id, booth_id, venue_id, reason, next_step, opened_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)").bind(id, booth_id, venue_id, reason, next_step, now),
-    queueAlerts(env, id, venue_id, "down", now),
+    ...(tell ? [queueAlerts(env, id, venue_id, "down", now)] : []),
   ]);
   return changed(opened);
 }
@@ -70,6 +79,8 @@ export const dueAlerts = (env, { since, stale }) => all(env.DB.prepare(
    FROM alert_emails e JOIN accounts a ON a.id = e.account_id AND a.active = 1 JOIN booth_outages o ON o.id = e.outage_id
      JOIN booths b ON b.id = o.booth_id JOIN venues v ON v.id = o.venue_id
    WHERE e.created_at > ?1 AND (e.status IN ('pending', 'failed', 'cap', 'unconfigured') OR (e.status = 'sending' AND e.tried_at < ?2))
+     AND (e.kind = 'down' OR EXISTS (SELECT 1 FROM alert_emails d WHERE d.outage_id = e.outage_id AND d.kind = 'down' AND d.account_id = e.account_id
+          AND d.status IN ('accepted', 'team_only') AND d.tried_at < o.closed_at))
    ORDER BY e.created_at, e.rowid LIMIT 30`).bind(since, stale));
 export const claimAlert = async (env, row, now) => changed(await env.DB.prepare(
   "UPDATE alert_emails SET status = 'sending', tried_at = ?4 WHERE id = ?1 AND status = ?2 AND tried_at IS ?3").bind(row.id, row.status, row.tried_at, now).run());

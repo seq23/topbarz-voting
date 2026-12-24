@@ -6,6 +6,7 @@ import { age, count, customer, sharedEnv } from "./journey.mjs";
 import { ipad, team } from "./admin-kit.mjs";
 import { send } from "./helpers.mjs";
 import { sendDue } from "../functions/_lib/health/alerts.js";
+import { queueDown } from "../functions/_lib/health/db.js";
 
 const ctx = await sharedEnv();
 after(() => ctx.dispose());
@@ -21,7 +22,16 @@ test.beforeEach(async () => {
   staff = await team(env);
   pad = await ipad(env);
   await pad.beat();
+  await hours(); // open round the clock, so an outage here is always worth an email
 });
+// No days = this bar never set any hours.
+const hours = (days = [0, 1, 2, 3, 4, 5, 6], open = "00:00", close = "00:00") => env.DB.batch([
+  env.DB.prepare("DELETE FROM venue_hours WHERE venue_id = 'venue-sample-bar'"),
+  ...days.map((d) => env.DB.prepare("INSERT INTO venue_hours (venue_id, weekday, open_time, close_time, updated_at) VALUES ('venue-sample-bar', ?1, ?2, ?3, '2026-01-01T00:00:00.000Z')").bind(d, open, close)),
+]);
+// A weekday three days out is closed now in every time zone.
+const closedToday = () => hours([(new Date().getUTCDay() + 3) % 7], "09:00", "10:00");
+const hoursLater = (table, columns, n) => age(env, table, columns, n * 3600);
 test.afterEach(() => { mail.close(); });
 
 const tick = (e = env, token = TOKEN) => send(e, { method: "POST", path: "/api/clock/tick", headers: token ? { authorization: `Bearer ${token}` } : {} });
@@ -122,4 +132,72 @@ test("a booth that cannot be checked makes the run a failure by name, never a qu
   assert.deepEqual([res.body.ok, res.body.failed], [false, ["sample"]]);
   const seen = await clock();
   assert.deepEqual([seen.ok, seen.failed], [false, ["sample"]]);
+});
+
+test("a page closed by hand at a bar with no hours emails nobody until it has stayed closed a whole day", async () => {
+  await hours([]);
+  await pad.close();
+  await tick();
+  assert.equal(await count(env, "booth_outages", "closed_at IS NULL"), 1, "still recorded and still refusing sales");
+  await hoursLater("device_checkins", ["created_at"], 23);
+  await tick();
+  assert.deepEqual(subjects(), []);
+  await hoursLater("device_checkins", ["created_at"], 2);
+  await tick();
+  await tick();
+  assert.equal(subjects().length, 1);
+  assert.match(subjects()[0], /^TEST: Booth is down: /);
+});
+
+test("outside the bar's hours nothing is emailed, and the same outage is reported once when the bar is open", async () => {
+  await closedToday();
+  await age(env, "device_checkins", ["created_at"], 600);
+  await tick();
+  assert.equal(await count(env, "booth_outages"), 1);
+  assert.deepEqual(subjects(), []);
+  await hours();
+  await tick();
+  await tick();
+  assert.equal(await count(env, "booth_outages"), 1);
+  assert.equal(subjects().length, 1);
+});
+
+test("a booth that comes back says nothing when nobody was told it was down", async () => {
+  await closedToday();
+  await pad.close();
+  await tick();
+  await pad.beat({ page: "p2" });
+  await tick();
+  assert.equal(await count(env, "booth_outages", "closed_at IS NULL"), 0);
+  assert.deepEqual(subjects(), []);
+  // Nothing queues "down" for an outage that is already over, however late the caller is.
+  const { id } = await env.DB.prepare("SELECT id FROM booth_outages").first();
+  assert.equal(await queueDown(env, { id, venue_id: "venue-sample-bar", now: new Date().toISOString() }), false);
+  assert.equal(await count(env, "alert_emails"), 0);
+});
+
+test("a down email that failed for a whole day is never followed by a lone all-clear", async () => {
+  mailStatus = 500;
+  await pad.close();
+  await tick();
+  await hoursLater("alert_emails", ["created_at", "tried_at"], 25);
+  mailStatus = 200;
+  await pad.beat({ page: "p2" });
+  await tick();
+  await tick();
+  assert.deepEqual(subjects(), []);
+});
+
+test("a down email that only goes out after the booth is back says so, with no second email", async () => {
+  mailStatus = 500;
+  await pad.close();
+  await tick();
+  await pad.beat({ page: "p2" });
+  mailStatus = 200;
+  await tick();
+  await tick();
+  assert.equal(subjects().length, 1);
+  assert.match(subjects()[0], /^TEST: Booth was down: /);
+  assert.match(mails[0].text, / was down from .+ to .+It is back now\./s);
+  assert.doesNotMatch(mails[0].text, /is down|has been down|can be charged/);
 });

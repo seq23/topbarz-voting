@@ -61,8 +61,8 @@ export async function runSession({ slug, room }) {
   // ── 2. What are you making? ──
   function choose(problem) {
     const cards = new Map();
-    const go = h("button", { class: "btn btn-huge", type: "button", "data-action": "record", disabled: !s.beat, onclick: () => record() }, "Start recording");
-    const mark = () => { for (const [id, c] of cards) { c.classList.toggle("on", s.beat?.id === id); c.querySelector("[data-pick]").setAttribute("aria-pressed", String(s.beat?.id === id)); } go.disabled = !s.beat; };
+    const go = h("button", { class: "btn btn-huge btn-record", type: "button", "data-action": "record", disabled: !s.beat, onclick: () => record() }, "Start recording");
+    const mark = () => { for (const [id, c] of cards) { c.classList.toggle("on", s.beat?.id === id); c.querySelector("[data-pick]").setAttribute("aria-pressed", String(s.beat?.id === id)); } go.disabled = !s.beat; go.textContent = s.beat ? "Start recording" : "Pick a beat to start"; };
     const preview = async (b, button) => {
       const on = button.dataset.on === "1";
       s.engine.stopPreview();
@@ -92,12 +92,12 @@ export async function runSession({ slug, room }) {
   function challengeWords(tappable) {
     const c = s.contest;
     if (!c) return [];
-    const big = h("p", { class: "idea-big", role: "status", "data-idea": true, hidden: !s.idea }, s.idea || "");
     const ideas = tappable && c.starter_ideas?.length ? h("div", { class: "ideas" }, c.starter_ideas.map((idea) => h("button", { class: "btn btn-small btn-ghost", type: "button", "aria-pressed": String(s.idea === idea), onclick: (e) => {
-      s.idea = idea; big.textContent = idea; big.hidden = false;
+      s.idea = idea;
       for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
     } }, idea))) : null;
-    return [c.must_include && h("p", { class: "say-this", "data-say": true }, `Say this: ${c.must_include}`), ideas, c.starter_ideas?.length ? big : null].filter(Boolean);
+    const big = !tappable && s.idea ? h("p", { class: "idea-big", "data-idea": true }, s.idea) : null;
+    return [c.must_include && h("p", { class: "say-this", "data-say": true }, `Say this: ${c.must_include}`), ideas, big].filter(Boolean);
   }
 
   // ── 3. Record ──

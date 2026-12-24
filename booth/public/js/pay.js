@@ -54,7 +54,7 @@ function form(o) {
     h("label", { class: "field" }, h("span", {}, "Email"), email),
     h("p", { class: "muted small" }, o.privacy),
     ticks.map((t) => h("label", { class: "tick" }, t.box, h("span", {}, t.wording))),
-    h("details", { class: "promo" }, h("summary", {}, "I have a promo code"), h("div", { class: "promo-row" }, promo, h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: applyPromo }, "Apply"))),
+    o.checkout.price_source !== "brand" && h("details", { class: "promo" },h("summary", {}, "I have a promo code"), h("div", { class: "promo-row" }, promo, h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: applyPromo }, "Apply"))),
     error, button);
   f.addEventListener("submit", async (e) => {
     e.preventDefault();

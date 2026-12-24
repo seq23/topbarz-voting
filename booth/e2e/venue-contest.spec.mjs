@@ -20,7 +20,7 @@ async function openBar(page) {
   await expect(page).toHaveURL(/\/venue$/);
 }
 
-test("a voter scans the code: the contest opens with no sign-in, fits the screen, and says so when it is over", async ({ page, browser }) => {
+test("a voter scans the code: the contest opens with no sign-in, fits the screen, and says so when it is over", async ({ page, browser }, info) => {
   await openBar(page);
   const running = (await (await page.request.get("/api/venue/live")).json()).contest;
   if (running?.status === "live") await page.request.post("/api/venue/contest", { data: { end: running.id } });
@@ -30,6 +30,14 @@ test("a voter scans the code: the contest opens with no sign-in, fits the screen
   const { id } = await made.json();
   const shown = (await (await page.request.get("/api/venue/contest")).json()).contest;
   expect(shown.vote_url).toContain(`/vote/${id}?pass=`);
+
+  // The bar adds a flyer picture and sees the frame it can drag.
+  await page.reload();
+  const tall = await page.evaluate(() => { const c = Object.assign(document.createElement("canvas"), { width: 600, height: 1400 }), x = c.getContext("2d"); x.fillStyle = "#1d5c63"; x.fillRect(0, 0, 600, 1400); x.fillStyle = "#f4d35e"; x.fillRect(100, 150, 400, 300); x.fillStyle = "#ee6c4d"; x.fillRect(100, 900, 400, 300); return c.toDataURL("image/png").split(",")[1]; });
+  await page.getByLabel("Choose a flyer picture").setInputFiles({ name: "poster.png", mimeType: "image/png", buffer: Buffer.from(tall, "base64") });
+  await expect(page.locator("canvas.v-crop")).toBeVisible();
+  await noOverflow(page);
+  if (process.env.BOOTH_PICTURES) await page.locator("canvas.v-crop").screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-flyer-crop.png`) });
 
   // A stranger's phone: no cookies at all.
   const phone = await browser.newContext({ viewport: page.viewportSize() ?? undefined, colorScheme: "dark" });

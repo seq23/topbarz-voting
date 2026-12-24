@@ -17,6 +17,8 @@ const endContest = () => run("npx", "wrangler", "d1", "execute", "topbarz-booth"
 // The seed makes the headquarters account; it also puts the real timings back, which the recording journey must not inherit.
 test.beforeAll(() => { run("node", "scripts/seed.mjs", "--target", "local"); run("npx", ...SHORT_TAKES); });
 test.afterAll(endContest);
+// A failure halfway must not leave someone inside the booth for the journeys that run after this one.
+test.afterEach(async ({ page }) => { await emptyBooth(page, booth).catch(() => {}); });
 
 const picture = async (page, info, name) => {
   if (process.env.BOOTH_PICTURES) await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-${name}.png`), fullPage: true });
@@ -38,6 +40,8 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   const made = await hqPage.request.post("/api/brand", { data: { brand_name: "Test Sponsor", name: NAME, prompt: "A summer song", prize: "Demo prize", hours: 24, session_paid_by: "brand", brand_pays_cents: 300, venue_share_bps: 5000, booths: [booth], must_include: "Summer starts here", starter_ideas: ["Shout out your block."] } });
   expect(made.status(), await made.text()).toBe(200);
 
+  // The words to say show after the microphone opens. Only one browser here can fake a microphone, so all of them get a silent one.
+  await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream; });
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
   await page.locator("[data-action=pay-here]").click();
@@ -45,6 +49,7 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   await page.getByRole("button", { name: "Get my code, free" }).click();
   await expect(page.locator("[data-code]")).toHaveText(/^\d{4}$/);
   await page.getByRole("button", { name: "Enter the booth" }).click();
+  await page.locator("[data-action=start]").click();
   await expect(page.getByText("Summer starts here")).toBeVisible({ timeout: 15000 });
   await page.getByRole("button", { name: "Shout out your block." }).click();
   await expect(page.locator("[data-idea]")).toHaveText("Shout out your block.");

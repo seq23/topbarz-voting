@@ -14,6 +14,7 @@ function render(r) {
     h("p", { class: "presented" }, r.brand_name),
     h("h1", { class: "shell-title" }, r.name),
     h("p", { class: "shell-sub" }, r.prompt),
+    r.must_include ? h("p", { class: "muted" }, `Every singer is asked to say: ${r.must_include}`) : null,
     h("p", { class: "kind", role: "status" }, r.data_kind === "sample" ? "SAMPLE DATA: made up, for the demo only." : "TEST traffic: real taps on test booths, no real money."),
     h("p", { class: "muted" }, `${r.status === "live" ? "Running" : "Ended"}. ${r.starts_at ? `Started ${when(r.starts_at)}.` : ""} ${r.ends_at ? `${r.status === "live" ? "Ends" : "Ended"} ${when(r.ends_at)}.` : ""}`),
     h("dl", { class: "totals" }, stat("Songs made", t.sessions), stat("Songs entered", t.entries), stat("Votes", t.votes), stat("People who voted", t.voters), stat("Ad use ok'd", t.ad_use_entries), stat("Your spend", money(t.brand_spend_cents))),

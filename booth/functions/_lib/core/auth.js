@@ -23,15 +23,19 @@ export const HQ_ROLES = ["hq_owner", "hq_support", "hq_viewer"];
 export const VENUE_ROLES = ["venue_owner", "venue_manager"];
 
 export const secretsConfigured = (env) => Boolean(env.BOOTH_SESSION_SECRET && env.BOOTH_GATE_PASSWORD);
+// The clock's own proof: a long random token set on the server and on the scheduled Worker. A short or missing one opens nothing.
+const clockConfigured = (env) => typeof env.BOOTH_CLOCK_TOKEN === "string" && env.BOOTH_CLOCK_TOKEN.length >= 32;
 
 // ── Route policy: ONE table, tested row by row (tests/auth.test.mjs) ────────────────────────────────────
-// who: webhook (Stripe signs it; the handler checks the signature) | open | hq | venue | pass_page | api_shared | gate
+// who: webhook (Stripe signs it; the handler checks the signature) | clock (the scheduled Worker's token) | open | hq | venue |
+//      pass_page | api_shared | gate
 const under = (p, base) => p === base || p.startsWith(`${base}/`);
 const exact = (...list) => (p) => list.includes(p);
 const anyUnder = (...bases) => (p) => bases.some((b) => under(p, b));
 
 export const ROUTE_POLICY = [
   { id: "stripe-webhook", who: "webhook", test: exact("/api/stripe/webhook") },
+  { id: "clock", who: "clock", test: exact("/api/clock/tick") },
   { id: "login", who: "open", test: exact("/login", "/login.html") },
   { id: "second-step", who: "open", test: exact("/second-step") },
   { id: "invite", who: "open", test: (p) => /^\/invite\/[^/]+$/.test(p) },
@@ -174,7 +178,11 @@ export async function burnPasswordTime(password) {
 // ── Read the caller's proofs ───────────────────────────────────────────────────────────────────────────
 export async function authenticate({ request, env, url, policy, now = new Date() }) {
   const cookies = parseCookies(request);
-  const out = { gate: false, pass: null, passFromQuery: false, acct: null };
+  const out = { gate: false, pass: null, passFromQuery: false, acct: null, clock: false };
+  if (policy.who === "clock") {
+    out.clock = clockConfigured(env) && (await safeEqual(request.headers.get("authorization") || "", `Bearer ${env.BOOTH_CLOCK_TOKEN}`));
+    return out;
+  }
   if (!secretsConfigured(env)) return out;
   out.gate = await verifyGate(env, cookies[GATE_COOKIE], now);
   // A pass in the address bar is accepted only on a page (GET) that a pass can open; everywhere else only the cookie counts.
@@ -192,6 +200,10 @@ export async function authenticate({ request, env, url, policy, now = new Date()
 // Returns { allow: true, auth: { kind, acct? }, pass } or { allow: false, action: 'login'|'account'|'deny'|'unconfigured', stop }.
 export function decide({ policy, path, method, proofs, env }) {
   if (policy.who === "webhook") return { allow: true, auth: { kind: "webhook" }, pass: null };
+  if (policy.who === "clock") {
+    if (!clockConfigured(env)) return { allow: false, action: "unconfigured", stop: "BOOTH_CLOCK_UNCONFIGURED" };
+    return proofs.clock ? { allow: true, auth: { kind: "clock" }, pass: null } : { allow: false, action: "deny", stop: "BOOTH_CLOCK_REFUSED" };
+  }
   if (policy.who === "open") return { allow: true, auth: { kind: "open" }, pass: null };
   if (!secretsConfigured(env)) return { allow: false, action: "unconfigured", stop: "BOOTH_GATE_UNCONFIGURED" };
   const { gate, pass, acct } = proofs;

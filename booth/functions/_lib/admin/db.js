@@ -39,12 +39,15 @@ export const lastWebhook = async (env) => (await env.DB.prepare("SELECT MAX(rece
 export const lastEmail = (env) => env.DB.prepare("SELECT status, created_at FROM email_log WHERE is_sample = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1").first();
 
 // ── Activity: what happened at the booth, plus what the team did about it. ──
-export const activity = (env, booth_id, slug, sample) => all(env.DB.prepare(
+// With an order id it is that one visit, picked by the database, so an old visit is never cut off by the limit.
+export const activity = (env, booth_id, slug, sample, order = null) => all(env.DB.prepare(
   `SELECT * FROM (
      SELECT type, detail, created_at AS at, NULL AS by_name, NULL AS reason FROM booth_events WHERE booth_id = ?1 AND is_sample = ?3
      UNION ALL SELECT 'price_change', json_object('price_cents', p.price_cents), p.created_at, NULL, NULL FROM prices p WHERE p.booth_id = ?1 AND p.is_sample = ?3
      UNION ALL SELECT 'admin:' || l.action, l.detail, l.created_at, a.name, l.reason FROM audit_log l LEFT JOIN accounts a ON a.id = l.actor_account_id WHERE ?3 = 0 AND l.target = 'booth:' || ?2
-   ) ORDER BY at DESC LIMIT 120`).bind(booth_id, slug, flag(sample)));
+   ) WHERE ?4 IS NULL OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.order_id') = ?4 OR json_extract(detail, '$.order') = ?4
+       OR json_extract(detail, '$.session_id') IN (SELECT id FROM sessions WHERE order_id = ?4) END
+   ORDER BY at DESC LIMIT 120`).bind(booth_id, slug, flag(sample), order));
 
 // ── Songs. The song's own id IS its private link, so it never leaves the server: a song is named by its take. ──
 export const songs = (env, sample, { booth = null, status = null, search = null, beat = null, contest = null, from = null, to = null } = {}) => all(env.DB.prepare(

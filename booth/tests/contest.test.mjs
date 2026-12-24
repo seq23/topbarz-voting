@@ -9,6 +9,8 @@ import { hashReportToken, readChallenge } from "../functions/_lib/contest/brand.
 import { fallbackFlyer, flyerKey, isJpeg } from "../functions/_lib/contest/flyer.js";
 import { fulfil, sponsorshipFor } from "../functions/_lib/pay/fulfil.js";
 import { cropRect } from "../public/js/flyer.js";
+import { HOUSE_IDEAS, ideasOf } from "../functions/_lib/contest/ideas.js";
+import { liveContest } from "../functions/_lib/door/db.js";
 
 const HQ = "hq-owner@booth.invalid";
 const VENUE = "venue-owner@booth.invalid";
@@ -268,9 +270,27 @@ test("the picture is cut to 4:5 from the middle, for a wide, a tall and an empty
   assert.deepEqual(cropRect(800, 2000), { sx: 0, sy: 500, sw: 800, sh: 1000 });
   assert.deepEqual(cropRect(800, 1000), { sx: 0, sy: 0, sw: 800, sh: 1000 });
   assert.equal(cropRect(0, 100), null);
+  assert.deepEqual([cropRect(800, 2000, 0).sy, cropRect(800, 2000, 1).sy, cropRect(2000, 1000, 1).sx], [0, 1000, 1200], "the person says which part shows");
+  assert.deepEqual([cropRect(800, 2000, -3).sy, cropRect(800, 2000, 9).sy, cropRect(800, 2000, NaN).sy], [0, 1000, 500], "the frame never leaves the picture");
 });
 
 test("the drawn flyer escapes what a person typed", () => {
   const svg = fallbackFlyer({ name: `a"><script>x</script>`, prompt: "<b>p</b>", prize_text: "z", presented_by: "<i>x</i>" });
   for (const raw of ["<script", "<b>", "<i>"]) assert.ok(!svg.includes(raw), raw);
+});
+
+test("the words to say and the starter ideas reach the screen as typed, and house lines stand in for none", async () => {
+  for (const bad of [{ must_include: "x".repeat(101) }, { starter_ideas: ["a", "b", "c", "d"] }, { starter_ideas: ["x".repeat(81)] }]) assert.ok(readChallenge({ ...CHALLENGE, ...bad }).error, JSON.stringify(bad));
+  assert.equal(readChallenge({ ...CHALLENGE, must_include: "x".repeat(100), starter_ideas: ["a", "  ", "<b>c</b>"] }).value.starter_ideas, "a\nbc/b");
+  assert.equal(HOUSE_IDEAS.length, 3);
+  assert.deepEqual(ideasOf(null), HOUSE_IDEAS);
+  const r = await launch({ must_include: "Say the sponsor's name", starter_ideas: ["Shout out your block."] });
+  assert.equal(r.status, 200, r.text);
+  const { booth_id } = await env.DB.prepare("SELECT booth_id FROM campaign_booths LIMIT 1").first();
+  const { venue_id } = await env.DB.prepare("SELECT venue_id FROM booths WHERE id = ?1").bind(booth_id).first();
+  const live = await liveContest(env, venue_id, new Date().toISOString(), booth_id);
+  assert.equal(live.must_include, "Say the sponsor's name");
+  assert.deepEqual(live.starter_ideas, ["Shout out your block."]);
+  const report = await send(env, { path: `/api/report/${r.body.report_path.split("/").pop()}`, cookies: { booth_gate: await gateCookie(env, new Date()) } });
+  assert.equal(report.body.must_include, "Say the sponsor's name");
 });

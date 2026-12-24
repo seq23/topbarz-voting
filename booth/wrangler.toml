@@ -6,7 +6,8 @@ pages_build_output_dir = "public"
 
 # ── PRODUCTION (branch `main` → topbarz-booth.pages.dev). Closed: every page answers "Coming soon" until Sequoia opens it. ──
 # Secrets (Pages secrets, never in this file): BOOTH_GATE_PASSWORD, BOOTH_SESSION_SECRET, and later
-# STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY / STRIPE_WEBHOOK_SECRET (test keys only), RESEND_API_KEY.
+# STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY / STRIPE_WEBHOOK_SECRET (test keys only), RESEND_API_KEY. Preview also has
+# BOOTH_CLOCK_TOKEN, made by booth-deploy.yml for the scheduled Worker in clock/.
 [vars]
 APP_ENV = "production"
 BOOTH_MODE = "closed"

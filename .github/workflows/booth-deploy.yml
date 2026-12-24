@@ -59,6 +59,13 @@ jobs:
         run: |
           npm run -s migrate:preview
           node scripts/seed.mjs --target preview
+      # A new clock token on every deploy, never printed. A Pages secret counts from the next deploy, so it is put first.
+      - name: Make the clock token and give it to the app
+        run: |
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          printf '%s' "$token" | npx wrangler pages secret put BOOTH_CLOCK_TOKEN --project-name topbarz-booth --env preview
+          echo "CLOCK_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Deploy staging (preview bindings, TEST mode)
         run: npx wrangler pages deploy public --project-name topbarz-booth --branch staging --commit-dirty=true
       - name: Live check (gated, test mode)
@@ -66,6 +73,20 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' https://staging.topbarz-booth.pages.dev/api/state)
           test "$code" = "401" || { echo "::error::staging /api/state expected 401 (gate closed), got $code"; exit 1; }
           curl -s https://staging.topbarz-booth.pages.dev/api/state | grep -q BOOTH_GATE_CLOSED
+      - name: Deploy the booth clock (a scheduled Worker, every five minutes)
+        run: |
+          npx wrangler deploy --config clock/wrangler.toml || { echo "::error::NAMED STOP: the booth clock Worker did not deploy. CLOUDFLARE_API_TOKEN needs Workers Scripts edit. Until it runs, a down booth is noticed only while /admin is open."; exit 1; }
+          printf '%s' "$CLOCK_TOKEN" | npx wrangler secret put BOOTH_CLOCK_TOKEN --config clock/wrangler.toml
+      - name: Live check (the clock route answers its token and nothing else)
+        run: |
+          url=https://staging.topbarz-booth.pages.dev/api/clock/tick
+          curl -s -X POST "$url" | grep -q BOOTH_CLOCK_REFUSED || { echo "::error::the clock route did not refuse a call with no token"; exit 1; }
+          for i in 1 2 3 4 5 6; do
+            code=$(printf 'Authorization: Bearer %s' "$CLOCK_TOKEN" | curl -s -o /dev/null -w '%{http_code}' -X POST -H @- "$url")
+            test "$code" = "200" && exit 0
+            sleep 10
+          done
+          echo "::error::the clock route answered $code with its own token"; exit 1
 
   production:
     # By hand only, and only from main: never from another branch or tag, a push, a pull request or the workflow_run above.

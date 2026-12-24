@@ -99,8 +99,8 @@ export const challengeList = (env) => all(env,
 // it: the check and the write are one statement. Returns false (and ends what it wrote) when any booth was refused.
 export async function insertChallenge(env, { campaign_id, contest_id, token_hash, v, found, iso, ends }) {
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO campaigns (id, brand_name, name, prompt, must_include, accent_color, session_paid_by, brand_pays_cents, venue_share_bps, separate_ad_use_consent, report_token_hash, starts_at, ends_at, status, is_sample, created_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'live', ?14, ?12)`).bind(campaign_id, v.brand_name, v.name, v.prompt, v.must_include, v.accent_color, v.session_paid_by, v.brand_pays_cents, v.venue_share_bps, v.separate_ad_use_consent, token_hash, iso, ends, v.sample),
+    env.DB.prepare(`INSERT INTO campaigns (id, brand_name, name, prompt, must_include, accent_color, session_paid_by, brand_pays_cents, venue_share_bps, separate_ad_use_consent, report_token_hash, starts_at, ends_at, status, is_sample, created_at, starter_ideas)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'live', ?14, ?12, ?15)`).bind(campaign_id, v.brand_name, v.name, v.prompt, v.must_include, v.accent_color, v.session_paid_by, v.brand_pays_cents, v.venue_share_bps, v.separate_ad_use_consent, token_hash, iso, ends, v.sample, v.starter_ideas),
     env.DB.prepare(`INSERT INTO contests (id, venue_id, campaign_id, kind, name, prompt, prize_text, prize_real, winner_method, starts_at, ends_at, status, created_at, is_sample)
       VALUES (?1, NULL, ?2, 'brand', ?3, ?4, ?5, 0, 'most_votes', ?6, ?7, 'live', ?6, ?8)`).bind(contest_id, campaign_id, v.name, v.prompt, v.prize_text, iso, ends, v.sample),
     ...found.map((b) => env.DB.prepare(`INSERT INTO campaign_booths (campaign_id, booth_id, venue_id, created_at, is_sample)
@@ -130,7 +130,7 @@ export async function setReportHash(env, id, hash) {
 
 // ---- the sponsor's report: counts only ----
 export const campaignByHash = (env, hash) => first(env,
-  "SELECT id, brand_name, name, prompt, status, starts_at, ends_at, is_sample, session_paid_by, brand_pays_cents FROM campaigns WHERE report_token_hash = ?1", hash);
+  "SELECT id, brand_name, name, prompt, must_include, status, starts_at, ends_at, is_sample, session_paid_by, brand_pays_cents FROM campaigns WHERE report_token_hash = ?1", hash);
 
 export async function reportFacts(env, c) {
   const sample = c.is_sample;

@@ -1,7 +1,7 @@
 // Headquarters. The address after # is the screen, so Back works and a screen can be bookmarked. The front page and an open booth
 // refresh every 3 seconds; a screen someone is typing on never redraws under them.
 import { h, poll, showTestLabel } from "/js/common.js";
-import { $, act, ago, change, csv, dollars, download, load, pill } from "/js/admin-ui.js";
+import { $, act, ago, change, clockLine, csv, dollars, download, load, pill } from "/js/admin-ui.js";
 import { boothPage } from "/js/admin-booth.js";
 import { locationsPage, songsPage } from "/js/admin-lists.js";
 import { teamPage } from "/js/admin-team.js";
@@ -67,8 +67,8 @@ let slots = null;
 const drawRows = () => slots.rows.replaceChildren(rows());
 function drawHome() {
   if (!slots || !slots.root.isConnected) {
-    slots = { top: h("div"), attn: h("div"), filters: h("div"), rows: h("div") };
-    slots.root = h("div", { class: "a-stack" }, slots.top, slots.sponsor = h("p", { class: "a-soft", "data-sponsor": "" }), slots.attn, h("h2", {}, "All booths"), slots.filters, slots.rows);
+    slots = { top: h("div"), attn: h("div"), clock: h("div"), filters: h("div"), rows: h("div") };
+    slots.root = h("div", { class: "a-stack" }, slots.top, slots.sponsor = h("p", { class: "a-soft", "data-sponsor": "" }), slots.attn, slots.clock, h("h2", {}, "All booths"), slots.filters, slots.rows);
     box.replaceChildren(slots.root);
   }
   slots.sponsor.textContent = `Sponsorship money: ${dollars(data.sponsorship_cents)}. It is not part of session sales.`;
@@ -82,6 +82,7 @@ function drawHome() {
   };
   put(slots.top, top);
   put(slots.attn, attention);
+  put(slots.clock, () => clockLine(data.clock));
   put(slots.filters, filters);
   put(slots.rows, rows);
 }

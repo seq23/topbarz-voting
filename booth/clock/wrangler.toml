@@ -1,0 +1,14 @@
+# The booth's clock (worker.js): the only scheduler this app has. It points at staging, TEST mode. Production is closed and has no
+# clock; giving it one is part of turning the booth on. Its one secret, BOOTH_CLOCK_TOKEN, is made by booth-deploy.yml on each
+# staging deploy and set here and on the Pages preview environment together.
+name = "topbarz-booth-clock-preview"
+main = "worker.js"
+compatibility_date = "2026-09-25"
+workers_dev = false
+preview_urls = false
+
+[vars]
+CLOCK_URL = "https://staging.topbarz-booth.pages.dev/api/clock/tick"
+
+[triggers]
+crons = ["*/5 * * * *"]

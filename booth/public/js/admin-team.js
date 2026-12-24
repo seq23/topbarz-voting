@@ -2,7 +2,7 @@
 import { h } from "/js/common.js";
 import { $, act, ago, ask, load, pill } from "/js/admin-ui.js";
 
-const SHORT = { hq_owner: "Owner", hq_support: "Support", hq_viewer: "Viewer", venue_owner: "Bar owner", venue_manager: "Bar manager" };
+export const SHORT = { hq_owner: "Owner", hq_support: "Support", hq_viewer: "Viewer", venue_owner: "Bar owner", venue_manager: "Bar manager" };
 
 function roleOptions(r, chosen) {
   return r.roles.map((x) => h("option", { value: x.id, selected: x.id === chosen }, SHORT[x.id]));

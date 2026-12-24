@@ -10,6 +10,7 @@ This file is the contract the five build PRs (P1 to P5) share. Change a row here
 |---|---|---|
 | `topbarz-booth.pages.dev` (production branch `main`) | Pages project, D1 `topbarz-booth`, R2 `topbarz-booth-media` | `BOOTH_MODE=closed`: pages answer 200 "Coming soon" (noindex), the API answers 503 `BOOTH_CLOSED` |
 | `staging.topbarz-booth.pages.dev` and every PR preview | D1 `topbarz-booth-preview`, R2 `topbarz-booth-media-preview` | `BOOTH_MODE=test`, behind the booth password |
+| `topbarz-booth-clock-preview` (`clock/`) | a small Worker that calls staging's `/api/clock/tick` every 5 minutes; no data, no logic. Production has none | test |
 | `npm run dev` | `wrangler pages dev` on a local D1 | test, with a non-secret local password from the dev script |
 
 Deploys: `booth-validate.yml` (tests, browser journeys, a PR preview) and `booth-deploy.yml` (staging on a green `main`; production **only** by a manual dispatch from `main` with `target=production`). The voting `validate.yml` ignores `booth/**`, so a booth-only change never runs or deploys the vote. The voting `deploy.yml` fires only when that Validate finishes on `main`, and GitHub allows no paths filter on that trigger, so it carries no edit.
@@ -155,7 +156,7 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 |---|---|---|---|
 | `/admin`, `/admin/demo` | GET page | hq | the pages hold no data |
 | `/api/admin/overview?range=today\|week\|month\|all\|custom&from=&to=&view=live\|sample` | GET | hq | the front page, asked every 3 seconds |
-| `/api/admin/booth?slug=` | GET | hq | health, checks, commands, timeline, visits (a viewer gets no email and no code) |
+| `/api/admin/booth?slug=&visit=` | GET | hq | health, checks, commands, timeline, visits (a viewer gets no email and no code); `visit` is an order id and answers that one visit's whole timeline, however old |
 | `/api/admin/check` `{booth}` | POST | owner, support | RUN FULL CHECK, kept in `diagnostic_runs` |
 | `/api/admin/command` `{booth, type, confirmed?}` | POST | owner, support | the fixed list in `_lib/admin/commands.js`; 409 `confirm_first`, `someone_inside`, `booth_in_use` |
 | `/api/admin/order` `{order, action, reason, confirmed?}` | POST | owner, support | `new_code`; `refund` is owner only and SIMULATED |
@@ -163,10 +164,13 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 | `/api/admin/locations`, `/location` | | hq (writes: owner, support) | contacts, details, repairs; a Wi-Fi password is refused |
 | `/api/demo` | GET, POST `{action}` | hq (reset: owner) | `reset`, `sample_load`, `sample_clear`, `simulate`, `contest`, `votes`, `challenge`; each asks the test-mode guard again |
 
-- **One health rule**: `functions/_lib/health/rules.js`. Worked out when someone looks (no cron); looking also opens and closes `incidents`, one alert per problem. Test mode checks in every 10 seconds and is Down after 60 (`health_rules.test_mode` in the seed file).
+- **One health rule**: `functions/_lib/health/rules.js`. Worked out when someone looks, and every 5 minutes by the clock; looking also opens and closes `incidents`, one alert per problem. Test mode checks in every 10 seconds and is Down after 60 (`health_rules.test_mode` in the seed file).
 - **A booth page that closes says so** and the booth is Down at once. Going to the iPad's own pay page is not closing: that page keeps checking in. A late goodbye from a page that was reloaded is ignored.
+- **The clock** (`clock/worker.js`, migration 0620). `/api/clock/tick` answers only the bearer `BOOTH_CLOCK_TOKEN` (made by `booth-deploy.yml` on each staging deploy; 401 wrong, 503 unset). A booth that cannot be checked makes the run answer 500 and is named; the booth's admin page shows when the clock last ran and says when it has not. Anything timed hangs on this one call.
+- **Down and back alerts** (`functions/_lib/health/alerts.js`). A booth that cannot serve opens one outage: one email to each person responsible, and one all-clear when it serves again, however many pages or clock runs look. A failed send is tried again by the clock for 24 hours and shows on the booth's page. In test mode mail reaches team accounts only. The nightly closing of the booth page counts as down.
 - **Green needs a measurement.** Simulated, unavailable and unmeasured parts are never green.
 - **Simulated faults run the real paths** (`booth_sims`): a stuck upload is refused by the upload route until Retry, a failed email is written down as failed until Resend, an offline booth or failing payments stop sales at the door. The action that would fix the real one clears it.
+- **The challenge screen** shows the sponsor's words to say (`must_include`, 100 letters) and three starter ideas: the ones headquarters typed (80 letters each), or three fixed house lines. No model writes them. A bar's flyer photo is cropped to 4:5 on the device, where the person moves the frame.
 - **Commands** go sent, received, finished or failed, and fail after 5 minutes unanswered so none is replayed later. None can keep a person inside.
 - **Songs are named by their take** in every admin answer: the song id is the customer's private link.
 - **Sample data** comes from the seed file's `sample_booths` and `sample_history`, kept in `meta.sample_spec` when seeding, so `/admin/demo` can load and clear it. Made-up booths are `active = 0`: no door, pay page or iPad opens one.

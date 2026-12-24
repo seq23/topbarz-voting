@@ -113,7 +113,7 @@ test("a lost song comes back by email, and the details are deleted by the singer
   const link = await page.getByRole("link", { name: "Play or download" }).getAttribute("href");
 
   const letter = await otherDevice(browser, page);
-  await letter.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font:16px sans-serif;margin:16px"><p><b>${mail.subject}</b></p>${mail.html}</body>`);
+  await letter.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font:16px sans-serif;margin:16px;background:#fff;color:#000"><p><b>${mail.subject}</b></p>${mail.html}</body>`);
   await picture(letter, info, "email-code");
 
   const song = await otherDevice(browser, page);

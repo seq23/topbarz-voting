@@ -33,6 +33,14 @@ test.afterAll(async () => { await new Promise((ok) => server.close(ok)); });
 
 const picture = async (page, info, name) => {
   await noOverflow(page);
+  // no button on the lost-song pages may reach into the side margin
+  const wide = await page.evaluate(() => {
+    const main = document.querySelector("main.lost");
+    if (!main) return [];
+    const edge = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
+    return [...main.querySelectorAll(".btn")].filter((b) => b.getBoundingClientRect().right > edge + 1).map((b) => b.textContent);
+  });
+  expect(wide, `${name}: a button reaches into the side margin`).toEqual([]);
   if (process.env.BOOTH_PICTURES) await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-${name}.png`), fullPage: true, animations: "disabled" });
 };
 

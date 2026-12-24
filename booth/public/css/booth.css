@@ -226,6 +226,7 @@ button:disabled { cursor: not-allowed; }
 .slogan { font: 400 var(--text-head)/1.2 var(--font-display); color: var(--color-accent); }
 .door-big { font: 400 var(--text-display)/1.12 var(--font-display); letter-spacing: var(--tracking-display); }
 .btn-huge { min-height: 76px; width: 100%; font-size: 1.25rem; white-space: normal; }
+.lost .btn { white-space: normal; } /* a long label wraps; unwrapped it pushed the code step into the right margin */
 /* Waiting is an instruction, not a dead button: full-strength words on the dark page, never dark on dimmed orange. */
 .btn-record:disabled { opacity: 1; background: transparent; color: var(--color-ink); border-color: var(--color-field-line); border-style: dashed; }
 .btn-stop { background: var(--color-stop); border-color: var(--color-stop); color: var(--color-status-ink); }

@@ -3,6 +3,7 @@ import { api, h, money, poll, post, showTestLabel } from "/js/common.js";
 import { startContest } from "/js/venue-contest.js";
 import { ago, busiestLine, dollarsToCents } from "/js/venue-format.js";
 import { startPayout } from "/js/venue-payout.js";
+import { startCustomers } from "/js/venue-customers.js";
 
 showTestLabel();
 const $ = (sel) => document.querySelector(sel);
@@ -100,6 +101,7 @@ function boothCard(b) {
 
 const contest = startContest($("[data-contest]"), { refresh: () => refresh(), say });
 const payout = startPayout($("[data-payout]"), { say });
+const people = startCustomers($("[data-people-list]"), { say });
 
 async function tick() {
   const asked = view;
@@ -118,7 +120,8 @@ async function tick() {
   for (const b of r.booths) { if (!cards.has(b.slug)) cards.set(b.slug, boothCard(b)); cards.get(b.slug).update(b, r.venue); }
   contest.update(r);
   $("[data-paid]").hidden = r.role !== "venue_owner";
-  if (r.role === "venue_owner") await payout.update(asked, () => asked === view);
+  $("[data-people]").hidden = r.role !== "venue_owner";
+  if (r.role === "venue_owner") await Promise.all([payout.update(asked, () => asked === view), people.update(asked)]);
 }
 const refresh = () => { stop(); stop = poll(tick, 2000); };
 

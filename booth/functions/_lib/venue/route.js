@@ -12,7 +12,7 @@ export function venueGet(handler, { ownerOnly = false } = {}) {
   return async (context) => {
     const session = sessionVenue(context.data);
     if (!session) return refuse("BOOTH_ROLE_REFUSED", 403, "Sign in as the bar.");
-    if (ownerOnly && session.role !== "venue_owner") return refuse("owner_only", 403, "Only the bar's owner can see payouts.");
+    if (ownerOnly && session.role !== "venue_owner") return refuse("owner_only", 403, "Only the bar's owner can see this.");
     return handler(context, session);
   };
 }

@@ -19,6 +19,16 @@ export function allowed(to, allowList) {
 
 const utcDayStart = (now) => `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 
+// Whether any mail could leave at all right now. The answer never depends on the recipient, so a page may say it to anyone.
+export async function mailReady(env, now = new Date()) {
+  if (env.BOOTH_MODE !== "test" || !env.RESEND_API_KEY || !env.BOOTH_EMAIL_FROM) return false;
+  try {
+    return (await countAcceptedEmailsSince(env, utcDayStart(now))) < DAILY_EMAIL_CAP;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendMail(env, { to, subject, text, html, is_sample, now = new Date() }) {
   if (env.BOOTH_MODE !== "test") return { status: "failed", reason: "not_test_mode" };
   if (is_sample !== 0 && is_sample !== 1) throw new Error("MAIL_NEEDS_IS_SAMPLE");

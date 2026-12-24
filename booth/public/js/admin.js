@@ -6,6 +6,7 @@ import { boothPage } from "/js/admin-booth.js";
 import { locationsPage, songsPage } from "/js/admin-lists.js";
 import { teamPage } from "/js/admin-team.js";
 import { auditPage } from "/js/admin-audit.js";
+import { customersPage } from "/js/admin-customers.js";
 
 showTestLabel();
 const box = $("[data-page]");
@@ -100,7 +101,7 @@ async function tick() {
     return;
   }
   if (current?.key === key) return void (await current.refresh?.());
-  const make = { booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box) }[page];
+  const make = { booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box), customers: () => customersPage(box, { query }) }[page];
   if (!make) { location.hash = "#/"; return; }
   current = { key };
   const refresh = await make();

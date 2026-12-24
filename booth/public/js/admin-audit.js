@@ -7,6 +7,7 @@ const WORDS = {
   second_step_enrolled: "Set up the second step", second_step_reset: "Reset someone's second step", invite_accepted: "Joined the team",
   password_reset: "Set a new password", team_invite: "Invited someone", team_role: "Changed a role", team_revoke: "Removed access", team_restore: "Gave access back",
   team_cancel: "Cancelled an invite", team_link: "Made a new sign-in link", brand_launched: "Launched a brand challenge", brand_ended: "Ended a brand challenge",
+  customer_export: "Downloaded the customer list", customer_erased: "Deleted a customer's details",
 };
 const say = (a) => WORDS[a] || a.replace(/_/g, " ");
 

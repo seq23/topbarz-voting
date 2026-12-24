@@ -42,6 +42,7 @@ Any failed read ends refused, never open. Test-mode screens carry a "TEST MODE" 
 | booth password (the gate) | `booth_gate` | 30 days | every page and `/api/*` except `/admin`, `/venue` and their APIs; changing the password signs every device out |
 | link pass (the QR) | `booth_pass` | 2 hours | ONE page family only: `/pay/<booth>`, `/s/<song>` or `/vote/<contest>`, matching the pass's claim `b`, `s` or `c`, and `/api/state`, `/api/checkout`, `/api/contest` for its own scope. A pass holder never sees the gate password and never reaches `/booth/*` or `/api/device/*` |
 | team account | `booth_acct` | 12 hours | `hq_owner`, `hq_viewer` (read-only: 403 `BOOTH_ROLE_READONLY` on any write) reach `/admin`; `venue_owner` reaches only its own venue |
+| emailed 6-digit code (lost song) | `booth_me` | 30 minutes | that one address's own songs (`/api/lost/songs`) and its delete (`/api/lost/erase`), nothing else; no door password is needed for `/lost` |
 
 `?pass=` in an address is accepted only on a GET of a pass page, and is swapped for the HttpOnly cookie at once. A venue is always taken from the signed session, never from the request. Unauthenticated API calls get 401 `BOOTH_GATE_CLOSED`; pages get a 302 to `/login?next=`. Paths with a backslash, NUL, bad percent-encoding or `..` get 400 `BOOTH_BAD_PATH`. The login page counts failures (10 in 15 minutes locks that caller out).
 
@@ -55,6 +56,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 - Every business row has `is_sample` (0 or 1, no default). Demo and sample rows are 1; reports and payouts exclude them.
 - Money is integer cents, split by `core/money.js` (`splitSale`; the parts always add up to the price). Prices resolve through `core/price.js`. Rates and limits come from `settings` (`requireIntSetting` throws `SETTING_MISSING:<key>` rather than guess).
 - Email goes through `core/mail.js` only: allowlist `BOOTH_EMAIL_ALLOW`, subject prefix "TEST: ", at most 20 accepted per UTC day, recipient stored as a SHA-256 hash. Statuses: `team_only`, `unconfigured`, `cap`, `failed`, `accepted`.
+- A person can be erased (`functions/_lib/customers/erase.js`): their files go, their name and email are blanked, money rows stay. An erased visit takes no more uploads.
 - Slugs are lowercase (`/booth/Sample` and `/booth/sample` are one booth).
 - The private demo data never enters the repo. `scripts/seed.mjs` seeds `seed/example.json` (a placeholder Sample Bar) and refuses production; a private file is accepted only from outside the repo and only for `--target local|preview`.
 
@@ -194,6 +196,22 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 - **Abuse guards.** A code works once (`second_last_step`, an atomic update); five wrong codes in 15 minutes stop that person (429, even for the right code); ten failures from one caller lock that caller (the sign-in's own limit); every wrong code is a row in `audit_log` (`second_step_failed`). An old headquarters cookie from before the second step, one with an old epoch, or one for a person who has not enrolled is refused when the step is required.
 - **Deviations (named).** Existing headquarters accounts enrol on trust at their next sign-in (whoever has the password first gets the QR); the owner should sign in first after deploy and watch `second_step_enrolled` on the activity page. A sole owner who loses their phone is recovered by a deploy-side reset (set `second_on = 0` and add 1 to `second_epoch` in D1), because nobody else can reset them.
 - **Activity (`#/activity`, `GET /api/admin/audit`).** Owners and support read it (viewers 403); newest first, filter by action and by person, paged. Details never show an email, key, link, token or password, and a failed sign-in's caller fingerprint is hidden. Nobody can edit or delete a row (database triggers).
+
+## Looking after customers (migration 0710)
+
+- **Lost song (`/lost`).** The singer types the email they paid with; a 6-digit code is mailed to it. The answer is the same whether or not the address has anything here. A code lasts `lost_code_minutes` (10), allows `lost_code_tries` (5) wrong tries and works once; at most `lost_codes_per_address_hour` (3) and `lost_codes_per_network_hour` (10). The code is stored signed, the address and network hashed. If mail cannot be sent the page says so (503 `mail_down`). The right code sets `booth_me` for 30 minutes and lists that address's own songs, each with a fresh private link; "Done on this phone" clears it.
+- **Delete my details.** From the same page, in two presses. Removes the person's recordings, song pages, contest entries and the votes on them, and their name and email. Payment records stay (amount, date, ticked boxes) with no name or email. It waits (409) while a paid session is unused or a payment page is still open. A half-finished delete is `erase_jobs.status = 'pending'`: the clock tries it again and nobody is told it is finished until it is.
+- **Headquarters (`/admin`, Customers).** Owners and support see each address with a visit and any unfinished delete; a viewer sees names and counts with no address. Owners and support can delete with a written reason; only an owner can download the list, and the download holds only people who ticked the offers box. Every download and delete is in the activity log.
+- **The bar (`/venue`, Customers).** A bar owner sees and downloads only their own bar's visitors who ticked the offers box. Bar staff see none of it.
+- **Not covered.** A contest flyer is the bar's and is not removed by a customer's delete. Production has no clock, so an unfinished delete there is retried only when the person or headquarters presses Delete again.
+
+| Route | Methods | Who | State |
+|---|---|---|---|
+| `/lost` | GET page | open | built |
+| `/api/lost/code` `{email}`, `/api/lost/verify` `{email, code}`, `/api/lost/done` | POST | open, rate limited | built |
+| `/api/lost/songs`, `/api/lost/erase` `{confirm: "delete"}` | GET, POST | `booth_me` | built |
+| `/api/admin/customers` (`export`, `erase`) | GET, POST | hq (export: owner; erase: owner, support) | built |
+| `/api/venue/customers` | GET, POST (download) | venue owner | built |
 
 ## Tests
 

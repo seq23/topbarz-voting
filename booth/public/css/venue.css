@@ -46,3 +46,6 @@
 .venue .v-status .btn { width: auto; }
 @media (min-width: 720px) { .venue { max-width: 760px; } .v-totals { grid-template-columns: repeat(3, 1fr); } .v-total { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .v-feed .is-new { animation: none; } }
+/* The owner's customer list: one person a row, long addresses wrap. */
+.v-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.v-people li { display: grid; overflow-wrap: anywhere; }

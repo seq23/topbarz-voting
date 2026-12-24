@@ -4,7 +4,7 @@ import { recordEvent } from "../../../_lib/core/events.js";
 import { json } from "../../../_lib/core/http.js";
 import { methods } from "../../../_lib/core/router.js";
 import { simsAt } from "../../../_lib/health/db.js";
-import { savePart, songBySession, takeById } from "../../../_lib/session/db.js";
+import { dropTake, savePart, songBySession, takeById } from "../../../_lib/session/db.js";
 import { deliverSong } from "../../../_lib/session/deliver.js";
 import { findSession, refuse } from "../../../_lib/session/load.js";
 import { ID, MAX_WAV_BYTES, PARTS, readWav } from "../../../_lib/session/rules.js";
@@ -28,6 +28,12 @@ async function put({ request, env }) {
   await env.MEDIA.put(key, buf, { httpMetadata: { contentType: "audio/wav" } });
   const now = new Date();
   await savePart(env, { take_id: take.id, part, key, duration_ms: part === "mix" ? wav.duration_ms : null, now: now.toISOString() });
+  // Details deleted while this was arriving: what just landed goes too.
+  if (!(await findSession(env, session.id))) {
+    await env.MEDIA.delete(key);
+    await dropTake(env, take.id);
+    return refuse("not_found", 404);
+  }
   const after = await takeById(env, take.id, session.id);
   if (after.state === "uploaded" && take.state !== "uploaded") await recordEvent(env, { venue_id: session.venue_id, booth_id: session.booth_id, type: "take_uploaded", detail: { session_id: session.id, attempt_no: take.attempt_no }, is_sample: take.is_sample, now: now.toISOString() });
   if (part === "mix") {

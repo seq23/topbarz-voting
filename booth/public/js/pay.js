@@ -6,7 +6,9 @@ const root = document.querySelector("[data-pay]");
 const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "").toLowerCase();
 const q = new URLSearchParams(location.search);
 const here = q.get("here") === "1";
-const draw = (...nodes) => root.replaceChildren(...nodes.flat().filter(Boolean));
+// On the singer's own phone only: the shared iPad never takes anyone's email code.
+const lost = () => !here && h("p", { class: "muted pay-lost tap-link" }, h("a", { href: "/lost" }, "Lost a song you recorded before?"));
+const draw = (...nodes) => root.replaceChildren(...[...nodes.flat(), lost()].filter(Boolean));
 const title = (venue) => [h("p", { class: "slogan" }, "JUMP IN THE BOOTH"), h("h1", { class: "shell-title" }, venue)];
 const address = (id) => `/pay/${slug}?${new URLSearchParams({ checkout: id, ...(here ? { here: "1" } : {}) })}`;
 let stopWatching = null;

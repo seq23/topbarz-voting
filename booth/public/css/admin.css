@@ -58,3 +58,4 @@
 .a-team-row select, .a-select { min-height: var(--tap); min-width: 0; padding: 0 var(--space-2); background: var(--color-paper-2); color: var(--color-ink); border: 2px solid var(--color-field-line); border-radius: 0; font: inherit; font-size: 1rem; }
 [data-link] input { width: 100%; box-sizing: border-box; min-height: var(--tap); }
 @media (min-width: 760px) { .a-team-row { grid-template-columns: 1fr auto; align-items: center; } }
+.a-wrap { overflow-wrap: anywhere; min-width: 0; }

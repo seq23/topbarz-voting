@@ -2,6 +2,7 @@
 import { h } from "/js/common.js";
 import { SHORT } from "/js/admin-team.js";
 import { act, ago, ask, clockLine, dollars, load, pill, toast, when } from "/js/admin-ui.js";
+import { refundAsk, refundEvents } from "/js/refund-page.js";
 import { locationCard, songRow } from "/js/admin-lists.js";
 
 const TABS = [["overview", "Overview"], ["diagnostics", "Diagnostics"], ["fix", "Fix it"], ["activity", "Activity"], ["songs", "Songs"], ["location", "Location"]];
@@ -13,7 +14,8 @@ const EVENTS = {
   sale: (d) => `${d.name || "Someone"} paid ${dollars(d.price_cents || 0)}`, door_opened: (d) => `Door opened for ${d.name || "a customer"}`, door_opened_by_team: () => "Door opened by the team (simulated)", code_refused: () => "A wrong or used code was typed", code_blocked: () => "Too many wrong codes",
   code_while_occupied: () => "A code was typed while the booth was in use", code_expired: () => "A code expired", door_timeout: () => "The door opened but nobody started", left_before_start: () => "They left before starting", session_started: () => "Session started", take_started: (d) => `Recording ${d.attempt_no || ""} started`, take_uploaded: (d) => `Recording ${d.attempt_no || ""} uploaded`,
   song_finished: () => "Song finished", song_sent: () => "Song emailed", song_not_sent: (d) => `Song not emailed (${String(d.status || "").replace(/_/g, " ")})`, session_finished: () => "Session finished", session_left: () => "They left the session", session_timeout: () => "The session ran out of time", session_reset_by_team: () => "Session reset by the team", song_played: () => "A song was played by the team",
-  problem_found: (d) => `Problem: ${d.text || d.problem}`, problem_fixed: (d) => `Fixed: ${d.problem}`, command_finished: (d) => `iPad: ${d.note || d.command}`, command_failed: (d) => `iPad could not: ${d.note || d.command}`, price_change: (d) => `Price set to ${dollars(d.price_cents || 0)}`, new_code_given: () => "New code given", refunded: () => "Visit refunded (simulated)",
+  problem_found: (d) => `Problem: ${d.text || d.problem}`, problem_fixed: (d) => `Fixed: ${d.problem}`, command_finished: (d) => `iPad: ${d.note || d.command}`, command_failed: (d) => `iPad could not: ${d.note || d.command}`, price_change: (d) => `Price set to ${dollars(d.price_cents || 0)}`, new_code_given: () => "New code given",
+  ...refundEvents,
 };
 const words = (a) => (EVENTS[a.type] ? EVENTS[a.type](a.detail || {}) : `${a.type.startsWith("admin:") ? `${a.by_name || "Team"}: ` : ""}${a.type.replace("admin:", "").replace(/_/g, " ")}${a.detail?.command ? ` (${a.detail.command.replace(/_/g, " ")})` : ""}`) + (a.reason ? `. Why: ${a.reason}` : "");
 
@@ -48,18 +50,17 @@ export async function boothPage(box, { slug, tab, query }) {
     const help = async (v, action) => {
       const body = { order: v.order_id, action };
       if (action === "refund") {
-        const typed = await ask({ title: "Refund this visit", input: "Dollars to send back", value: ((v.price_cents - v.refunded_cents) / 100).toFixed(2), yes: "Continue" });
-        if (!typed) return;
-        const cents = Math.round(Number(typed.replace("$", "")) * 100);
-        if (!Number.isFinite(cents) || cents < 0) return toast("Type the amount as a number, like 1.50.", true);
-        if (cents > 0) body.amount_cents = cents;
+        const asked = await refundAsk(v, ask);
+        if (!asked) return;
+        if (asked.error) return toast(asked.error, true);
+        Object.assign(body, asked);
         body.request_key = crypto.randomUUID(); // one per refund meant: pressing Yes again sends this same one
       }
       const reason = await ask({ title: action === "refund" ? "Refund this visit" : "Give a new code", input: "Why", yes: "Continue" });
       if (reason) act("/api/admin/order", { ...body, reason }).then(refresh);
     };
     const moneyBack = (v) => [
-      v.refunded_cents > 0 ? `, ${v.status === "refunded" ? "refunded" : `${dollars(v.refunded_cents)} refunded`}${v.payment_kind === "stripe_test" ? "" : " (SIMULATED)"}` : "",
+      v.status === "refunded" || v.refunded_cents > 0 ? `, ${v.status === "refunded" ? "refunded" : `${dollars(v.refunded_cents)} refunded`}${v.payment_kind === "stripe_test" ? "" : " (SIMULATED)"}` : "",
       ["requested", "unknown", "pending"].includes(v.refund_state) ? ", refund on its way, not confirmed" : "",
       v.refund_state === "failed" ? ", last refund did not go through" : "",
     ].join("");

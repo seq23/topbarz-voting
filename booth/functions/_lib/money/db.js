@@ -55,12 +55,15 @@ export async function ledgerRows(env, order_id) {
 }
 
 // ── What a bar has earned ───────────────────────────────────────────────────────────────────
-// The ledger, less the bar's share of money that is on its way back (a refund not yet confirmed, an open dispute), so a payout can
-// never include it. The payout screen, the payout itself and headquarters all use this one expression.
+// The ledger, less what it will take from the bar for money that is on its way back (a refund not yet confirmed, an open
+// dispute), so a payout can never include it: the same sum settleReversal books, card fee included when the bar takes it. The
+// payout screen, the payout itself and headquarters all use this one expression.
+const back = (column) => `(SELECT COALESCE(SUM(${column}), 0) FROM ledger WHERE order_id = o.id AND kind IN ('refund', 'refund_failed', 'dispute'))`;
 export const earnedSql = (venue, sample) => `((SELECT COALESCE(SUM(venue_cents), 0) FROM ledger WHERE venue_id = ${venue} AND is_sample = ${sample})
-  - (SELECT COALESCE(SUM(CAST(ROUND(h.amount_cents * 1.0 * o.venue_cents / o.price_cents) AS INTEGER)), 0)
-     FROM (SELECT order_id, amount_cents FROM refunds WHERE state IN ('requested', 'pending', 'unknown')
-           UNION ALL SELECT order_id, amount_cents FROM disputes WHERE state = 'open') h
+  - (SELECT COALESCE(SUM(MAX(0, CAST(ROUND((o.venue_cents + h.fee * o.fee_cents) * 1.0 * MIN(o.price_cents, h.amount - ${back("gross_cents")}) / o.price_cents) AS INTEGER) + ${back("venue_cents")})), 0)
+     FROM (SELECT order_id, SUM(amount_cents) AS amount, MAX(fee) AS fee FROM (
+             SELECT order_id, amount_cents, absorb = 'venue' AS fee FROM refunds WHERE state IN ('requested', 'pending', 'unknown')
+             UNION ALL SELECT order_id, amount_cents, 0 FROM disputes WHERE state = 'open') GROUP BY order_id) h
      JOIN orders o ON o.id = h.order_id WHERE o.venue_id = ${venue} AND o.is_sample = ${sample} AND o.price_cents > 0))`;
 
 // ── Refunds ─────────────────────────────────────────────────────────────────────────────────
@@ -117,6 +120,15 @@ export async function refundByStripeId(env, stripe_refund_id) {
 // One that the card company may never have heard about: a press again sends THIS one again, never a second one.
 export async function unsentRefund(env, order_id) {
   return env.DB.prepare("SELECT * FROM refunds WHERE order_id = ?1 AND state IN ('requested', 'unknown') ORDER BY created_at LIMIT 1").bind(order_id).first();
+}
+
+export async function unsentDue(env, before, limit) {
+  const { results } = await env.DB.prepare("SELECT * FROM refunds WHERE state IN ('requested', 'unknown') AND updated_at <= ?1 ORDER BY updated_at, id LIMIT ?2").bind(before, limit).all();
+  return results;
+}
+
+export async function claimUnsent(env, id, updated_at, now) {
+  return (await env.DB.prepare("UPDATE refunds SET updated_at = ?3 WHERE id = ?1 AND updated_at = ?2 AND state IN ('requested', 'unknown')").bind(id, updated_at, now).run()).meta.changes === 1;
 }
 
 export async function refundsOf(env, order_id) {

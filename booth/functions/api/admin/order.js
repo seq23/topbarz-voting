@@ -4,7 +4,7 @@ import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { requireTestMode } from "../../_lib/core/guard.js";
 import { newCode, orderById } from "../../_lib/admin/db.js";
-import { publicRefund, refundSays, requestRefund } from "../../_lib/money/refunds.js";
+import { publicRefund, refundQuestion, refundSays, requestRefund } from "../../_lib/money/refunds.js";
 import { settleMissing } from "../../_lib/money/settle.js";
 import { hqPost, note, refuse } from "../../_lib/admin/route.js";
 import { drawCode } from "../../_lib/pay/fulfil.js";
@@ -40,16 +40,15 @@ const post = hqPost(async ({ env, body, acct, now }) => {
     if (amount !== null && (!Number.isInteger(amount) || amount <= 0)) return refuse("bad_amount", 400, "Type an amount above zero.");
     const key = String(body.request_key || "");
     if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) return refuse("request_key_required", 400, "Reload the page and try again.");
-    if (body.confirmed !== true) return refuse("confirm_first", 409, "Refund this visit?");
     await requireTestMode(env);
-    const r = await requestRefund(env, { order_id: o.id, amount_cents: amount, request_key: `hq:${key}`, asked_by: acct.id, now: iso });
+    const r = body.confirmed === true ? await requestRefund(env, { order_id: o.id, amount_cents: amount, request_key: `hq:${key}`, asked_by: acct.id, now: iso }) : await refundQuestion(env, o.id, amount);
     if (r.error === "turn_on") return refuse("someone_inside", 409, "They are in the booth right now. Wait until they finish, or reset the session first.");
     if (r.error === "nothing_left") return refuse("already_refunded", 409, "All of this visit is already refunded or on its way back.");
     if (r.error === "over_amount") return refuse("over_amount", 409, `That is more than is left to refund: $${(r.remaining_cents / 100).toFixed(2)}.`);
     if (r.error) return refuse(r.error, 409, "That refund could not be made.");
+    if (body.confirmed !== true) return refuse("confirm_first", 409, r.message);
     if (!r.repeat) {
       await note(env, acct, "refund", o.slug, { reason, detail: { order: o.id, amount_cents: r.refund.amount_cents, state: r.refund.state } });
-      await event("refunded");
     }
     if (r.refund.state === "failed") return refuse("refund_failed", 502, refundSays(r.refund));
     return json({ ok: true, message: refundSays(r.refund), refund: publicRefund(r.refund) }, r.refund.state === "unknown" ? 202 : 200);

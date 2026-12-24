@@ -9,8 +9,8 @@ import { newId } from "../core/http.js";
 import { getSetting } from "../core/settings.js";
 import { stripeRequest } from "../pay/stripe.js";
 import {
-  closeDispute, codeRefunded, codeRefundFailed, disputeById, insertOutsideRefund, insertRefund, moneyOrder, moveRefund, noteDispute,
-  orderByPaymentIntent, refundById, refundByKey, refundByStripeId, refundMove, settleReversal, undoReversal, unsentRefund,
+  claimUnsent, closeDispute, codeRefunded, codeRefundFailed, disputeById, insertOutsideRefund, insertRefund, moneyOrder, moveRefund, noteDispute,
+  orderByPaymentIntent, refundById, refundByKey, refundByStripeId, refundMove, settleReversal, undoReversal, unsentDue, unsentRefund,
 } from "./db.js";
 import { settleMissing } from "./settle.js";
 
@@ -23,7 +23,7 @@ export function refundSays(r) {
   if (r.simulated) return "SIMULATED refund. No money moved, because none was taken.";
   if (r.state === "succeeded") return "Refunded. The card company confirmed it; banks can take 5 to 10 days to show it.";
   if (r.state === "failed") return "The refund did not go through, so your payment still stands. Top Barz headquarters can see this.";
-  if (r.state === "unknown") return "Your refund is not confirmed yet, because we could not reach the card company. It is sent again while this page is open.";
+  if (r.state === "unknown") return "Your refund is not confirmed yet, because we could not reach the card company. It is sent again by itself; you do not need to keep this page open.";
   return "Refund on its way. The card company has not confirmed it yet.";
 }
 
@@ -42,17 +42,19 @@ async function log(env, order, type, detail, now) {
 // written for a refund that reads "succeeded" inside it. Safe to run again: the ledger row's ref is the refund's id.
 async function confirm(env, refund, stripe_refund_id, now) {
   const move = refundMove(env, refund.id, { from: OPEN, to: "succeeded", stripe_refund_id, now });
-  const money = refund.amount_cents > 0 ? [settleReversal(env, { ref: `refund:${refund.id}`, order_id: refund.order_id, kind: "refund", amount_cents: refund.amount_cents, absorb: refund.absorb, refund_id: refund.id, now })] : [];
-  await env.DB.batch([move, ...money]);
+  const money = settleReversal(env, { ref: `refund:${refund.id}`, order_id: refund.order_id, kind: "refund", amount_cents: refund.amount_cents, absorb: refund.absorb, refund_id: refund.id, now });
+  const [moved] = await env.DB.batch([move, money]);
+  if (moved.meta.changes === 1) await log(env, refund, "refunded", { order_id: refund.order_id, amount_cents: refund.amount_cents, simulated: Boolean(refund.simulated) }, now);
   return refundById(env, refund.id);
 }
 
 // The card company said no, possibly after first saying yes. Whatever was written is written back.
 async function fail(env, refund, { stripe_refund_id = null, failure = null, now }) {
-  await env.DB.batch([
+  const [moved] = await env.DB.batch([
     refundMove(env, refund.id, { from: [...OPEN, "succeeded"], to: "failed", stripe_refund_id, failure, now }),
     undoReversal(env, { ref: `refund_failed:${refund.id}`, undoes: `refund:${refund.id}`, refund_id: refund.id, now }),
   ]);
+  if (moved.meta.changes === 1) await log(env, refund, "refund_failed", { order_id: refund.order_id, amount_cents: refund.amount_cents }, now);
   const row = await refundById(env, refund.id);
   if (row.state !== "failed") return row;
   const order = await moneyOrder(env, row.order_id);
@@ -129,15 +131,46 @@ export async function requestRefund(env, { order_id, amount_cents = null, reques
     if ((order.code_state === "door_opened" || order.code_state === "active") && amount >= order.remaining_cents) return { error: "turn_on" };
     return { error: order.remaining_cents <= 0 ? "nothing_left" : "over_amount", remaining_cents: Math.max(0, order.remaining_cents) };
   }
-  const refund = await sendRefund(env, await refundById(env, id), now);
-  await log(env, order, "refund_asked", { order_id, amount_cents: amount, state: refund.state, simulated }, now);
-  return { refund };
+  await log(env, order, "refund_asked", { order_id, amount_cents: amount, simulated }, now);
+  return { refund: await sendRefund(env, await refundById(env, id), now) };
+}
+
+const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
+
+// What headquarters is asked before any money goes back: how much, out of what, to whom. Worked out here, never by the page.
+export async function refundQuestion(env, order_id, amount_cents = null) {
+  const order = await moneyOrder(env, order_id);
+  if (!order) return { error: "no_order" };
+  const name = String(order.customer_name || "").trim().split(/\s+/)[0].slice(0, 40) || "this customer";
+  const test = order.payment_kind !== "stripe_test" || order.price_cents === 0 ? "SIMULATED: no money moves." : "This is Stripe test money.";
+  const waiting = await unsentRefund(env, order_id);
+  if (waiting) return { message: `Send the earlier refund of ${usd(waiting.amount_cents)} to ${name} again? ${test}` };
+  if (order.price_cents === 0) return { message: `Nothing was paid for this visit. Mark ${name}'s turn refunded? No money moves.` };
+  if (order.remaining_cents <= 0) return { error: "nothing_left", remaining_cents: 0 };
+  const amount = amount_cents === null ? order.remaining_cents : amount_cents;
+  if (amount > order.remaining_cents) return { error: "over_amount", remaining_cents: order.remaining_cents };
+  return { message: `Send back ${usd(amount)} of ${usd(order.price_cents)} to ${name}? ${test}` };
 }
 
 // The guest's page asks every few seconds: a refund the card company may never have heard of is sent again, at most once a minute.
 export async function retryUnsent(env, order_id, now = new Date().toISOString()) {
   const r = await unsentRefund(env, order_id);
   if (r && Date.parse(now) - Date.parse(r.updated_at) >= 60000) await sendRefund(env, r, now, { retry: true });
+}
+
+// The five-minute clock: a few of the oldest unsent refunds, each claimed first so two runs do not both work on it. One that
+// throws or is still unconfirmed makes the run red and does not stop the next one.
+export async function sendUnsent(env, now = new Date().toISOString()) {
+  let sure = true;
+  for (const r of await unsentDue(env, new Date(Date.parse(now) - 60000).toISOString(), 5)) {
+    try {
+      if (!(await claimUnsent(env, r.id, r.updated_at, now))) continue;
+      if ((await sendRefund(env, r, now, { retry: true })).state === "unknown") sure = false;
+    } catch {
+      sure = false;
+    }
+  }
+  return sure;
 }
 
 // ── What Stripe tells us later ──────────────────────────────────────────────────────────────
@@ -173,5 +206,6 @@ export async function handleDisputeObject(env, type, obj, now = new Date().toISO
   }
   const dispute = await disputeById(env, obj.id);
   if (dispute.state === "lost") await settleReversal(env, { ref: `dispute:${dispute.id}`, order_id: order.id, kind: "dispute", amount_cents: dispute.amount_cents, absorb: "platform", now }).run();
+  if (dispute.state === "lost" && (await moneyOrder(env, order.id)).remaining_cents <= 0) await codeRefunded(env, order.id, now);
   return { dispute_id: dispute.id, state: dispute.state };
 }

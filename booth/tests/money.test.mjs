@@ -8,6 +8,7 @@ import { team } from "./admin-kit.mjs";
 import { createCheckoutSession, signPayload, stripeRequest } from "../functions/_lib/pay/stripe.js";
 import { settleMissing } from "../functions/_lib/money/settle.js";
 import { earnedSql } from "../functions/_lib/money/db.js";
+import { refundAsk, refundEvents } from "../public/js/refund-page.js";
 
 const SECRET = "webhook-secret-for-tests";
 const KEY = ["sk", "test", "x"].join("_");
@@ -268,4 +269,131 @@ test("details are not deleted while a refund or a dispute is open", async () => 
   await hook("refund.updated", { ...fake.refunds[1], status: "succeeded" });
   const done = await erase();
   assert.equal(done.status, 200, JSON.stringify(done.body));
+});
+
+test("typing zero on a paid visit is refused in the page: a paid refund always sends the exact cents", async () => {
+  const asking = (typed) => { const asked = []; return { asked, ask: async (o) => { asked.push(o); return typed; } }; };
+  const paid = { price_cents: 100, refunded_cents: 40 };
+  for (const typed of ["0", "0.00", "$0", "0.001"]) assert.deepEqual(await refundAsk(paid, asking(typed).ask), { error: "Type an amount above zero." }, typed);
+  for (const typed of ["-1", "abc", " "]) assert.match((await refundAsk(paid, asking(typed).ask)).error, /as a number/, typed);
+  const whole = asking("0.60");
+  assert.deepEqual(await refundAsk(paid, whole.ask), { amount_cents: 60 });
+  assert.equal(whole.asked[0].value, "0.60");
+  assert.equal(await refundAsk(paid, asking("").ask), null);
+  const free = asking("9");
+  assert.deepEqual(await refundAsk({ price_cents: 0, refunded_cents: 0 }, free.ask), {});
+  assert.equal(free.asked.length, 0);
+});
+
+test("the question before a refund says how much, out of what, to whom, and nothing is made until it is answered", async () => {
+  const { order } = await sale();
+  const unsure = async (extra = {}) => {
+    const r = await press(order, { confirmed: false, ...extra });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    return r.body.message;
+  };
+  assert.equal(await unsure(), "Send back $1.00 of $1.00 to Marcus? This is Stripe test money.");
+  assert.equal(await unsure({ amount_cents: 40 }), "Send back $0.40 of $1.00 to Marcus? This is Stripe test money.");
+  assert.match(await unsure({ amount_cents: 101 }), /more than is left to refund: \$1\.00/);
+  assert.equal(await count(env, "refunds"), 0);
+  assert.equal(posts().length, 0);
+  await press(order, { amount_cents: 40 });
+  assert.equal(await unsure(), "Send back $0.60 of $1.00 to Marcus? This is Stripe test money.");
+});
+
+const clock = (e) => send({ ...e, BOOTH_CLOCK_TOKEN: "clock-for-tests-0123456789abcdef0123" }, { method: "POST", path: "/api/clock/tick", headers: { authorization: "Bearer clock-for-tests-0123456789abcdef0123" } });
+
+test("the five-minute clock sends an unsent refund with no page open, and one that breaks does not stop the next", async () => {
+  const one = await sale();
+  const two = await sale("pi_2", "cs_test_2");
+  fake.post = "down";
+  await press(one.order);
+  await press(two.order);
+  assert.equal(posts().length, 2);
+  assert.equal((await clock(env)).status, 200, "one only just tried is left alone");
+  assert.equal(posts().length, 2);
+  const still = async () => { await age(env, "refunds", ["updated_at"], 61); return clock(env); };
+  const down = await still();
+  assert.equal(down.status, 500, "a run that could not send is red");
+  assert.ok(down.body.failed.includes("refunds"), JSON.stringify(down.body));
+  fake.post = "ok";
+  const first = await refundRow();
+  await env.DB.prepare(`CREATE TRIGGER boom BEFORE UPDATE OF state ON refunds WHEN old.id = '${first.id}' BEGIN SELECT RAISE(ABORT, 'database down'); END`).run();
+  await env.DB.prepare("UPDATE refunds SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = ?1").bind(first.id).run(); // the broken one is taken first
+  const half = await still();
+  assert.equal(half.status, 500, JSON.stringify(half.body));
+  const states = async () => (await env.DB.prepare("SELECT order_id, state FROM refunds ORDER BY created_at").all()).results.map((r) => r.state);
+  assert.deepEqual(await states(), ["unknown", "pending"]);
+  await mend();
+  assert.equal((await still()).status, 200);
+  assert.deepEqual(await states(), ["pending", "pending"]);
+  assert.equal(fake.refunds.length, 2, "never sent twice");
+});
+
+const activity = async () => (await env.DB.prepare("SELECT type, detail FROM booth_events WHERE type LIKE 'refund%' ORDER BY rowid").all()).results.map((e) => { const d = JSON.parse(e.detail); return refundEvents[e.type](d); });
+
+test("Activity says refunded only when the card company confirms it, once, and says it did not go through when it did not", async () => {
+  await sale();
+  const order = (await env.DB.prepare("SELECT id FROM orders").first()).id;
+  await press(order);
+  assert.deepEqual(await activity(), ["Refund asked for: $1.00"]);
+  await hook("refund.updated", refundEvent("succeeded"));
+  await hook("refund.updated", refundEvent("succeeded"), { id: "evt_again" });
+  assert.deepEqual(await activity(), ["Refund asked for: $1.00", "Refunded $1.00"]);
+  await hook("refund.failed", refundEvent("failed"));
+  await hook("refund.failed", refundEvent("failed"), { id: "evt_failed_again" });
+  assert.deepEqual(await activity(), ["Refund asked for: $1.00", "Refunded $1.00", "Refund of $1.00 did not go through"]);
+  assert.equal(refundEvents.refunded({}), "Visit refunded (simulated)");
+  assert.equal(refundEvents.refunded({ amount_cents: 40, simulated: true }), "Refunded $0.40 (simulated)");
+});
+
+test("a lost dispute that takes everything closes the unused code; an open or a partial one does not", async () => {
+  const { order } = await sale();
+  const dispute = { id: "dp_1", payment_intent: "pi_1", amount: 100, currency: "usd", status: "needs_response" };
+  await hook("charge.dispute.created", dispute);
+  assert.equal(await codeState(order), "unused");
+  await hook("charge.dispute.closed", { ...dispute, status: "lost" });
+  assert.equal(await codeState(order), "refunded");
+  const part = await sale("pi_2", "cs_test_2");
+  await hook("charge.dispute.closed", { ...dispute, id: "dp_2", payment_intent: "pi_2", amount: 40, status: "lost" });
+  assert.equal(await codeState(part.order), "unused");
+  // A code whose door was opened when the money went, then timed back to unused, still opens nothing.
+  const { code } = await env.DB.prepare("SELECT code FROM access_codes WHERE order_id = ?1").bind(order).first();
+  await env.DB.prepare("UPDATE access_codes SET state = 'unused' WHERE order_id = ?1").bind(order).run();
+  const unlocked = await me.unlock(code);
+  assert.notEqual(unlocked.status, 200, JSON.stringify(unlocked.body));
+});
+
+test("money on its way back is held from the bar at exactly what will be booked, card fee included", async () => {
+  await env.DB.prepare("INSERT OR REPLACE INTO settings (scope, key, value, updated_at) VALUES ('global', 'refund_absorb', 'venue', 'now')").run();
+  const one = await sale();
+  await sale("pi_2", "cs_test_2");
+  const before = await total();
+  await press(one.order, { amount_cents: 40 });
+  const held = await total();
+  assert.ok(held < before);
+  await hook("refund.updated", refundEvent("succeeded"));
+  assert.equal(await total(), held, "the confirm books what was held");
+  await press(one.order);
+  const rest = await total();
+  await hook("refund.updated", { ...fake.refunds[1], status: "succeeded" });
+  assert.equal(await total(), rest);
+  assert.ok((await rows(one.order)).some((r) => r.kind === "refund" && r.venue_cents < -20), "the bar gave back its share and the fee");
+});
+
+test("a refunded free visit reads refunded: no second refund, no new code, not a paid session", async () => {
+  const bought = await me.buy({ promo: "FREETEST" });
+  const order = (await env.DB.prepare("SELECT order_id AS id FROM access_codes WHERE code = ?1").bind(bought.code).first()).id;
+  const sessions = async () => (await hq.owner.get("/api/admin/overview?range=today")).body.totals.sessions;
+  assert.equal(await sessions(), 1);
+  const asked = await press(order, { confirmed: false });
+  assert.equal(asked.body.message, "Nothing was paid for this visit. Mark Marcus's turn refunded? No money moves.");
+  const done = await press(order);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal((await env.DB.prepare("SELECT status_now FROM orders_now WHERE id = ?1").bind(order).first()).status_now, "refunded");
+  assert.equal(await codeState(order), "refunded");
+  assert.equal(await sessions(), 0);
+  assert.equal((await press(order)).body.error, "already_refunded");
+  assert.equal((await hq.support.post("/api/admin/order", { order, action: "new_code", reason: "asked again" })).body.error, "already_refunded");
+  assert.equal(posts().length, 0);
 });

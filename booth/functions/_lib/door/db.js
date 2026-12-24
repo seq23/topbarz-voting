@@ -29,6 +29,7 @@ export async function startTurn(env, id, { now, expires_at }) {
 export async function openDoorWith(env, { id, booth_id, now }) {
   return changed(await env.DB.prepare(
     `UPDATE access_codes SET state = 'door_opened', updated_at = ?3 WHERE id = ?1 AND state = 'unused' AND (expires_at IS NULL OR expires_at > ?3)
+       AND NOT EXISTS (SELECT 1 FROM orders_now n WHERE n.id = access_codes.order_id AND n.status_now = 'refunded')
        AND NOT EXISTS (SELECT 1 FROM access_codes o WHERE o.booth_id = ?2 AND o.state IN ('door_opened', 'active'))`,
   ).bind(id, booth_id, now).run());
 }

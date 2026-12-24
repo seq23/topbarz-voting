@@ -4,6 +4,7 @@ import { booths } from "../admin/db.js";
 import { retryErasures } from "../customers/erase.js";
 import { healthOfAll } from "../admin/report.js";
 import { sendDue } from "../health/alerts.js";
+import { sendUnsent } from "../money/refunds.js";
 import { saveClockRun } from "../health/db.js";
 
 export async function tick(env, now = new Date()) {
@@ -27,6 +28,12 @@ export async function tick(env, now = new Date()) {
     if (!(await retryErasures(env, now))) failed.push("delete requests");
   } catch {
     failed.push("delete requests");
+  }
+  // A refund the card company may never have heard of is sent again here: no page has to be open for it.
+  try {
+    if (!(await sendUnsent(env, now.toISOString()))) failed.push("refunds");
+  } catch {
+    failed.push("refunds");
   }
   const run = { at: now.toISOString(), ok: failed.length === 0, booths: list.length, failed };
   await saveClockRun(env, JSON.stringify(run), run.at);

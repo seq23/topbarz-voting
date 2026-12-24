@@ -175,12 +175,22 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
   const take = (await me.take(s)).body.take;
   for (const part of ["vocal", "mix"]) await me.upload(s, take, part, wav());
   await me.post("/api/session/song", { session: s.session, take, title: "Mine" });
+  // A second person with a finished visit, so headquarters has someone it is allowed to erase.
+  const gone = await customer(env);
+  const g = await gone.enter({ email: "lee@example.com" });
+  const theirs = (await gone.take(g)).body.take;
+  for (const part of ["vocal", "mix"]) await gone.upload(g, theirs, part, wav());
+  await gone.post("/api/session/song", { session: g.session, take: theirs, title: "Theirs" });
   await (await customer(env)).buy();
   const order = await env.DB.prepare("SELECT o.id FROM orders o LEFT JOIN sessions x ON x.order_id = o.id WHERE x.id IS NULL").first();
   const invite = () => t.owner.post("/api/admin/team/invite", { name: "Sam Rivera", email: "sam@team.invalid", role: "hq_viewer" });
   const CALLS = {
     "admin/check": () => t.support.post("/api/admin/check", { booth: "sample" }),
     "admin/command": () => t.support.post("/api/admin/command", { booth: "sample", type: "pause_sales" }),
+    "admin/customers": [ // two things it does: the list an owner downloads, and an erase
+      () => t.owner.post("/api/admin/customers", { action: "export" }),
+      () => t.support.post("/api/admin/customers", { action: "erase", email: "lee@example.com", reason: "They asked at the bar" }),
+    ],
     "admin/listen": () => t.owner.post("/api/admin/listen", { take, reason: "Customer asked for help" }),
     "admin/location": [ // one route, three things it saves: each must be logged
       () => t.support.post("/api/admin/location", { booth: "sample", repair: "Swapped the mic cable" }),

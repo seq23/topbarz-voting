@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
 import { SHORT_TAKES } from "./short-takes.mjs";
+import { FAKE_MIC } from "../walk/lib.mjs";
 import { emptyBooth, fillPay, noOverflow, signIn } from "./steps.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -41,7 +42,7 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   expect(made.status(), await made.text()).toBe(200);
 
   // The words to say show after the microphone opens. Only one browser here can fake a microphone, so all of them get a silent one.
-  await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream; });
+  await page.addInitScript(FAKE_MIC);
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
   await page.locator("[data-action=pay-here]").click();

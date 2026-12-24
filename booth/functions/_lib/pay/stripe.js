@@ -53,14 +53,25 @@ export async function stripeRequest(env, method, path, { form, idempotencyKey } 
   }
 }
 
+// True only when Stripe says this page can no longer take money. No answer is not a yes.
+export async function expireCheckoutSession(env, session_id) {
+  const r = await stripeRequest(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(session_id)}/expire`);
+  return r.ok && r.body.status === "expired";
+}
+
 export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here }) {
   const back = new URL(`/pay/${slug}`, origin);
   back.searchParams.set("checkout", checkout.id);
   if (here) back.searchParams.set("here", "1");
+  const cancel = new URL(back);
+  cancel.searchParams.delete("checkout");
+  cancel.searchParams.set("release", checkout.id);
   const form = new URLSearchParams({
     mode: "payment",
     success_url: `${back}&paid=1`,
-    cancel_url: String(back),
+    cancel_url: String(cancel),
+    // Stripe stops taking money when this guest's place in the line stops being held.
+    expires_at: String(Math.floor(Date.parse(checkout.expires_at) / 1000)),
     client_reference_id: checkout.id,
     customer_email: checkout.customer_email,
     "metadata[checkout_id]": checkout.id,

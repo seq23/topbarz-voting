@@ -2,7 +2,7 @@
 // every 2 seconds. Whoever holds the checkout id (32 random bytes) sees this one code; nothing else is answered.
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { settleBooth } from "../../_lib/door/line.js";
+import { settleBooth, waitMinutes } from "../../_lib/door/line.js";
 import { refundsOf } from "../../_lib/money/db.js";
 import { publicRefund, retryUnsent } from "../../_lib/money/refunds.js";
 import { orderWithCode } from "../../_lib/pay/db.js";
@@ -23,10 +23,11 @@ async function get({ request, env, data }) {
   const order = await orderWithCode(env, checkout.order_id);
   if (!order) return json({ ok: false, error: "order_missing" }, 503);
   const ahead = line.waiting.findIndex((c) => c.id === order.code_id);
+  const before = ahead < 0 ? 0 : ahead + (line.inside ? 1 : 0);
   return json({
     ...base,
     refunds: (await refundsOf(env, checkout.order_id)).map(publicRefund),
-    code: { value: order.code, state: order.code_state, expires_at: order.code_expires_at, people_ahead: ahead < 0 ? 0 : ahead + (line.inside ? 1 : 0), busy: Boolean(line.inside) },
+    code: { value: order.code, state: order.code_state, expires_at: order.code_expires_at, people_ahead: before, wait_minutes: await waitMinutes(env, booth, before), busy: Boolean(line.inside) },
   });
 }
 

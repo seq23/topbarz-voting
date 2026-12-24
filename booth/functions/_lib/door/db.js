@@ -25,6 +25,18 @@ export async function startTurn(env, id, { now, expires_at }) {
   return changed(await env.DB.prepare("UPDATE access_codes SET turn_started_at = ?2, expires_at = ?3, updated_at = ?2 WHERE id = ?1 AND state = 'unused' AND turn_started_at IS NULL").bind(id, now, expires_at).run());
 }
 
+export async function claimTurnEmail(env, { code_id, order_id, now }) {
+  return changed(await env.DB.prepare("INSERT OR IGNORE INTO turn_emails (turn_key, order_id, status, created_at) VALUES (?1, ?2, 'sending', ?3)").bind(code_id, order_id, now).run());
+}
+
+export async function noteTurnEmail(env, code_id, status) {
+  await env.DB.prepare("UPDATE turn_emails SET status = ?2 WHERE turn_key = ?1").bind(code_id, status).run();
+}
+
+export async function turnEmailFacts(env, order_id) {
+  return env.DB.prepare("SELECT o.customer_email, o.is_sample, v.name AS venue_name, v.timezone FROM orders o JOIN venues v ON v.id = o.venue_id WHERE o.id = ?1").bind(order_id).first();
+}
+
 // The door opens for one unused, unexpired code, and only while nobody is inside: checked and written in one statement.
 export async function openDoorWith(env, { id, booth_id, now }) {
   return changed(await env.DB.prepare(

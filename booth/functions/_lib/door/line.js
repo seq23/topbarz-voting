@@ -4,13 +4,37 @@
 //   3. when the booth is free, the first person in line's clock starts (access_code_minutes); a clock that ran out expires the code
 // Codes: unused → door_opened → active → used, or expired / refunded / cancelled. There is no state that keeps anyone inside.
 import { recordEvent } from "../core/events.js";
+import { sendMail } from "../core/mail.js";
 import { requireIntSetting } from "../core/settings.js";
 import { simsAt } from "../health/db.js";
 import { reachability } from "../health/rules.js";
-import { abandonSession, lastCheckin, lastEndedSession, liveCodes, moveCode, startTurn } from "./db.js";
+import { abandonSession, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, startTurn, turnEmailFacts } from "./db.js";
 
 const plus = (iso, seconds) => new Date(Date.parse(iso) + seconds * 1000).toISOString();
 export const scopeOf = (booth) => ({ booth_id: booth.id, venue_id: booth.venue_id });
+
+// One "your turn" email per code, and only for someone who had to wait: a person who just paid is looking at the screen.
+// The row is written before the send, so two pages looking at once send one. A mail problem never stops the line.
+const WAITED_MS = 60_000;
+async function tellTurn(env, booth, code, now) {
+  if (now.getTime() - Date.parse(code.created_at) <= WAITED_MS) return;
+  try {
+    const iso = now.toISOString();
+    if (!(await claimTurnEmail(env, { code_id: code.id, order_id: code.order_id, now: iso }))) return;
+    const facts = await turnEmailFacts(env, code.order_id);
+    if (!facts?.customer_email) return await noteTurnEmail(env, code.id, "no_address");
+    const by = new Intl.DateTimeFormat("en-US", { timeZone: facts.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(code.expires_at));
+    const sent = await sendMail(env, {
+      to: facts.customer_email, is_sample: facts.is_sample, now,
+      subject: `It is your turn at ${facts.venue_name}`,
+      text: `It is your turn in the booth at ${facts.venue_name}. Your door code is ${code.code}. Use it by ${by}.`,
+    });
+    await noteTurnEmail(env, code.id, sent.status);
+  } catch (e) {
+    await recordEvent(env, { venue_id: booth.venue_id, booth_id: booth.id, type: "turn_email_failed", detail: { order_id: code.order_id }, is_sample: 0, now: now.toISOString() }).catch(() => {});
+    console.error("TURN_EMAIL_FAILED", String(e?.message || e));
+  }
+}
 
 export async function settleBooth(env, booth, now = new Date()) {
   const iso = now.toISOString();
@@ -44,7 +68,7 @@ export async function settleBooth(env, booth, now = new Date()) {
     const minutes = await requireIntSetting(env, "access_code_minutes", scope);
     waiting[0].turn_started_at = iso;
     waiting[0].expires_at = plus(iso, minutes * 60);
-    await startTurn(env, waiting[0].id, { now: iso, expires_at: waiting[0].expires_at });
+    if (await startTurn(env, waiting[0].id, { now: iso, expires_at: waiting[0].expires_at })) await tellTurn(env, booth, waiting[0], now);
   }
   return { inside, waiting };
 }
@@ -62,6 +86,15 @@ export async function salesStop(env, booth, now = new Date()) {
   if ((await boothHealth(env, booth, now)).state === "down") return { error: "booth_down", message: "This booth is down right now, so we are not taking payments. Back soon." };
   if (booth.sales_paused) return { error: "sales_paused", message: "This booth is not selling sessions right now. Back soon." };
   return null;
+}
+
+// line_max is the most people a booth takes at once. Asked before anyone types a thing; the pay route takes the place itself.
+export const lineMax = (env, booth) => requireIntSetting(env, "line_max", scopeOf(booth));
+export const LINE_FULL = { error: "line_full", message: "The line is full right now. Nothing was charged. Try again in a few minutes." };
+
+// An estimate, never a promise: the bar's average minutes times the people ahead. Screens always say "about".
+export async function waitMinutes(env, booth, ahead) {
+  return ahead * (await requireIntSetting(env, "line_minutes", scopeOf(booth)));
 }
 
 export async function wrappingUp(env, booth, now = new Date()) {

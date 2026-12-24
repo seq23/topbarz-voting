@@ -22,7 +22,7 @@ test.afterAll(endContest);
 test.afterEach(async ({ page }) => { await emptyBooth(page, booth).catch(() => {}); });
 
 const picture = async (page, info, name) => {
-  if (process.env.BOOTH_PICTURES) await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-${name}.png`), fullPage: true });
+  if (process.env.BOOTH_PICTURES) await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-${name}.png`), fullPage: true, animations: "disabled" });
 };
 
 test("the sponsor's words and ideas reach the booth, and headquarters can open that one visit", async ({ page, browser }, info) => {

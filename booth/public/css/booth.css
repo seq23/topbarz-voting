@@ -132,7 +132,7 @@ button:disabled { cursor: not-allowed; }
 .btn:disabled { opacity: 0.6; }
 .btn-small { min-height: var(--tap); padding: 0 var(--space-5); border-width: 3px; font-size: var(--text-sm); }
 /* The brand ellipse belongs to a small button that hugs its words. Anything that can stretch across a screen is a pill: a wide ellipse is squashed flat. */
-.btn:not(.btn-small), .ideas .btn { border-radius: 999px; }
+.btn:not(.btn-small), .ideas .btn, .a-main .btn, .a-dialog .btn { border-radius: 999px; }
 .btn-ghost { background: transparent; color: var(--color-accent); }
 .link-btn { background: none; border: 0; padding: 10px 2px; margin: -6px 0; color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.18em; white-space: nowrap; }
 .link-btn:active { color: var(--color-warm); }

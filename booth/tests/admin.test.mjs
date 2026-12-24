@@ -182,7 +182,11 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
     "admin/check": () => t.support.post("/api/admin/check", { booth: "sample" }),
     "admin/command": () => t.support.post("/api/admin/command", { booth: "sample", type: "pause_sales" }),
     "admin/listen": () => t.owner.post("/api/admin/listen", { take, reason: "Customer asked for help" }),
-    "admin/location": () => t.support.post("/api/admin/location", { booth: "sample", repair: "Swapped the mic cable" }),
+    "admin/location": [ // one route, three things it saves: each must be logged
+      () => t.support.post("/api/admin/location", { booth: "sample", repair: "Swapped the mic cable" }),
+      () => t.support.post("/api/admin/location", { booth: "sample", details: { open_hours: "8 PM to 2 AM" } }),
+      () => t.support.post("/api/admin/location", { booth: "sample", contact: { slot: "main", name: "Sam Rivera", email: "sam@bar.invalid" } }),
+    ],
     "admin/order": () => t.support.post("/api/admin/order", { order: order.id, action: "new_code", reason: "Code did not arrive" }),
     "admin/song": () => t.owner.post("/api/admin/song", { take, action: "resend" }),
     "admin/team/invite": invite,
@@ -200,7 +204,7 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
   const routes = ["admin", "demo"].flatMap((dir) => readdirSync(new URL(`${dir}/`, api), { recursive: true }).map((f) => `${dir}/${f}`))
     .filter((f) => f.endsWith(".js") && /\bPOST\s*:|onRequestPost/.test(readFileSync(new URL(f, api), "utf8"))).map((f) => f.slice(0, -3));
   assert.deepEqual(routes.sort(), Object.keys(CALLS).sort(), "a new admin POST needs a line here that proves it is logged");
-  for (const [route, call] of Object.entries(CALLS)) {
+  for (const [route, call] of Object.entries(CALLS).flatMap(([name, calls]) => [calls].flat().map((c) => [name, c]))) {
     const before = await count(env, "audit_log");
     const r = await call();
     assert.equal(r.status, 200, `${route}: ${r.text}`);

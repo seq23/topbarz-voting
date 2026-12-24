@@ -5,6 +5,7 @@ import http from "node:http";
 import { age, count, customer, sharedEnv } from "./journey.mjs";
 import { ipad, team } from "./admin-kit.mjs";
 import { send } from "./helpers.mjs";
+import { sendDue } from "../functions/_lib/health/alerts.js";
 
 const ctx = await sharedEnv();
 after(() => ctx.dispose());
@@ -80,6 +81,15 @@ test("two runs at the same moment open one outage and send one email", async () 
   await pad.close();
   await Promise.all([tick(), tick(), staff.owner.get("/api/admin/overview")]);
   assert.equal(await count(env, "booth_outages"), 1);
+  assert.equal(subjects().length, 1);
+});
+
+test("two runs that both read the same waiting alert send it once", async () => {
+  mailStatus = 500;
+  await pad.close();
+  await tick();
+  mailStatus = 200;
+  await Promise.all([sendDue(env), sendDue(env)]); // both read the list before either has claimed a row
   assert.equal(subjects().length, 1);
 });
 

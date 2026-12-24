@@ -3,6 +3,7 @@
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
+import { SHORT_TAKES } from "./short-takes.mjs";
 import { emptyBooth, fillPay, noOverflow, signIn } from "./steps.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -13,7 +14,8 @@ const run = (...args) => { const r = spawnSync(args[0], args.slice(1), { cwd: RO
 const endContest = () => run("npx", "wrangler", "d1", "execute", "topbarz-booth", "--local", "--command",
   `UPDATE contests SET status = 'ended' WHERE campaign_id IN (SELECT id FROM campaigns WHERE name = '${NAME}'); UPDATE campaigns SET status = 'ended' WHERE name = '${NAME}'`);
 
-test.beforeAll(() => run("node", "scripts/seed.mjs", "--target", "local"));
+// The seed makes the headquarters account; it also puts the real timings back, which the recording journey must not inherit.
+test.beforeAll(() => { run("node", "scripts/seed.mjs", "--target", "local"); run("npx", ...SHORT_TAKES); });
 test.afterAll(endContest);
 
 const picture = async (page, info, name) => {
@@ -23,7 +25,7 @@ const picture = async (page, info, name) => {
 test("the sponsor's words and ideas reach the booth, and headquarters can open that one visit", async ({ page, browser }, info) => {
   const hqPage = await (await browser.newContext()).newPage();
   await hqPage.setViewportSize(page.viewportSize());
-  await signIn(hqPage, "/login?next=%2Fadmin");
+  await signIn(hqPage, "/admin");
   await hqPage.getByLabel("Email").fill(HQ.email);
   await hqPage.getByLabel("Password", { exact: true }).fill(HQ.password);
   await hqPage.getByRole("button", { name: "Sign in" }).click();
@@ -39,7 +41,7 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
   await page.locator("[data-action=pay-here]").click();
-  await fillPay(page, { name: "Dee", promo: "FREETEST" });
+  await fillPay(page, { name: "Dee" }); // the sponsor pays for this session: there is no code to type
   await page.getByRole("button", { name: "Get my code, free" }).click();
   await expect(page.locator("[data-code]")).toHaveText(/^\d{4}$/);
   await page.getByRole("button", { name: "Enter the booth" }).click();

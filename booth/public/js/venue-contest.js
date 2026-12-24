@@ -1,6 +1,6 @@
 // The quick contest: type, preview, LAUNCH; then the vote link and QR, the flyer, the leaderboard, and the bar's confirmation of the winner.
 import { api, h, post } from "/js/common.js";
-import { flyerFromFile } from "/js/flyer.js";
+import { cropper, openPhoto, UNREADABLE } from "/js/flyer.js";
 import { qrSvg } from "/js/qr.js";
 import { timeLeft } from "/js/venue-format.js";
 
@@ -52,10 +52,10 @@ export function startContest(root, { refresh, say }) {
   });
 
   // The detail (vote address, leaderboard, winner) comes from the bar's own route, at most every 10 seconds.
-  let detail = null, detailAt = 0, drawn = "";
+  let detail = null, detailAt = 0, drawn = "", cropping = false;
   const drawDetail = (c, v, now) => {
     const key = JSON.stringify([v.id, v.over, v.has_flyer, v.vote_url, v.entries, v.winner]);
-    if (key === drawn) return;
+    if (cropping || key === drawn) return; // a new vote never wipes a picture being placed
     drawn = key;
     const parts = [];
     if (v.vote_url) {
@@ -63,19 +63,27 @@ export function startContest(root, { refresh, say }) {
     }
     const picture = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Choose a flyer picture" });
     const flyerMsg = h("p", { class: "v-small", role: "status" });
+    const stopCrop = () => { cropping = false; crop.replaceChildren(); picture.value = ""; drawn = ""; detailAt = 0; };
+    const crop = h("div", {});
     picture.addEventListener("change", async () => {
       const file = picture.files?.[0];
       if (!file) return;
       say(flyerMsg, "Getting the picture ready.");
-      const blob = await flyerFromFile(file);
-      if (!blob) { say(flyerMsg, "That picture could not be used. Try a photo.", true); return; }
-      const r = await api(`/api/venue/flyer?contest=${encodeURIComponent(v.id)}`, { method: "POST", headers: { "content-type": "image/jpeg" }, body: blob });
-      say(flyerMsg, r.ok ? "Flyer saved." : r.message || "That did not save. Try again.", !r.ok);
-      if (r.ok) { drawn = ""; detailAt = 0; }
+      const photo = await openPhoto(file);
+      if (!photo) { picture.value = ""; say(flyerMsg, UNREADABLE, true); return; }
+      cropping = true;
+      say(flyerMsg, "Drag the picture to choose what shows.");
+      crop.replaceChildren(cropper(photo, { h, onSkip: () => { stopCrop(); say(flyerMsg, ""); }, onUse: async (blob) => {
+        if (!blob) { say(flyerMsg, UNREADABLE, true); return; }
+        say(flyerMsg, "Saving.");
+        const r = await api(`/api/venue/flyer?contest=${encodeURIComponent(v.id)}`, { method: "POST", headers: { "content-type": "image/jpeg" }, body: blob });
+        say(flyerMsg, r.ok ? "Flyer saved." : r.message || "That did not save. Try again.", !r.ok);
+        if (r.ok) stopCrop();
+      } }));
     });
     if (!v.over) {
       parts.push(h("img", { class: "v-flyer", alt: "Your contest flyer", src: `/api/contest/flyer?contest=${encodeURIComponent(v.id)}&v=${v.has_flyer ? 1 : 0}-${Date.now()}` }),
-        h("button", { class: "btn btn-ghost", type: "button", onclick: () => picture.click() }, v.has_flyer ? "Change the flyer picture" : "Add a flyer picture"), picture, flyerMsg);
+        h("button", { class: "btn btn-ghost", type: "button", onclick: () => picture.click() }, v.has_flyer ? "Change the flyer picture" : "Add a flyer picture"), picture, crop, flyerMsg);
     }
     if (v.entries.length) {
       parts.push(h("div", { class: "v-board" }, h("h4", {}, "Leaderboard"), h("ol", {}, ...v.entries.slice(0, 10).map((e) => h("li", {}, `${e.title} by ${e.name}: ${e.votes} ${e.votes === 1 ? "vote" : "votes"}`)))));

@@ -34,8 +34,11 @@ test("scan the QR with a phone, pay (simulated), open the door with the code, an
   await noOverflow(page);
   await typeCode(page, code === "0000" ? "1111" : "0000");
   await expect(page.getByRole("alert").filter({ hasText: "INVALID CODE, TRY AGAIN" })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" }); // someone who asked for less motion gets an open door, not a swinging one
+  await expect(page.locator(".tag-test")).toHaveText("Test booth");
   await typeCode(page, code);
   await expect(page.getByText("WELCOME, STEP INSIDE")).toBeVisible();
+  await expect(page.locator(".door-leaf")).toHaveCSS("animation-name", "none");
   await expect(page.getByText("OCCUPIED")).toBeVisible({ timeout: 10000 });
   await expect(phone.getByText("THE DOOR IS OPEN")).toBeVisible({ timeout: 10000 });
   const again = await page.request.post("/api/door/unlock", { data: { booth, code } });

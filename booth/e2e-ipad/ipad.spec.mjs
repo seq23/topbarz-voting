@@ -104,7 +104,8 @@ test("three screens of recording: pick a beat, record, keep it, name it (a stand
   });
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
-  await page.goto(`/pay/${booth}?here=1`);
+  // The door button, as a person pays: typing the address instead reads as the booth closing its page, and sales stop.
+  await page.locator("[data-action=pay-here]").click();
   await fillPay(page, { name: "Dee", promo: "FREETEST" });
   await page.getByRole("button", { name: "Get my code, free" }).click();
   await page.getByRole("button", { name: "Enter the booth" }).click();

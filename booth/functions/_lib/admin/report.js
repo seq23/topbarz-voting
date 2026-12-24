@@ -1,11 +1,11 @@
-// Puts headquarters' answers together. Health is worked out when someone looks (no cron), and looking also opens and closes incidents,
-// one alert per problem.
-import { recordEvent } from "../core/events.js";
-import { newId } from "../core/http.js";
+// Puts headquarters' answers together. Health is worked out when someone looks and every five minutes by the clock; either one opens
+// and closes incidents and the booth's down alert through the same function (health/alerts.js).
+import { readMeta } from "../core/db.js";
 import { requireIntSetting } from "../core/settings.js";
 import { payBooth } from "../pay/db.js";
 import { quote } from "../pay/quote.js";
 import { paymentsMode } from "../pay/stripe.js";
+import { RETRY_HOURS, sendDue, syncBooth } from "../health/alerts.js";
 import * as hdb from "../health/db.js";
 import { assess, diagnostics } from "../health/rules.js";
 import { busiestHours } from "../venue/report.js";
@@ -21,6 +21,7 @@ export async function healthOfAll(env, booths, now = new Date()) {
   const stuckBefore = new Date(now.getTime() - 1000 * (await requireIntSetting(env, "upload_stuck_seconds"))).toISOString();
   const [checkins, sims, trouble, open, slow_kbps] = await Promise.all([hdb.newestCheckins(env), hdb.allSims(env), db.songTrouble(env, stuckBefore), hdb.openIncidents(env), requireIntSetting(env, "slow_kbps")]);
   const out = new Map();
+  let changed = false;
   for (const b of booths) {
     if (b.sample_health) { out.set(b.id, { health: sampleHealth(b), last: null }); continue; }
     const last = checkins.find((c) => c.booth_id === b.id) || null;
@@ -30,20 +31,19 @@ export async function healthOfAll(env, booths, now = new Date()) {
       limits: { slow_kbps, down_after_seconds: await requireIntSetting(env, "health_down_after_seconds", { booth_id: b.id, venue_id: b.venue_id }) }, now,
     };
     const health = assess(input);
-    await syncIncidents(env, b, health.problems, open.filter((i) => i.booth_id === b.id), now);
+    if (await syncBooth(env, b, health.problems, open.filter((i) => i.booth_id === b.id), now)) changed = true;
     out.set(b.id, { health, last, input });
   }
+  if (changed) await sendDue(env, now);
   return out;
 }
 
-export async function syncIncidents(env, booth, problems, open, now) {
-  const iso = now.toISOString();
-  const note = (type, detail) => recordEvent(env, { venue_id: booth.venue_id, booth_id: booth.id, type, detail, is_sample: 0, now: iso });
-  for (const p of problems) {
-    if (open.some((i) => i.kind === p.kind)) continue;
-    if (await hdb.openIncident(env, { id: newId("inc"), booth_id: booth.id, kind: p.kind, reason: p.what, next_step: p.first, now: iso })) await note("problem_found", { problem: p.kind, text: p.what });
-  }
-  for (const i of open) if (!problems.some((p) => p.kind === i.kind) && (await hdb.closeIncident(env, i.id, iso))) await note("problem_fixed", { problem: i.kind });
+// The clock runs every five minutes, so eleven minutes of silence means two runs were missed.
+const CLOCK_STALE_MINUTES = 11;
+export async function clockState(env, now) {
+  const run = parse(await readMeta(env, "clock_last"));
+  if (!run) return { never: true, stale: true, ok: false, last_at: null, failed: [] };
+  return { never: false, stale: now.getTime() - Date.parse(run.at) > CLOCK_STALE_MINUTES * 60000, ok: run.ok === true, last_at: run.at, failed: run.failed || [] };
 }
 
 const ZERO = { sessions: 0, revenue_cents: 0, keeps_cents: 0, fee_cents: 0 };
@@ -73,7 +73,7 @@ export async function overview(env, { sample, when, now }) {
   const top = rows[0] && rows[0].revenue_cents > 0 ? rows[0] : null;
   const states = booths.map((b) => health.get(b.id).health);
   return {
-    now: now.toISOString(), view: sample ? "sample" : "live", period: when,
+    now: now.toISOString(), view: sample ? "sample" : "live", period: when, clock: await clockState(env, now),
     totals: add(cur), before: prev ? add(prev) : null, sponsorship_cents: sponsor,
     top_booth: top ? { slug: top.slug, name: top.name, city: top.city, revenue_cents: top.revenue_cents } : null,
     online: { up: states.filter((h) => h.online).length, of: booths.length, down: states.filter((h) => h.state === "down").length }, attention, booths: rows,
@@ -89,23 +89,26 @@ export async function runDiagnostics(env, booth, now) {
 }
 
 const canSeeContacts = (role) => role === "hq_owner" || role === "hq_support";
+const RETRYABLE = ["pending", "failed", "cap", "unconfigured"];
 
-export async function boothDetail(env, booth, { sample, when, role, now }) {
+export async function boothDetail(env, booth, { sample, when, role, now, visit = null }) {
   const iso = now.toISOString();
   await expireCommands(env, booth.id, new Date(now.getTime() - COMMAND_MINUTES * 60000).toISOString(), iso);
   const { health, checks } = await runDiagnostics(env, booth, now);
   const real = booth.sample_health ? null : await payBooth(env, booth.slug);
-  const [sales, hours, contests, commands, run, activity, visits, sims] = await Promise.all([
+  const [sales, hours, contests, commands, run, activity, visits, sims, alerts] = await Promise.all([
     db.salesByBooth(env, sample, when.from, when.to), db.salesByUtcHour(env, sample, booth.id, new Date(now.getTime() - 30 * 86400000).toISOString()), db.liveNow(env, sample, iso),
-    hdb.recentCommands(env, booth.id), hdb.lastRun(env, booth.id), db.activity(env, booth.id, booth.slug, sample), db.visits(env, booth.id, sample), hdb.simsAt(env, booth.id),
+    hdb.recentCommands(env, booth.id), hdb.lastRun(env, booth.id), db.activity(env, booth.id, booth.slug, sample), db.visits(env, booth.id, sample), hdb.simsAt(env, booth.id), hdb.boothAlerts(env, booth.id),
   ]);
   const mine = sales.find((r) => r.booth_id === booth.id) || ZERO;
   return {
     now: iso, booth: { slug: booth.slug, name: booth.name, venue: booth.venue_name, city: `${booth.city}, ${booth.state}`, timezone: booth.timezone, made_up: Boolean(booth.sample_health), paused: booth.sales_paused === 1 },
     health, checks, sims, commands, last_run: run ? { at: run.created_at, results: parse(run.results) } : null,
+    clock: await clockState(env, now), alerts: alerts.map((a) => ({ kind: a.kind, status: a.status, at: a.created_at, role: a.role, name: canSeeContacts(role) ? a.name : null, retry: RETRYABLE.includes(a.status) && now.getTime() - Date.parse(a.created_at) < RETRY_HOURS * 3600000 })),
     revenue_cents: Number(mine.revenue_cents), sessions: Number(mine.sessions), hours: busiestHours(hours, booth.timezone),
     price_cents: real ? (await quote(env, real, now)).price_cents : null, live_now: contests.find((c) => c.venue_id === booth.venue_id || c.venue_id === null)?.name || null,
     activity: activity.map((a) => ({ ...a, detail: parse(a.detail) })),
+    visit: visit ? (await db.activity(env, booth.id, booth.slug, sample, visit)).reverse().map((a) => ({ ...a, detail: parse(a.detail) })) : null,
     // A viewer looks at money and health, never at who the customer is or the code that opens the door.
     visits: visits.map((v) => ({ ...v, email: canSeeContacts(role) ? v.email : null, code: canSeeContacts(role) ? v.code : null, uploaded: v.take ? v.uploaded === 1 : null })),
   };

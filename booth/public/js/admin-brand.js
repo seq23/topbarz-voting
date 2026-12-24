@@ -15,6 +15,8 @@ function form(booths) {
   const brand = field("Sponsor name (a placeholder in test)", { name: "brand_name", maxlength: "60", placeholder: "Sample Sponsor" });
   const name = field("Challenge name", { name: "name", maxlength: "60", placeholder: "Summer Hook Challenge" });
   const prompt = field("What should the song be about?", { name: "prompt", maxlength: "200", placeholder: "A hook about summer nights" });
+  const must = field("Words every singer says (optional)", { name: "must_include", maxlength: "100", placeholder: "Summer starts here" });
+  const ideas = [1, 2, 3].map((n) => field(`Starter idea ${n} (optional)`, { name: `idea${n}`, maxlength: "80" }));
   const prize = field("Prize (shown only, never awarded in test)", { name: "prize", maxlength: "100", placeholder: "A demo prize" });
   const accent = h("input", { name: "accent", type: "color", value: "#f5b301", "aria-label": "Accent colour" });
   const hours = field("Runs for how many hours", { name: "hours", type: "number", min: "1", max: "168", value: "72", inputmode: "numeric" });
@@ -25,7 +27,7 @@ function form(booths) {
   const boxes = booths.map((b) => h("label", {}, h("input", { type: "checkbox", name: "booth", value: b.slug }), `${b.venue_name}: ${b.name}`));
   const go = h("button", { class: "btn", type: "submit" }, "Launch challenge");
   const f = h("form", { novalidate: true, "data-launch": true },
-    brand, name, prompt, prize,
+    brand, name, prompt, must, ...ideas, h("p", { class: "v-small" }, "Leave the three ideas empty and the booth shows our three house lines."), prize,
     h("label", { class: "field" }, h("span", {}, "Accent colour"), accent), hours,
     h("label", { class: "field" }, h("span", {}, "Who pays"), who), pays, share,
     h("fieldset", {}, h("legend", {}, "Booths (one live challenge at a booth)"), ...(boxes.length ? boxes : [h("p", { class: "muted" }, "No booths found.")])),
@@ -40,7 +42,7 @@ function form(booths) {
     if (!chosen.length) return say("Choose at least one booth.", true);
     busy = true; go.disabled = true; say("Launching.");
     const r = await post("/api/brand", {
-      brand_name: brand.querySelector("input").value, name: name.querySelector("input").value, prompt: prompt.querySelector("input").value, prize: prize.querySelector("input").value,
+      brand_name: brand.querySelector("input").value, name: name.querySelector("input").value, prompt: prompt.querySelector("input").value, must_include: must.querySelector("input").value, starter_ideas: ideas.map((i) => i.querySelector("input").value), prize: prize.querySelector("input").value,
       accent_color: accent.value, hours: Number(hours.querySelector("input").value), session_paid_by: who.value, brand_pays_cents: who.value === "brand" ? cents : 0,
       venue_share_bps: Math.round(Number(share.querySelector("input").value) * 100), booths: chosen, separate_ad_use_consent: consent.checked, sample: false, prize_real: false,
     });

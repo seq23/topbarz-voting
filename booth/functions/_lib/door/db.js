@@ -1,5 +1,6 @@
 // SQL for the door: codes, the line, the keypad and the booth's health. A code moves only by UPDATE ... WHERE state = ?, so two
 // people (or two taps) can never use one code, and two codes can never open one booth at once.
+import { ideasOf } from "../contest/ideas.js";
 const LIVE = "('unused', 'door_opened', 'active')";
 
 export async function doorBooth(env, slug) {
@@ -70,12 +71,12 @@ export async function abandonSession(env, session_id, now) {
 export async function liveContest(env, venue_id, now, booth_id = null) {
   if (booth_id) {
     const brand = await env.DB.prepare(
-      `SELECT k.id, k.kind, k.name, k.prompt, k.prize_text, k.ends_at, c.brand_name AS presented_by, c.accent_color, c.separate_ad_use_consent AS ad_use_asked
+      `SELECT k.id, k.kind, k.name, k.prompt, k.prize_text, k.ends_at, c.brand_name AS presented_by, c.accent_color, c.separate_ad_use_consent AS ad_use_asked, c.must_include, c.starter_ideas
          FROM contests k JOIN campaigns c ON c.id = k.campaign_id JOIN campaign_booths b ON b.campaign_id = c.id
         WHERE b.booth_id = ?1 AND k.kind = 'brand' AND k.status = 'live' AND c.status = 'live' AND k.is_sample = 0
           AND (k.starts_at IS NULL OR k.starts_at <= ?2) AND (k.ends_at IS NULL OR k.ends_at > ?2) ORDER BY k.created_at DESC LIMIT 1`,
     ).bind(booth_id, now).first();
-    if (brand) return brand;
+    if (brand) return { ...brand, starter_ideas: ideasOf(brand.starter_ideas) };
   }
   return env.DB.prepare(
     `SELECT id, kind, name, prompt, prize_text, ends_at FROM contests WHERE venue_id = ?1 AND kind = 'bar' AND status = 'live' AND is_sample = 0

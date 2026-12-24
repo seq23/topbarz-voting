@@ -81,11 +81,23 @@ export async function runSession({ slug, room }) {
       cards.set(b.id, h("div", { class: "beat" }, h("button", { class: "beat-pick", type: "button", "data-pick": "", "aria-pressed": "false", onclick: () => { s.beat = b; mark(); } }, h("span", { class: "beat-name" }, b.name), h("span", { class: "muted" }, facts)), play));
     }
     draw(heading(`WELCOME, ${s.name.toUpperCase()}. WHAT ARE YOU MAKING?`), errorLine(problem),
-      s.contest && h("div", { class: "contest" }, h("p", { class: "eyebrow" }, "Contest on now"), h("p", { class: "contest-name" }, s.contest.name), s.contest.prompt && h("p", {}, s.contest.prompt), h("p", { class: "muted" }, `Prize: ${s.contest.prize_text}. Most votes wins.`)),
+      s.contest && h("div", { class: "contest" }, h("p", { class: "eyebrow" }, "Contest on now"), h("p", { class: "contest-name" }, s.contest.name), s.contest.prompt && h("p", {}, s.contest.prompt), ...challengeWords(true), h("p", { class: "muted" }, `Prize: ${s.contest.prize_text}. Most votes wins.`)),
       h("p", { class: "eyebrow" }, "Pick a beat"),
       s.beats.length ? h("div", { class: "beats" }, [...cards.values()]) : errorLine("No beats are loaded at this booth. Ask the team."),
       h("p", { class: "muted" }, `Attempt ${s.takes.length + 1} of ${s.limits.total_attempts}. ${s.limits.recording_seconds} seconds each.`), go, exit());
     mark();
+  }
+
+  // What a sponsored challenge asks for: the words to say, and ideas to tap. Tapping shows one large; it types nothing for the guest.
+  function challengeWords(tappable) {
+    const c = s.contest;
+    if (!c) return [];
+    const big = h("p", { class: "idea-big", role: "status", "data-idea": true, hidden: !s.idea }, s.idea || "");
+    const ideas = tappable && c.starter_ideas?.length ? h("div", { class: "ideas" }, c.starter_ideas.map((idea) => h("button", { class: "btn btn-small btn-ghost", type: "button", "aria-pressed": String(s.idea === idea), onclick: (e) => {
+      s.idea = idea; big.textContent = idea; big.hidden = false;
+      for (const b of e.currentTarget.parentNode.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+    } }, idea))) : null;
+    return [c.must_include && h("p", { class: "say-this", "data-say": true }, `Say this: ${c.must_include}`), ideas, c.starter_ideas?.length ? big : null].filter(Boolean);
   }
 
   // ── 3. Record ──
@@ -115,7 +127,7 @@ export async function runSession({ slug, room }) {
       onCount: (k) => { if (count.textContent !== String(k)) count.textContent = k; },
       onStart: async () => {
         live = true;
-        draw(h("p", { class: "eyebrow" }, `Attempt ${n} of ${s.limits.total_attempts}`), h("p", { class: "rec" }, h("span", { class: "rec-dot", "aria-hidden": "true" }), "REC"), time, bar, wave, quiet, h("p", { class: "muted" }, beat.name),
+        draw(h("p", { class: "eyebrow" }, `Attempt ${n} of ${s.limits.total_attempts}`), h("p", { class: "rec" }, h("span", { class: "rec-dot", "aria-hidden": "true" }), "REC"), time, bar, wave, quiet, h("p", { class: "muted" }, beat.name), ...challengeWords(false),
           h("button", { class: "btn btn-huge btn-stop", type: "button", "data-action": "stop", onclick: () => s.engine.stop?.() }, "Stop"));
         const r = await post("/api/session/takes/start", { session: s.session, beat_id: beat.id });
         if (!r.ok) { refused = r; return false; }

@@ -26,7 +26,11 @@ export function readChallenge(body) {
   if (!Number.isInteger(venue_share_bps) || venue_share_bps < 0 || venue_share_bps > 10000) return bad("venue_share_bps", "The bar's share is between 0 and 100 percent.");
   const booths = [...new Set(Array.isArray(body.booths) ? body.booths.map(String) : [])];
   if (!booths.length || booths.length > 20 || booths.some((b) => !/^[a-z0-9][a-z0-9-]{0,60}$/.test(b))) return bad("booths", "Choose between 1 and 20 booths.");
-  return { value: { brand_name, name, prompt, prize_text, accent_color, hours, session_paid_by, brand_pays_cents, venue_share_bps, booths, separate_ad_use_consent: body.separate_ad_use_consent === false ? 0 : 1, sample: body.sample === true ? 1 : 0, must_include: text(body.must_include, 100) || null } };
+  const must_include = text(body.must_include, 100) || null;
+  if (must_include && must_include.length > 100) return bad("must_include", "Keep the words to say in 100 letters or fewer.");
+  const ideas = (Array.isArray(body.starter_ideas) ? body.starter_ideas : []).map((i) => text(i, 80)).filter(Boolean);
+  if (ideas.length > 3 || ideas.some((i) => i.length > 80)) return bad("starter_ideas", "Up to three starter ideas, 80 letters or fewer each.");
+  return { value: { starter_ideas: ideas.join("\n") || null, brand_name, name, prompt, prize_text, accent_color, hours, session_paid_by, brand_pays_cents, venue_share_bps, booths, separate_ad_use_consent: body.separate_ad_use_consent === false ? 0 : 1, sample: body.sample === true ? 1 : 0, must_include } };
 }
 
 export const newReportToken = () => randomToken(24);

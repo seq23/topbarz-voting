@@ -15,6 +15,8 @@
 .vote .btn, .brand-admin .btn { width: 100%; }
 .vote-form { display: grid; gap: var(--space-3); }
 .v-small { color: var(--color-ink-2); font-size: var(--text-sm); margin: 0; }
+/* The voting address is one long word: without this it makes the whole dashboard three screens wide on an iPad. */
+.v-small[data-vote-url] { overflow-wrap: anywhere; }
 .v-msg { min-height: 1.5em; margin: 0; }
 .v-msg.is-bad { color: var(--color-error); }
 
@@ -40,5 +42,7 @@
 .v-board li { overflow-wrap: anywhere; }
 .v-vote-qr { width: min(100%, 260px); }
 .v-flyer { width: 100%; max-width: 280px; aspect-ratio: 4 / 5; object-fit: cover; border: 2px solid var(--color-field-line); }
+.v-cropper { display: grid; gap: var(--space-3); justify-items: start; }
+.v-crop { width: 100%; max-width: 280px; aspect-ratio: 4 / 5; border: 2px solid var(--color-warm); touch-action: none; cursor: grab; }
 .v-winner { padding: var(--space-3); border: 2px solid var(--color-warm); font-weight: 700; }
 @media (min-width: 720px) { .report .totals { grid-template-columns: repeat(3, 1fr); } .vote, .report, .brand-admin { max-width: 640px; } }

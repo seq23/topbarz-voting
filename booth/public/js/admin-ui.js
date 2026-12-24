@@ -20,6 +20,14 @@ export function change(now, before) {
   return p === 0 ? "Same as before" : `${p > 0 ? "Up" : "Down"} ${Math.abs(p)}%`;
 }
 export const pill = (state, word) => h("span", { class: `a-pill is-${state}` }, word);
+
+// The clock is what notices a dead booth with nobody looking, so its own silence has to show.
+export function clockLine(c) {
+  const until = "Until it runs again, a down booth is only noticed while this page is open.";
+  const state = c.never ? "never" : c.stale ? "stale" : c.ok ? "ok" : "failed";
+  const text = { never: `The booth clock has never run. ${until}`, stale: `The booth clock last ran ${ago(c.last_at)}. It should run every 5 minutes. ${until}`, ok: `Booth clock last ran ${ago(c.last_at)}.`, failed: `The booth clock ran ${ago(c.last_at)} but could not finish: ${c.failed.join(", ")}.` }[state];
+  return h("p", { class: "a-soft", "data-clock": state }, state !== "ok" && pill("watch", "Check"), state !== "ok" && " ", text);
+}
 let toastTimer;
 export function toast(text, bad = false) {
   const el = $("[data-toast]");

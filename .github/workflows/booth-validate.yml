@@ -56,6 +56,15 @@ jobs:
         run: npx playwright install --with-deps chromium webkit
       - name: Journeys (gate, pay, door, record, song link, bar, headquarters)
         run: npm run test:e2e
+        env:
+          BOOTH_PICTURES: ${{ github.workspace }}/booth/pictures
+      - name: Keep the pictures of this round's screens (320, 390 and iPad)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: booth-pictures
+          path: booth/pictures/
+          retention-days: 14
 
   walk:
     # The customer walk, a real end-to-end journey: gate, price, simulated checkout, door code, Start, beats, three takes, mix, download,

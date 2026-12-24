@@ -1,6 +1,7 @@
 // Headquarters: who gets in, what each role sees, and numbers that never mix live with sample.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { count, customer, sharedEnv, wav } from "./journey.mjs";
 import { ipad, team } from "./admin-kit.mjs";
 import { gateCookie, send } from "./helpers.mjs";
@@ -144,4 +145,69 @@ test("a full check is kept, and says what could not be checked", async () => {
 
 test("the export cannot run a formula in a spreadsheet", () => {
   assert.equal(csv([["=1+1", 'say "hi"', -5, null]]), `"'=1+1","say ""hi""","'-5",""`);
+});
+
+test("one visit's timeline is picked by its order, however much happened since", async () => {
+  const env = await ctx.fresh();
+  const { support } = await team(env);
+  await (await customer(env)).buy();
+  const { id, booth_id, venue_id } = await env.DB.prepare("SELECT id, booth_id, venue_id FROM orders").first();
+  const add = (type, detail, at) => env.DB.prepare("INSERT INTO booth_events (id, venue_id, booth_id, type, detail, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)")
+    .bind(`evt_${type}_${at}`, venue_id, booth_id, type, JSON.stringify(detail), at).run();
+  await add("old_step", { order_id: id }, "2026-01-02T00:00:00.000Z");
+  await add("another_visit", { order_id: "ord_other" }, "2026-01-02T00:00:01.000Z");
+  for (let i = 0; i < 120; i++) await add("noise", {}, `2099-01-01T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000Z`);
+  await support.post("/api/admin/order", { order: id, action: "new_code", reason: "Code did not arrive" });
+  const all = (await support.get("/api/admin/booth?slug=sample")).body;
+  assert.equal(all.visit, null);
+  assert.ok(!all.activity.some((a) => a.type === "old_step"), "the latest 120 alone would miss it");
+  const types = (await support.get(`/api/admin/booth?slug=sample&visit=${id}`)).body.visit.map((a) => a.type);
+  assert.equal(types[0], "old_step", "oldest first");
+  assert.ok(types.includes("admin:new_code"), "what the team did about it is part of the visit");
+  assert.ok(!types.includes("noise") && !types.includes("another_visit"));
+});
+
+test("every admin POST leaves an Activity row, and a new route cannot skip this list", async () => {
+  const env = await ctx.fresh();
+  const t = await team(env);
+  const me = await customer(env);
+  const s = await me.enter();
+  const take = (await me.take(s)).body.take;
+  for (const part of ["vocal", "mix"]) await me.upload(s, take, part, wav());
+  await me.post("/api/session/song", { session: s.session, take, title: "Mine" });
+  await (await customer(env)).buy();
+  const order = await env.DB.prepare("SELECT o.id FROM orders o LEFT JOIN sessions x ON x.order_id = o.id WHERE x.id IS NULL").first();
+  const invite = () => t.owner.post("/api/admin/team/invite", { name: "Sam Rivera", email: "sam@team.invalid", role: "hq_viewer" });
+  const CALLS = {
+    "admin/check": () => t.support.post("/api/admin/check", { booth: "sample" }),
+    "admin/command": () => t.support.post("/api/admin/command", { booth: "sample", type: "pause_sales" }),
+    "admin/listen": () => t.owner.post("/api/admin/listen", { take, reason: "Customer asked for help" }),
+    "admin/location": [ // one route, three things it saves: each must be logged
+      () => t.support.post("/api/admin/location", { booth: "sample", repair: "Swapped the mic cable" }),
+      () => t.support.post("/api/admin/location", { booth: "sample", details: { open_hours: "8 PM to 2 AM" } }),
+      () => t.support.post("/api/admin/location", { booth: "sample", contact: { slot: "main", name: "Sam Rivera", email: "sam@bar.invalid" } }),
+    ],
+    "admin/order": () => t.support.post("/api/admin/order", { order: order.id, action: "new_code", reason: "Code did not arrive" }),
+    "admin/song": () => t.owner.post("/api/admin/song", { take, action: "resend" }),
+    "admin/team/invite": invite,
+    "admin/team/role": () => t.owner.post("/api/admin/team/role", { id: "hq_viewer", role: "hq_support" }),
+    "admin/team/access": () => t.owner.post("/api/admin/team/access", { id: "hq_support", active: false }),
+    "admin/team/link": () => t.owner.post("/api/admin/team/link", { id: "hq_viewer" }),
+    "admin/team/second-step": () => t.owner.post("/api/admin/team/second-step", { id: "hq_viewer" }),
+    "admin/team/cancel": async () => {
+      const { id } = await env.DB.prepare("SELECT id FROM team_invites WHERE revoked_at IS NULL AND used_at IS NULL LIMIT 1").first();
+      return t.owner.post("/api/admin/team/cancel", { id });
+    },
+    "demo/index": () => t.owner.post("/api/demo", { action: "simulate", booth: "sample", kind: "song_not_delivered" }),
+  };
+  const api = new URL("../functions/api/", import.meta.url);
+  const routes = ["admin", "demo"].flatMap((dir) => readdirSync(new URL(`${dir}/`, api), { recursive: true }).map((f) => `${dir}/${f}`))
+    .filter((f) => f.endsWith(".js") && /\bPOST\s*:|onRequestPost/.test(readFileSync(new URL(f, api), "utf8"))).map((f) => f.slice(0, -3));
+  assert.deepEqual(routes.sort(), Object.keys(CALLS).sort(), "a new admin POST needs a line here that proves it is logged");
+  for (const [route, call] of Object.entries(CALLS).flatMap(([name, calls]) => [calls].flat().map((c) => [name, c]))) {
+    const before = await count(env, "audit_log");
+    const r = await call();
+    assert.equal(r.status, 200, `${route}: ${r.text}`);
+    assert.ok((await count(env, "audit_log")) > before, route);
+  }
 });

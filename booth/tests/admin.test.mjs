@@ -181,6 +181,7 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
   const theirs = (await gone.take(g)).body.take;
   for (const part of ["vocal", "mix"]) await gone.upload(g, theirs, part, wav());
   await gone.post("/api/session/song", { session: g.session, take: theirs, title: "Theirs" });
+  await gone.leave(g.session); // out of the booth: an unused or open session is never erased
   await (await customer(env)).buy();
   const order = await env.DB.prepare("SELECT o.id FROM orders o LEFT JOIN sessions x ON x.order_id = o.id WHERE x.id IS NULL").first();
   const invite = () => t.owner.post("/api/admin/team/invite", { name: "Sam Rivera", email: "sam@team.invalid", role: "hq_viewer" });

@@ -20,6 +20,8 @@ let server;
 test.beforeAll(async () => {
   run("node", "scripts/seed.mjs", "--target", "local");
   run("npx", ...SHORT_TAKES);
+  // An earlier journey can leave this booth with an old or "closed" check-in, which stops sales. No check-in at all does not.
+  run("npx", "wrangler", "d1", "execute", "topbarz-booth", "--local", "--command", `DELETE FROM device_checkins WHERE booth_id IN (SELECT id FROM booths WHERE slug = '${booth}')`);
   server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => { body += d; });
@@ -73,10 +75,12 @@ async function otherDevice(browser, page) {
 }
 
 async function hqSignIn(page) {
-  await signIn(page, "/admin#/customers");
+  await signIn(page, "/admin");
   await page.getByLabel("Email").fill(HQ.email);
   await page.getByLabel("Password", { exact: true }).fill(HQ.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
+  await page.goto("/admin#/customers");
 }
 
 test("a lost song comes back by email, and the details are deleted by the singer and by headquarters", async ({ page, browser }, info) => {

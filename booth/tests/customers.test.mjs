@@ -43,6 +43,14 @@ async function signIn(email) {
   assert.equal(res.status, 200, res.text);
   return setCookieValue(res, "booth_me");
 }
+// The private link as a phone opens it: the pass in the address becomes a cookie, then the song page and its audio answer.
+async function openLink(link) {
+  const url = new URL(link);
+  const first = await send(env, { path: url.pathname + url.search });
+  const booth_pass = first.headers.get("set-cookie")?.match(/booth_pass=([^;]+)/)?.[1];
+  const get = async (tail = "") => (await send(env, { path: `${url.pathname}${tail}`, cookies: { booth_pass } })).status;
+  return { first: first.status, page: () => get(), audio: () => get("/audio") };
+}
 const emailsLeft = (email) => count(env, "orders", "lower(customer_email) = ?1", email);
 const files = async (session) => (await env.MEDIA.list({ prefix: `live/${session}/` })).objects.length;
 
@@ -71,8 +79,8 @@ test("a code opens only that address's songs, once; a wrong, forged or missing s
   const cookie = setCookieValue(ok, "booth_me");
   const mine = (await call("/api/lost/songs", { cookie })).body;
   assert.deepEqual([mine.email, mine.songs.map((s) => s.title)], [DEE, ["Hers"]]);
-  const url = new URL(mine.songs[0].url);
-  assert.equal((await send(env, { path: url.pathname + url.search })).status, 200, "the link plays with no password");
+  const link = await openLink(mine.songs[0].url);
+  assert.deepEqual([link.first, await link.page(), await link.audio()], [302, 200, 200], "the link plays with no password");
   assert.equal((await call("/api/lost/songs")).status, 401);
   assert.equal((await call("/api/lost/songs", { cookie: cookie.slice(0, -2) + (cookie.endsWith("aa") ? "bb" : "aa") })).status, 401);
   assert.equal((await call("/api/lost/erase", { body: { confirm: "delete" } })).status, 401);
@@ -124,7 +132,8 @@ test("delete removes that person's songs, files, name and email, keeps the money
   const before = await env.DB.prepare("SELECT price_cents, fee_cents, venue_cents, platform_cents, created_at FROM orders WHERE lower(customer_email) = ?1").bind(MARCUS).first();
   const orderId = (await env.DB.prepare("SELECT id FROM orders WHERE lower(customer_email) = ?1").bind(MARCUS).first()).id;
   const cookie = await signIn(MARCUS);
-  const link = new URL((await call("/api/lost/songs", { cookie })).body.songs[0].url);
+  const link = await openLink((await call("/api/lost/songs", { cookie })).body.songs[0].url);
+  assert.equal(await link.audio(), 200);
   assert.ok(await files(mine.session) > 0);
   assert.equal((await call("/api/lost/erase", { body: {}, cookie })).status, 400, "no confirmation, no delete");
   const res = await call("/api/lost/erase", { body: { confirm: "delete" }, cookie });
@@ -135,7 +144,7 @@ test("delete removes that person's songs, files, name and email, keeps the money
   assert.ok(order.erased_at);
   assert.deepEqual({ price_cents: order.price_cents, fee_cents: order.fee_cents, venue_cents: order.venue_cents, platform_cents: order.platform_cents, created_at: order.created_at }, before);
   assert.equal(await files(mine.session), 0);
-  assert.equal((await send(env, { path: link.pathname + link.search })).status, 404, "the old link is dead");
+  assert.deepEqual([await link.page(), await link.audio()], [404, 404], "the old link is dead, even on a phone that had it open");
   assert.equal(await count(env, "checkouts", "lower(customer_email) = ?1", MARCUS), 0);
   assert.equal(await count(env, "erase_jobs", "email = ?1", MARCUS), 0, "no address is left in the request either");
   assert.equal(await emailsLeft(DEE), 1);
@@ -192,13 +201,14 @@ test("headquarters: everyone reads, owner and support delete with a reason, only
   assert.equal((await viewer.post("/api/admin/customers", { action: "export" })).status, 403);
   assert.equal((await support.post("/api/admin/customers", { action: "export" })).status, 403);
   assert.equal((await viewer.post("/api/admin/customers", { action: "erase", email: DEE, reason: "asked" })).status, 403);
+  const before = await count(env, "audit_log"); // the record is never emptied between tests
   const list = (await owner.post("/api/admin/customers", { action: "export" })).body.rows;
   assert.deepEqual(list.map((r) => r.email), [MARCUS]);
   assert.equal((await support.post("/api/admin/customers", { action: "erase", email: DEE })).status, 400, "no reason");
   assert.equal((await support.post("/api/admin/customers", { action: "erase", email: DEE, reason: `asked by ${DEE} at the bar` })).status, 200);
   assert.equal(await emailsLeft(DEE), 0);
   assert.equal(await emailsLeft(MARCUS), 1);
-  const log = (await env.DB.prepare("SELECT * FROM audit_log WHERE action LIKE 'customer_%'").all()).results;
+  const log = (await env.DB.prepare("SELECT * FROM audit_log ORDER BY rowid LIMIT -1 OFFSET ?1").bind(before).all()).results.filter((r) => r.action.startsWith("customer_"));
   assert.deepEqual(log.map((r) => r.action).sort(), ["customer_erased", "customer_export"]);
   assert.ok(!JSON.stringify(log).includes("@"), "no address is written to the activity record");
 });

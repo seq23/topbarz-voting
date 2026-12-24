@@ -57,23 +57,23 @@ test("headquarters owners and support and this bar's own people are told; viewer
   const due = await count(env, "accounts", "active = 1 AND (role IN ('hq_owner','hq_support') OR (venue_id = 'venue-sample-bar' AND role IN ('venue_owner','venue_manager')))");
   assert.equal(told.length, due);
   assert.ok(told.every((t) => t.role !== "hq_viewer" && (t.venue_id === null || t.venue_id === "venue-sample-bar")));
-  const detail = (await staff.viewer.get("/api/admin/booth?booth=sample")).body;
+  const detail = (await staff.viewer.get("/api/admin/booth?slug=sample")).body;
   assert.ok(detail.alerts.length === due && detail.alerts.every((a) => a.name === null), "a viewer sees roles, never names");
   assert.ok(!JSON.stringify(detail.alerts).includes("@"), "no addresses");
-  assert.ok((await staff.owner.get("/api/admin/booth?booth=sample")).body.alerts.some((a) => a.status === "team_only"), "not on the allow list: shown as not really sent");
+  assert.ok((await staff.owner.get("/api/admin/booth?slug=sample")).body.alerts.some((a) => a.status === "team_only"), "not on the allow list: shown as not really sent");
 });
 
 test("a send that fails is shown as failed, tried again by the clock, and goes out once", async () => {
   mailStatus = 500;
   await pad.close();
   await tick();
-  const failed = (await staff.owner.get("/api/admin/booth?booth=sample")).body.alerts.find((a) => a.name === "hq_owner");
+  const failed = (await staff.owner.get("/api/admin/booth?slug=sample")).body.alerts.find((a) => a.name === "hq_owner");
   assert.deepEqual([failed.status, failed.retry], ["failed", true]);
   mailStatus = 200;
   await tick();
   await tick();
   assert.equal(subjects().length, 1);
-  assert.equal((await staff.owner.get("/api/admin/booth?booth=sample")).body.alerts.find((a) => a.name === "hq_owner").status, "accepted");
+  assert.equal((await staff.owner.get("/api/admin/booth?slug=sample")).body.alerts.find((a) => a.name === "hq_owner").status, "accepted");
 });
 
 test("two runs at the same moment open one outage and send one email", async () => {

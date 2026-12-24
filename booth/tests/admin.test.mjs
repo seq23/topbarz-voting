@@ -176,12 +176,13 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
   for (const part of ["vocal", "mix"]) await me.upload(s, take, part, wav());
   await me.post("/api/session/song", { session: s.session, take, title: "Mine" });
   // A second person with a finished visit, so headquarters has someone it is allowed to erase.
+  await me.leave(s.session); // one visitor at a time: the next code opens the door only when the booth is empty
   const gone = await customer(env);
   const g = await gone.enter({ email: "lee@example.com" });
   const theirs = (await gone.take(g)).body.take;
   for (const part of ["vocal", "mix"]) await gone.upload(g, theirs, part, wav());
   await gone.post("/api/session/song", { session: g.session, take: theirs, title: "Theirs" });
-  await gone.leave(g.session); // out of the booth: an unused or open session is never erased
+  assert.equal((await gone.leave(g.session)).body.ended, true); // out of the booth: an unused or open session is never erased
   await (await customer(env)).buy();
   const order = await env.DB.prepare("SELECT o.id FROM orders o LEFT JOIN sessions x ON x.order_id = o.id WHERE x.id IS NULL").first();
   const invite = () => t.owner.post("/api/admin/team/invite", { name: "Sam Rivera", email: "sam@team.invalid", role: "hq_viewer" });

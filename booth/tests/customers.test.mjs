@@ -5,7 +5,6 @@ import http from "node:http";
 import { send, setCookieValue } from "./helpers.mjs";
 import { age, count, customer, sharedEnv } from "./journey.mjs";
 import { team } from "./admin-kit.mjs";
-import { retryErasures } from "../functions/_lib/customers/erase.js";
 
 const MARCUS = "marcus@example.com";
 const DEE = "dee@example.com";
@@ -172,9 +171,12 @@ test("a delete that fails part way says it is not finished, shows at headquarter
   assert.equal((await call("/api/lost/songs", { cookie })).body.pending, true);
   const { owner } = await team(env);
   assert.deepEqual((await owner.get("/api/admin/customers")).body.unfinished.map((u) => u.email), [MARCUS]);
-  assert.equal(await retryErasures(env), false, "still down");
+  const token = "test-clock-token-0123456789abcdef";
+  env.BOOTH_CLOCK_TOKEN = token;
+  const tick = async () => (await send(env, { method: "POST", path: "/api/clock/tick", headers: { authorization: `Bearer ${token}` } })).body.failed;
+  assert.ok((await tick()).includes("delete requests"), "still down, and the clock says so");
   env = { ...env, MEDIA: media };
-  assert.equal(await retryErasures(env), true);
+  assert.ok(!(await tick()).includes("delete requests"));
   assert.equal(await emailsLeft(MARCUS), 0);
   assert.equal(await files(mine.session), 0);
 });

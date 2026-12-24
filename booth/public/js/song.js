@@ -24,6 +24,6 @@ async function load() {
     h("audio", { controls: true, preload: "metadata", src: `/s/${id}/audio`, "aria-label": s.title }),
     h("a", { class: "btn btn-huge", href: `/s/${id}/audio?download=1`, download: "" }, "Download"),
     h("p", { class: "muted" }, "This is a private link. Anyone you give it to can listen."),
-    h("p", { class: "muted" }, h("a", { href: "/lost?delete=1" }, "Delete my song and details")));
+    h("p", { class: "muted tap-link" }, h("a", { href: "/lost?delete=1" }, "Delete my song and details")));
 }
 load();

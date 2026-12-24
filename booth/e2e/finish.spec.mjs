@@ -96,5 +96,26 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   await picture(hqPage, info, "admin-visit");
   await hqPage.getByRole("button", { name: "Close this visit" }).click();
   await expect(hqPage.getByText("One visit only.")).toBeHidden();
+
+  // Opening hours, set and cleared by hand on the booth's own page.
+  await hqPage.goto(`/admin#/booth/${booth}/location`);
+  const hours = hqPage.locator("[data-hours]");
+  const saveHours = async (opens, closes, said) => {
+    await expect(hours).toBeVisible({ timeout: 15000 });
+    if ((await hours.getAttribute("open")) === null) await hours.locator("summary").click();
+    await hours.getByLabel("Monday opens").fill(opens);
+    await hours.getByLabel("Monday closes").fill(closes);
+    await hours.getByRole("button", { name: "Save hours" }).click();
+    await expect(hqPage.getByText(said)).toBeVisible({ timeout: 15000 });
+  };
+  await saveHours("17:00", "02:00", "Saved. Down alerts now wait for opening hours.");
+  await expect(hqPage.getByText("Mon 17:00 to 02:00")).toBeVisible({ timeout: 15000 });
+  await hours.locator("summary").click();
+  await expect(hours.getByLabel("Monday opens")).toHaveValue("17:00");
+  await noOverflow(hqPage);
+  await picture(hqPage, info, "opening-hours");
+  await hours.locator("summary").click();
+  await saveHours("", "", "Saved. No opening hours are set.");
+  await expect(hqPage.getByText("Mon 17:00 to 02:00")).toHaveCount(0);
   await hqPage.context().close();
 });

@@ -2,6 +2,7 @@
 //   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook
 //   simulated    no key yet: this server writes the same kind of event and signs it with its own secret
 // Both events go through verifySignature() and fulfil(). Docs: docs.stripe.com/webhooks/signature, docs.stripe.com/api/checkout/sessions
+import { testSecretKey } from "../core/guard.js";
 import { safeEqual, sha256Hex } from "../core/http.js";
 
 const TOLERANCE_SECONDS = 300;
@@ -30,13 +31,15 @@ export async function verifySignature(payload, header, secret, now = new Date())
   return false;
 }
 
-// Every other Stripe call. It never throws: no answer is status 0, which every caller treats as "unknown", never as done.
+// Every other Stripe call. A key that is not a test key throws before anything is sent; otherwise it never throws: no answer is
+// status 0, which every caller treats as "unknown", never as done.
 export async function stripeRequest(env, method, path, { form, idempotencyKey } = {}) {
+  const key = testSecretKey(env);
   try {
     const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+        authorization: `Bearer ${key}`,
         ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}),
         ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
       },
@@ -69,7 +72,7 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
   const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+      authorization: `Bearer ${testSecretKey(env)}`,
       "content-type": "application/x-www-form-urlencoded",
       "idempotency-key": await sha256Hex(form.toString()), // the same tap twice is one Stripe page
     },

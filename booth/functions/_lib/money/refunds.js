@@ -10,7 +10,7 @@ import { getSetting } from "../core/settings.js";
 import { stripeRequest } from "../pay/stripe.js";
 import {
   closeDispute, codeRefunded, codeRefundFailed, disputeById, insertOutsideRefund, insertRefund, moneyOrder, moveRefund, noteDispute,
-  orderByPaymentIntent, refundById, refundByKey, refundByStripeId, settleReversal, undoReversal, unsentRefund,
+  orderByPaymentIntent, refundById, refundByKey, refundByStripeId, refundMove, settleReversal, undoReversal, unsentRefund,
 } from "./db.js";
 import { settleMissing } from "./settle.js";
 
@@ -38,21 +38,23 @@ async function log(env, order, type, detail, now) {
   await recordEvent(env, { venue_id: order.venue_id, booth_id: order.booth_id, type, detail, is_sample: order.is_sample, now }).catch(() => {});
 }
 
-// The card company said yes (or there is none). Safe to run again: the ledger row's ref is the refund's id.
+// The card company said yes (or there is none). The state and the money row are one transaction, and the money row is only
+// written for a refund that reads "succeeded" inside it. Safe to run again: the ledger row's ref is the refund's id.
 async function confirm(env, refund, stripe_refund_id, now) {
-  await moveRefund(env, refund.id, { from: OPEN, to: "succeeded", stripe_refund_id, now });
-  const row = await refundById(env, refund.id);
-  if (row.state !== "succeeded") return row;
-  if (row.amount_cents > 0) await settleReversal(env, { ref: `refund:${row.id}`, order_id: row.order_id, kind: "refund", amount_cents: row.amount_cents, absorb: row.absorb, now }).run();
-  return row;
+  const move = refundMove(env, refund.id, { from: OPEN, to: "succeeded", stripe_refund_id, now });
+  const money = refund.amount_cents > 0 ? [settleReversal(env, { ref: `refund:${refund.id}`, order_id: refund.order_id, kind: "refund", amount_cents: refund.amount_cents, absorb: refund.absorb, refund_id: refund.id, now })] : [];
+  await env.DB.batch([move, ...money]);
+  return refundById(env, refund.id);
 }
 
 // The card company said no, possibly after first saying yes. Whatever was written is written back.
 async function fail(env, refund, { stripe_refund_id = null, failure = null, now }) {
-  await moveRefund(env, refund.id, { from: [...OPEN, "succeeded"], to: "failed", stripe_refund_id, failure, now });
+  await env.DB.batch([
+    refundMove(env, refund.id, { from: [...OPEN, "succeeded"], to: "failed", stripe_refund_id, failure, now }),
+    undoReversal(env, { ref: `refund_failed:${refund.id}`, undoes: `refund:${refund.id}`, refund_id: refund.id, now }),
+  ]);
   const row = await refundById(env, refund.id);
   if (row.state !== "failed") return row;
-  await undoReversal(env, { ref: `refund_failed:${row.id}`, undoes: `refund:${row.id}`, now }).run();
   const order = await moneyOrder(env, row.order_id);
   if (order.remaining_cents > 0) await codeRefundFailed(env, row.order_id, now);
   return row;
@@ -127,7 +129,6 @@ export async function requestRefund(env, { order_id, amount_cents = null, reques
     if ((order.code_state === "door_opened" || order.code_state === "active") && amount >= order.remaining_cents) return { error: "turn_on" };
     return { error: order.remaining_cents <= 0 ? "nothing_left" : "over_amount", remaining_cents: Math.max(0, order.remaining_cents) };
   }
-  if (amount >= order.remaining_cents) await codeRefunded(env, order_id, now);
   const refund = await sendRefund(env, await refundById(env, id), now);
   await log(env, order, "refund_asked", { order_id, amount_cents: amount, state: refund.state, simulated }, now);
   return { refund };
@@ -151,12 +152,12 @@ export async function handleRefundObject(env, obj, now = new Date().toISOString(
   if (!refund) {
     const order = typeof obj.payment_intent === "string" ? await orderByPaymentIntent(env, obj.payment_intent) : null;
     if (!order || !Number.isInteger(obj.amount) || obj.amount <= 0) return { ignored: "not_a_booth_refund" };
-    if (obj.status === "failed" || obj.status === "canceled") return { ignored: "outside_refund_failed" };
     await insertOutsideRefund(env, { id: newId("ref"), order_id: order.id, amount_cents: obj.amount, stripe_refund_id: obj.id, absorb: await absorbSetting(env, { booth_id: order.booth_id, venue_id: order.venue_id }), now });
     refund = await refundByStripeId(env, obj.id);
-    if ((await moneyOrder(env, order.id)).remaining_cents <= 0) await codeRefunded(env, order.id, now);
   }
+  // A failed one is kept too, so an older "succeeded" that arrives late finds it and books nothing.
   const after = await apply(env, refund, obj, now);
+  if (after.state !== "failed" && (await moneyOrder(env, after.order_id)).remaining_cents <= 0) await codeRefunded(env, after.order_id, now);
   return { refund_id: after.id, state: after.state };
 }
 

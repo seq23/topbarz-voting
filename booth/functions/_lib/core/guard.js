@@ -52,6 +52,14 @@ export async function checkGuard(env) {
   return { ok: true };
 }
 
+// Asked by the code that puts the key on the wire: anything but a test key stops there, whatever let it through to here.
+export function testSecretKey(env) {
+  const key = String(env.STRIPE_SECRET_KEY || "");
+  const name = LIVE_KEY.test(key) ? STOPS.LIVE_KEY : TEST_SECRET.test(key) ? null : STOPS.KEY_NOT_TEST;
+  if (name) throw Object.assign(new Error(name), { stop: name });
+  return key;
+}
+
 // A rare helper for handlers that act on money later (P1): the same check, asked again at the point of use.
 export async function requireTestMode(env) {
   const g = await checkGuard(env);

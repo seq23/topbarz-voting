@@ -10,6 +10,7 @@ import { settleMissing } from "../../_lib/money/settle.js";
 const HELD = {
   unused_session: "They have a paid session that is not used yet. Use it or refund it first.",
   open_payment: "A payment page is still open for this email. Wait for it to close.",
+  money_moving: "A refund or a payment dispute for this email is not finished yet. Try again once it is.",
 };
 
 // A look-only account gets no address, as on every other headquarters screen.

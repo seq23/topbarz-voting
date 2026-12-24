@@ -14,7 +14,7 @@ export function settleMoney(env, { ref, order_id, venue_id, booth_id, kind, gros
 // Money going back (a confirmed refund or a lost dispute). The bar gives back its share in proportion, worked out from everything
 // already given back and in ONE statement, so two confirmations at once can not round the same cent twice. The card fee is not
 // returned by the card company: the platform carries it, or (absorb 'venue') the bar does.
-export function settleReversal(env, { ref, order_id, kind, amount_cents, absorb, now }) {
+export function settleReversal(env, { ref, order_id, kind, amount_cents, absorb, now, refund_id = null }) {
   return env.DB.prepare(
     `INSERT OR IGNORE INTO ledger (id, ref, order_id, venue_id, booth_id, kind, gross_cents, fee_cents, venue_cents, platform_cents, is_sample, created_at)
      SELECT ?1, ?2, x.id, x.venue_id, x.booth_id, ?4, -?5, 0, -x.part, x.part - ?5, x.is_sample, ?7
@@ -25,16 +25,17 @@ export function settleReversal(env, { ref, order_id, kind, amount_cents, absorb,
        FROM orders o,
             (SELECT COALESCE(SUM(gross_cents), 0) AS gross, COALESCE(SUM(venue_cents), 0) AS venue FROM ledger WHERE order_id = ?3 AND kind IN ('refund', 'refund_failed', 'dispute')) p
        WHERE o.id = ?3
-     ) x`,
-  ).bind(newId("led"), ref, order_id, kind, amount_cents, absorb, now);
+     ) x
+     WHERE ?8 IS NULL OR EXISTS (SELECT 1 FROM refunds WHERE id = ?8 AND state = 'succeeded')`,
+  ).bind(newId("led"), ref, order_id, kind, amount_cents, absorb, now, refund_id);
 }
 
 // A refund the card company later says failed: the exact opposite of the row it wrote, so the totals come back to the cent.
-export function undoReversal(env, { ref, undoes, now }) {
+export function undoReversal(env, { ref, undoes, now, refund_id }) {
   return env.DB.prepare(
     `INSERT OR IGNORE INTO ledger (id, ref, order_id, venue_id, booth_id, kind, gross_cents, fee_cents, venue_cents, platform_cents, is_sample, created_at)
-     SELECT ?1, ?2, order_id, venue_id, booth_id, 'refund_failed', -gross_cents, -fee_cents, -venue_cents, -platform_cents, is_sample, ?4 FROM ledger WHERE ref = ?3`,
-  ).bind(newId("led"), ref, undoes, now);
+     SELECT ?1, ?2, order_id, venue_id, booth_id, 'refund_failed', -gross_cents, -fee_cents, -venue_cents, -platform_cents, is_sample, ?4 FROM ledger WHERE ref = ?3 AND EXISTS (SELECT 1 FROM refunds WHERE id = ?5 AND state = 'failed')`,
+  ).bind(newId("led"), ref, undoes, now, refund_id);
 }
 
 // Orders written without their ledger rows (seeded demo data, or a database that had orders before this migration ran in a preview).
@@ -73,18 +74,24 @@ export async function moneyOrder(env, order_id) {
   ).bind(order_id).first();
 }
 
-// The cap, the "not while a turn is on" rule and "one press, one refund" are all inside this one statement, so two presses or two
-// partial refunds racing can never ask for more than was paid.
+// The cap, the "not while a turn is on" rule and "one press, one refund" are all inside the one insert, so two presses or two
+// partial refunds racing can never ask for more than was paid. A refund of everything closes the code in the same transaction.
 export async function insertRefund(env, { id, order_id, amount_cents, simulated, request_key, absorb, asked_by, now }) {
-  const r = await env.DB.prepare(
+  const insert = env.DB.prepare(
     `INSERT OR IGNORE INTO refunds (id, order_id, venue_id, booth_id, amount_cents, state, simulated, request_key, absorb, asked_by, is_sample, created_at, updated_at)
      SELECT ?1, o.id, o.venue_id, o.booth_id, ?3, 'requested', ?4, ?5, ?6, ?7, o.is_sample, ?8, ?8 FROM orders o
      WHERE o.id = ?2 AND o.status = 'paid'
        AND ?3 <= o.price_cents - (${HELD})
        AND (?3 > 0 OR (o.price_cents = 0 AND NOT EXISTS (SELECT 1 FROM refunds WHERE order_id = o.id AND state != 'failed')))
        AND (?3 < o.price_cents - (${HELD}) OR NOT EXISTS (SELECT 1 FROM access_codes WHERE order_id = o.id AND state IN ('door_opened', 'active')))`,
-  ).bind(id, order_id, amount_cents, simulated ? 1 : 0, request_key, absorb, asked_by, now).run();
-  return r.meta.changes === 1;
+  ).bind(id, order_id, amount_cents, simulated ? 1 : 0, request_key, absorb, asked_by, now);
+  const close = env.DB.prepare(
+    `UPDATE access_codes SET state = 'refunded', updated_at = ?2 WHERE order_id = ?1 AND state IN ('unused', 'expired')
+       AND EXISTS (SELECT 1 FROM refunds WHERE id = ?3)
+       AND EXISTS (SELECT 1 FROM orders o WHERE o.id = ?1 AND o.price_cents - (${HELD}) <= 0)`,
+  ).bind(order_id, now, id);
+  const [made] = await env.DB.batch([insert, close]);
+  return made.meta.changes === 1;
 }
 
 // A refund Stripe made that this app never asked for (someone used Stripe's own screen). Stripe already capped it at the charge.
@@ -118,11 +125,13 @@ export async function refundsOf(env, order_id) {
 }
 
 // Forward only: `from` names the states a row may leave. A late or repeated answer changes nothing.
-export async function moveRefund(env, id, { from, to, stripe_refund_id = null, failure = null, now }) {
+export function refundMove(env, id, { from, to, stripe_refund_id = null, failure = null, now }) {
   const marks = from.map((_, i) => `?${i + 6}`).join(", ");
-  const r = await env.DB.prepare(`UPDATE refunds SET state = ?2, stripe_refund_id = COALESCE(stripe_refund_id, ?3), failure = ?4, updated_at = ?5 WHERE id = ?1 AND state IN (${marks})`)
-    .bind(id, to, stripe_refund_id, failure, now, ...from).run();
-  return r.meta.changes === 1;
+  return env.DB.prepare(`UPDATE refunds SET state = ?2, stripe_refund_id = COALESCE(stripe_refund_id, ?3), failure = ?4, updated_at = ?5 WHERE id = ?1 AND state IN (${marks})`)
+    .bind(id, to, stripe_refund_id, failure, now, ...from);
+}
+export async function moveRefund(env, id, to) {
+  return (await refundMove(env, id, to).run()).meta.changes === 1;
 }
 
 export async function codeRefunded(env, order_id, now) {

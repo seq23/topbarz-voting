@@ -1,0 +1,14 @@
+# Private code-mail sender for the Top Barz voting site. Pages Functions cannot hold a send_email
+# binding, so the topbarz-voting Pages project reaches this Worker through a service binding
+# (MAILER, root wrangler.toml). No route, no workers.dev URL, no preview URLs: nothing on the
+# internet can call it. The sending domain is mail.joinwestpeek.com (onboarded 23 Dec 2026, see
+# RUNBOOK.md "Sender and spam"). Deploy: wrangler deploy, run in this folder
+name = "topbarz-mailer"
+main = "src/index.js"
+compatibility_date = "2026-09-25"
+workers_dev = false
+preview_urls = false
+
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["topbarz@mail.joinwestpeek.com"]

@@ -7,7 +7,7 @@ pages_build_output_dir = "public"
 # must never carry VOTING_ENDS_AT or ALLOW_END_OVERRIDE (tests/config.test.mjs fails if it does).
 [vars]
 APP_ENV = "production"
-# The 6-digit email code at the gate: "on" or "off". It also needs the Pages secret RESEND_API_KEY;
+# The 6-digit email code at the gate: "on" or "off". It needs the MAILER binding below or the Pages secret RESEND_API_KEY;
 # /api/state names which is missing. See RUNBOOK.md, "Email verification".
 EMAIL_VERIFICATION = "on"
 # The holiday party (17 Nov 2026): /join, /team and the contest box on /track. "on" in production from
@@ -52,3 +52,16 @@ migrations_dir = "migrations"
 [[env.preview.r2_buckets]]
 binding = "MEDIA"
 bucket_name = "topbarz-voting-media-preview"
+
+# ── CODE MAIL ──────────────────────────────────────────────────────────────────────────────────
+# Codes go out through Cloudflare Email Service first, Resend second (functions/_lib/verify.js).
+# Pages cannot hold a send_email binding, so the private Worker workers/topbarz-mailer holds it and
+# both environments reach it through this service binding. Remove the binding and codes go out through
+# Resend alone, as before. Deploy the Worker first (RUNBOOK.md). RUNBOOK.md, "Sender and spam".
+[[services]]
+binding = "MAILER"
+service = "topbarz-mailer"
+
+[[env.preview.services]]
+binding = "MAILER"
+service = "topbarz-mailer"

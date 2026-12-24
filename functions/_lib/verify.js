@@ -1,6 +1,7 @@
 // Email verification: the 6-digit code at the gate. Numbers live in config.js (VERIFICATION).
 //   · the code comes from crypto randomness and only an HMAC of it is stored (VOTER_TOKEN_SECRET);
-//   · mail goes out through Resend (env RESEND_API_KEY; the key never reaches a browser or a log);
+//   · mail goes out through Cloudflare Email Service first (service binding MAILER) and Resend second
+//     (env RESEND_API_KEY; the key never reaches a browser or a log); see sendMail;
 //   · before any send, the domain must be able to receive mail (one DNS-over-HTTPS lookup, cached
 //     per domain in D1), which keeps bounces off the shared mail account;
 //   · every send is a row in email_sends (the team's sign-in codes: team_code_sends, counted in the
@@ -69,13 +70,57 @@ export function songCodeEmail(code) {
   };
 }
 
-// → { ok: true } or { ok: false, sent: "no" | "unknown" }. "no" = the service answered and refused
+// → { ok: true, via } or { ok: false, sent: "no" | "unknown" }. "no" = the service answered and refused
 // (4xx, 429 included): nothing went out, so the send is not counted against the budget. "unknown"
 // = a 5xx, a timeout or a network error: it may have gone out, so it stays counted.
 export const sendCode = (env, to, code) => sendMail(env, to, codeEmail(code));
 
-// One email through the mail service (the voters' codes here, the team's codes in team.js).
+// Cloudflare's refusals that another sender can get past (its quota, its rate limit, its sending
+// domain or account not ready). Any other refusal (a bad address, a suppressed one) would fail the
+// same way anywhere, so it is not retried. Codes: developers.cloudflare.com/email-service/api/send-emails/workers-api.
+export const FALLBACK_CODES = new Set([
+  "E_DAILY_LIMIT_EXCEEDED", "E_RATE_LIMIT_EXCEEDED", "E_ACCOUNT_SUSPENDED", "E_EMAIL_SENDING_NOT_READY",
+  "E_SENDER_NOT_VERIFIED", "E_SENDER_DOMAIN_NOT_AVAILABLE", "E_SENDER_DOMAIN_NOT_CONFIGURED",
+  "E_RECIPIENT_PLAN_RESTRICTED", "no_binding",
+]);
+
+// One email, Cloudflare first (the MAILER service binding: workers/topbarz-mailer), Resend second.
+// Resend is tried only after Cloudflare answered that NOTHING went out and said why a second sender
+// could help; a timeout, a 5xx or an unreadable answer is "unknown" (it may have gone out) and is
+// never sent again, so nobody gets two. With no MAILER binding it is Resend alone, as before.
 export async function sendMail(env, to, mail) {
+  if (env?.MAILER) {
+    const first = await sendViaCloudflare(env, to, mail);
+    if (first.ok || first.sent !== "no" || !FALLBACK_CODES.has(first.code) || !env.RESEND_API_KEY) return strip(first);
+    console.error("code email: Cloudflare sent nothing, trying Resend", first.code);
+  }
+  return sendViaResend(env, to, mail);
+}
+const strip = ({ code, ...rest }) => rest; // the refusal's code is for the log and the fallback, not for callers
+
+async function sendViaCloudflare(env, to, mail) {
+  let res;
+  try {
+    res = await env.MAILER.fetch("https://topbarz-mailer.internal/send", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ to, subject: mail.subject, text: mail.text, html: mail.html }),
+      signal: AbortSignal.timeout(VERIFICATION.sendTimeoutMs),
+    });
+  } catch (err) {
+    console.error("code email: Cloudflare mailer unreachable", err?.name ?? "error");
+    return { ok: false, sent: "unknown" };
+  }
+  let body = null;
+  try { body = await res.json(); } catch { /* unreadable: unknown below */ }
+  if (res.ok && body?.ok === true) return { ok: true, via: "cloudflare" };
+  const code = typeof body?.code === "string" ? body.code : "unreadable";
+  console.error("code email: Cloudflare mailer answered", res.status, code);
+  // Only the Worker's own word that nothing went out counts as "no"; anything else may have gone out.
+  return { ok: false, sent: body?.sent === "no" ? "no" : "unknown", code };
+}
+
+async function sendViaResend(env, to, mail) {
   let res;
   try {
     res = await fetch(env.RESEND_ENDPOINT || VERIFICATION.resendEndpoint, {
@@ -88,7 +133,7 @@ export async function sendMail(env, to, mail) {
     console.error("code email: mail service unreachable", err?.name ?? "error");
     return { ok: false, sent: "unknown" };
   }
-  if (res.ok) return { ok: true };
+  if (res.ok) return { ok: true, via: "resend" };
   console.error("code email: mail service answered", res.status);
   return { ok: false, sent: res.status >= 500 ? "unknown" : "no" };
 }

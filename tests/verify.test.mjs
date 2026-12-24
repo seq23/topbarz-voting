@@ -15,7 +15,7 @@ import * as verify from "../functions/api/voters/verify.js";
 import { LIMITS, VERIFICATION, sendBudget, voterSendBudget } from "../functions/_lib/config.js";
 import { signVoterToken, verifyVoterToken } from "../functions/_lib/token.js";
 import { codeEmail, codeHmac, newCode } from "../functions/_lib/verify.js";
-import { ROOT, SECRET, addTrack, call, freshIp, makeEnv } from "./helpers.mjs";
+import { ROOT, SECRET, addTrack, call, freshIp, insertSends, makeEnv } from "./helpers.mjs";
 import { RESEND_STUB, TEST_MAIL_KEY, TOKEN_RE, VERIFY_ENV, dns, stubMail, wrongCode } from "./verify-helpers.mjs";
 
 let env, dispose;
@@ -40,7 +40,7 @@ const sendsCounted = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FRO
 async function spendBudget(leave = 0) {
   await env.DB.prepare("INSERT OR IGNORE INTO voters (name, email, email_key, city, created_at) VALUES ('Filler', 'filler@example.com', 'filler@example.com', 'X', '2026-10-01T00:00:00.000Z')").run();
   const id = (await row("filler@example.com")).id;
-  for (let i = await sendsCounted(); i < voterSendBudget(env) - leave; i++) await env.DB.prepare("INSERT INTO email_sends (voter_id, sent_at) VALUES (?1, ?2)").bind(id, nowS() - 3 * 3600).run();
+  await insertSends(env.DB, "email_sends", "voter_id", id, voterSendBudget(env) - leave - await sendsCounted(), nowS() - 3 * 3600);
 }
 // A voter who has entered a code: { token, code }.
 async function verified(mail, email, extra = {}) {
@@ -54,12 +54,12 @@ async function verified(mail, email, extra = {}) {
   return { token: v.body.token, code };
 }
 
-test("the numbers are the owner's: 75 emails a day (inside the mail plan's free 100), 10 minutes, 5 tries, 60 s, 3 an hour", () => {
-  assert.equal(VERIFICATION.dailySendBudget, 75);
-  assert.ok(VERIFICATION.dailySendBudget <= 80, "the account's other senders keep at least 20 of the free plan's 100 a day");
+test("the numbers are the owner's: 900 emails a day (production 850), 10 minutes, 5 tries, 60 s, 3 an hour", () => {
+  assert.equal(VERIFICATION.dailySendBudget, 900);
+  assert.ok(VERIFICATION.dailySendBudget >= 850 + 50, "production keeps at least 850 a day (Sequoia, 23 Dec 2026: raise it significantly)");
   // Production and staging count in separate databases: their shares add up to the 50, never more.
   const production = sendBudget({ APP_ENV: "production" }), preview = sendBudget({ APP_ENV: "preview" });
-  assert.deepEqual([production, preview], [60, 15]);
+  assert.deepEqual([production, preview], [850, 50]);
   assert.equal(production + preview, VERIFICATION.dailySendBudget);
   assert.equal(sendBudget({}), production, "anything that is not preview gets production's share, never more");
   assert.equal(sendBudget(env), production);
@@ -339,12 +339,13 @@ test("the daily budget (party off): the last email of the share goes out, then a
   assert.equal((await gate("budget.nextday@example.com")).body.verification, "code_sent");
   assert.equal(mail.attempts.length, 2);
 
-  // Staging has its own, smaller share: 15 emails, of which the voters may send 10, then skipped.
+  // Staging has its own, smaller share: previewSendShare emails, of which the voters may send all but the team's reserve, then skipped.
   await env.DB.prepare("DELETE FROM email_sends").run();
   const staging = { ...env, APP_ENV: "preview" };
+  const stagingVoters = VERIFICATION.previewSendShare - VERIFICATION.teamReserve;
   const answers = [];
-  for (let i = 0; i < 17; i++) answers.push((await gate(`staging.share${i}@example.com`, {}, staging)).body.verification);
-  assert.deepEqual(answers, [...Array(10).fill("code_sent"), ...Array(7).fill("skipped")]);
+  for (let i = 0; i < stagingVoters + 7; i++) answers.push((await gate(`staging.share${i}@example.com`, {}, staging)).body.verification);
+  assert.deepEqual(answers, [...Array(stagingVoters).fill("code_sent"), ...Array(7).fill("skipped")]);
   assert.equal(mail.attempts.length, 2 + VERIFICATION.previewSendShare - VERIFICATION.teamReserve);
 });
 

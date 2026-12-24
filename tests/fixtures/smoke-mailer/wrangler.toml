@@ -1,0 +1,5 @@
+# Smoke test only (tests/smoke.mjs): the real topbarz-mailer Worker with a stub EMAIL. Never deployed.
+name = "topbarz-mailer"
+main = "index.mjs"
+compatibility_date = "2026-09-25"
+workers_dev = false

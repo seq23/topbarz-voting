@@ -3,6 +3,7 @@ node_modules/
 .dev.vars
 .env
 .env.*
+!.env.example
 # Voter data never enters the repo: scripts/export.mjs writes here.
 exports/
 # Loader work files (re-encoded audio, resized photos).

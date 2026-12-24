@@ -105,7 +105,8 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
     if ((await hours.getAttribute("open")) === null) await hours.locator("summary").click();
     await hours.getByLabel("Monday opens").fill(opens);
     await hours.getByLabel("Monday closes").fill(closes);
-    await hours.getByRole("button", { name: "Save hours" }).click();
+    const [res] = await Promise.all([hqPage.waitForResponse("**/api/admin/location"), hours.getByRole("button", { name: "Save hours" }).click()]);
+    expect(res.request().postDataJSON().hours[1]).toEqual({ weekday: 1, open: opens, close: closes }); // Monday, as typed
     await expect(hqPage.getByText(said)).toBeVisible({ timeout: 15000 });
   };
   await saveHours("17:00", "02:00", "Saved. Down alerts now wait for opening hours.");

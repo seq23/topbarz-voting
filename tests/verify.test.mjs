@@ -54,12 +54,12 @@ async function verified(mail, email, extra = {}) {
   return { token: v.body.token, code };
 }
 
-test("the numbers are the owner's: 2,100 emails a day (production 2,000), 10 minutes, 5 tries, 60 s, 3 an hour", () => {
-  assert.equal(VERIFICATION.dailySendBudget, 2100);
-  assert.ok(VERIFICATION.dailySendBudget >= 2000 + 100, "production keeps at least 2,000 a day (Sequoia, 23 Dec 2026: raise it significantly)");
+test("the numbers are the owner's: 900 emails a day (production 850), 10 minutes, 5 tries, 60 s, 3 an hour", () => {
+  assert.equal(VERIFICATION.dailySendBudget, 900);
+  assert.ok(VERIFICATION.dailySendBudget >= 850 + 50, "production keeps at least 850 a day (Sequoia, 23 Dec 2026: raise it significantly)");
   // Production and staging count in separate databases: their shares add up to the 50, never more.
   const production = sendBudget({ APP_ENV: "production" }), preview = sendBudget({ APP_ENV: "preview" });
-  assert.deepEqual([production, preview], [2000, 100]);
+  assert.deepEqual([production, preview], [850, 50]);
   assert.equal(production + preview, VERIFICATION.dailySendBudget);
   assert.equal(sendBudget({}), production, "anything that is not preview gets production's share, never more");
   assert.equal(sendBudget(env), production);

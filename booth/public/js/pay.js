@@ -106,7 +106,7 @@ function watch(id) {
     const s = await api(`/api/checkout/status?checkout=${encodeURIComponent(id)}`);
     if (over) return;
     if (s.ok) {
-      const key = JSON.stringify([s.checkout.state, s.code]);
+      const key = JSON.stringify([s.checkout.state, s.code, s.refunds]);
       if (key !== last) { last = key; codeScreen(s); }
     } else if (s.status === 404 || s.status === 403) { stopWatching(); return stopped(s.message || "This checkout was not found."); }
     timer = setTimeout(ask, 2000);
@@ -118,15 +118,16 @@ function codeScreen(s) {
   if (s.checkout.state !== "paid") return draw(title(s.booth.venue_name), h("p", { class: "door-line", role: "status" }, "Waiting for your payment to be confirmed. Keep this page open."),
     h("a", { class: "link-btn", href: `/pay/${slug}${here ? "?here=1" : ""}` }, "Start again"));
   const c = s.code;
+  const back = (s.refunds || []).map((r) => h("p", { class: "notice", "data-refund": r.state, role: "status" }, `${money(r.amount_cents)}: ${r.message}`));
   if (c.state === "unused") {
     const until = c.expires_at && new Date(c.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return draw(title(s.booth.venue_name),
       h("p", { class: "door-line" }, "YOUR DOOR CODE"), h("p", { class: "code", "data-code": "" }, c.value),
       h("p", { class: "door-line" }, c.busy ? `Someone is inside. ${c.people_ahead > 1 ? `${c.people_ahead} people are` : "1 person is"} ahead of you, and your code waits for your turn.` : c.people_ahead > 0 ? "The booth is free. Jump in now." : until ? `It is your turn. Use it by ${until}.` : "It is your turn."),
-      here ? h("button", { class: "btn btn-huge", type: "button", onclick: () => { sessionStorage.setItem("booth.code", c.value); location.assign(`/booth/${slug}`); } }, "Enter the booth") : h("p", { class: "muted" }, "Tap I HAVE A CODE on the booth and type it in. It works once."));
+      here ? h("button", { class: "btn btn-huge", type: "button", onclick: () => { sessionStorage.setItem("booth.code", c.value); location.assign(`/booth/${slug}`); } }, "Enter the booth") : h("p", { class: "muted" }, "Tap I HAVE A CODE on the booth and type it in. It works once."), back);
   }
   const say = { door_opened: "THE DOOR IS OPEN. STEP INSIDE.", active: "YOU ARE IN. HAVE FUN.", used: "THANKS FOR JUMPING IN THE BOOTH.", expired: "CODE EXPIRED. ASK THE TEAM FOR HELP.", refunded: "THIS SESSION WAS REFUNDED.", cancelled: "THIS SESSION WAS CANCELLED." };
-  draw(title(s.booth.venue_name), h("p", { class: "door-big" }, say[c.state] || "ASK THE TEAM FOR HELP."));
+  draw(title(s.booth.venue_name), h("p", { class: "door-big" }, say[c.state] || "ASK THE TEAM FOR HELP."), back);
 }
 
 const known = q.get("checkout");

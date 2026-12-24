@@ -1,7 +1,7 @@
 // One booth, up close: Overview, Diagnostics, Fix it, Activity, Songs, Location.
 import { h } from "/js/common.js";
 import { SHORT } from "/js/admin-team.js";
-import { act, ago, ask, clockLine, dollars, load, pill, when } from "/js/admin-ui.js";
+import { act, ago, ask, clockLine, dollars, load, pill, toast, when } from "/js/admin-ui.js";
 import { locationCard, songRow } from "/js/admin-lists.js";
 
 const TABS = [["overview", "Overview"], ["diagnostics", "Diagnostics"], ["fix", "Fix it"], ["activity", "Activity"], ["songs", "Songs"], ["location", "Location"]];
@@ -45,8 +45,25 @@ export async function boothPage(box, { slug, tab, query }) {
   function visits() {
     if (!d.visits.length) return h("p", {}, "No visits yet.");
     const canHelp = !d.booth.made_up && query().get("view") !== "sample" && d.me.role !== "hq_viewer"; // the server refuses these for a made-up visit and for a viewer
-    const help = async (v, action) => { const reason = await ask({ title: action === "refund" ? "Refund this visit" : "Give a new code", input: "Why", yes: "Continue" }); if (reason) act("/api/admin/order", { order: v.order_id, action, reason }).then(refresh); };
-    return h("ul", { class: "a-list", "data-visits": "" }, d.visits.map((v) => h("li", {}, h("b", {}, v.name || "Customer"), ` ${when(v.created_at)}, ${dollars(v.price_cents)}${v.status === "refunded" ? ", refunded" : ""}. ${v.code ? `Code ${v.code}, ` : "Code "}${String(v.code_state || "none").replace(/_/g, " ")}. ${v.takes} recording${v.takes === 1 ? "" : "s"}. ${v.email || ""}`,
+    const help = async (v, action) => {
+      const body = { order: v.order_id, action };
+      if (action === "refund") {
+        const typed = await ask({ title: "Refund this visit", input: "Dollars to send back", value: ((v.price_cents - v.refunded_cents) / 100).toFixed(2), yes: "Continue" });
+        if (!typed) return;
+        const cents = Math.round(Number(typed.replace("$", "")) * 100);
+        if (!Number.isFinite(cents) || cents < 0) return toast("Type the amount as a number, like 1.50.", true);
+        if (cents > 0) body.amount_cents = cents;
+        body.request_key = crypto.randomUUID(); // one per refund meant: pressing Yes again sends this same one
+      }
+      const reason = await ask({ title: action === "refund" ? "Refund this visit" : "Give a new code", input: "Why", yes: "Continue" });
+      if (reason) act("/api/admin/order", { ...body, reason }).then(refresh);
+    };
+    const moneyBack = (v) => [
+      v.refunded_cents > 0 ? `, ${v.status === "refunded" ? "refunded" : `${dollars(v.refunded_cents)} refunded`}${v.payment_kind === "stripe_test" ? "" : " (SIMULATED)"}` : "",
+      ["requested", "unknown", "pending"].includes(v.refund_state) ? ", refund on its way, not confirmed" : "",
+      v.refund_state === "failed" ? ", last refund did not go through" : "",
+    ].join("");
+    return h("ul", { class: "a-list", "data-visits": "" }, d.visits.map((v) => h("li", {}, h("b", {}, v.name || "Customer"), ` ${when(v.created_at)}, ${dollars(v.price_cents)}${moneyBack(v)}. ${v.code ? `Code ${v.code}, ` : "Code "}${String(v.code_state || "none").replace(/_/g, " ")}. ${v.takes} recording${v.takes === 1 ? "" : "s"}. ${v.email || ""}`,
       canHelp && h("div", { class: "a-row" }, h("button", { class: "link-btn", type: "button", onclick: () => help(v, "new_code") }, "New code"), v.take && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: v.take, action: "resend" }).then(refresh) }, "Resend song"), d.me.role === "hq_owner" && v.status === "paid" && h("button", { class: "link-btn", type: "button", onclick: () => help(v, "refund") }, "Refund"), h("button", { class: "link-btn", type: "button", onclick: () => follow(v.order_id) }, "What happened")))));
   }
   function draw() {

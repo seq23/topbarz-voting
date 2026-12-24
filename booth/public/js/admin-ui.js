@@ -38,12 +38,13 @@ export function toast(text, bad = false) {
   toastTimer = setTimeout(() => { el.hidden = true; }, 7000);
 }
 // ask({ title, text, yes, choices?, input? }) → true | the choice | the words, or null when they back out.
-export function ask({ title, text, yes, choices, input }) {
+export function ask({ title, text, yes, choices, input, value = "" }) {
   const d = $("[data-dialog]");
   return new Promise((done) => {
     let answer = null;
     const pick = choices && h("select", { id: "ask-pick" }, choices.map((c) => h("option", { value: c }, c)));
     const words = input && h("input", { id: "ask-words", type: "text", maxlength: "200", autocomplete: "off" });
+    if (words) words.value = value;
     d.replaceChildren(h("h2", { id: "ask-title" }, title), text ? h("p", {}, text) : "", pick ? h("label", { class: "a-field", for: "ask-pick" }, "Why", pick) : "", words ? h("label", { class: "a-field", for: "ask-words" }, input, words) : "",
       h("div", { class: "a-row" }, h("button", { class: "btn btn-small", type: "button", onclick: () => { answer = pick ? pick.value : words ? words.value.trim() : true; d.close(); } }, yes), h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: () => d.close() }, "Go back")));
     d.onclose = () => done(answer === "" ? null : answer);

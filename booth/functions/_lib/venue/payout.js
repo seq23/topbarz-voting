@@ -2,6 +2,7 @@
 import { requireIntSetting } from "../core/settings.js";
 import { balance, connectRow, recentPayouts, settlePayouts, venueRow } from "./db.js";
 import { nextMonday } from "./zone.js";
+import { settleMissing } from "../money/settle.js";
 
 export const TEST_BANK = { name: "Simulated Test Bank", last4: "0000" };
 export const FAIL_REASON = "The bank sent the money back (simulated). It is available again.";
@@ -15,6 +16,7 @@ const WORDS = {
 };
 
 export async function payoutView(env, s, sample, now = new Date()) {
+  await settleMissing(env);
   await settlePayouts(env, s, now.toISOString());
   const [row, money, payouts, venue] = await Promise.all([connectRow(env, s), balance(env, s, sample), recentPayouts(env, s, sample), venueRow(env, s)]);
   const account = row?.state || "not_connected";

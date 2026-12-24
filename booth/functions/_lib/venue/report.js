@@ -5,6 +5,7 @@ import { simsAt } from "../health/db.js";
 import { reachability } from "../health/rules.js";
 import * as db from "./db.js";
 import { localHour, periodStarts } from "./zone.js";
+import { settleMissing } from "../money/settle.js";
 
 const usd = (c) => `$${(c / 100).toFixed(2)}`;
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "Someone";
@@ -48,6 +49,7 @@ async function boothView(env, s, booth, venue, now) {
 }
 
 export async function liveReport(env, s, sample, now = new Date()) {
+  await settleMissing(env);
   const venue = await db.venueRow(env, s);
   if (!venue) return null;
   const from = periodStarts(now, venue.timezone);

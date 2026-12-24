@@ -30,6 +30,26 @@ export async function verifySignature(payload, header, secret, now = new Date())
   return false;
 }
 
+// Every other Stripe call. It never throws: no answer is status 0, which every caller treats as "unknown", never as done.
+export async function stripeRequest(env, method, path, { form, idempotencyKey } = {}) {
+  try {
+    const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+        ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}),
+        ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+      },
+      body: form ? form.toString() : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
+    const body = await res.json().catch(() => null);
+    return { ok: res.ok && body !== null, status: res.status, body };
+  } catch {
+    return { ok: false, status: 0, body: null };
+  }
+}
+
 export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here }) {
   const back = new URL(`/pay/${slug}`, origin);
   back.searchParams.set("checkout", checkout.id);

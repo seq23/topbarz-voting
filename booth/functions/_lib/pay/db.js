@@ -1,4 +1,5 @@
 // SQL for the pay page, orders and their consents.
+import { settleMoney } from "../money/db.js";
 
 export async function payBooth(env, slug) {
   return env.DB.prepare(
@@ -62,17 +63,21 @@ export async function orderWithCode(env, order_id) {
   ).bind(order_id).first();
 }
 
-// One transaction: the order, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
+// One transaction: the order, its ledger row, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
 // live at this booth) rolls all of it back and throws; fulfil() then looks at which it was.
 export async function insertPaidOrder(env, { order, code, consents, checkout_id, now, sponsorship = null }) {
   const o = order;
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO orders (id, venue_id, booth_id, campaign_id, customer_name, customer_email, payment_kind, price_cents, price_source, promo_code, venue_share_bps, share_basis, fee_payer,
-         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20)`,
+         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at, stripe_payment_intent)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20, ?21)`,
     ).bind(o.id, o.venue_id, o.booth_id, o.campaign_id, o.customer_name, o.customer_email, o.payment_kind, o.price_cents, o.price_source, o.promo_code, o.venue_share_bps, o.share_basis, o.fee_payer,
-      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now),
+      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now, o.stripe_payment_intent ?? null),
+    settleMoney(env, {
+      ref: `sale:${o.id}`, order_id: o.id, venue_id: o.venue_id, booth_id: o.booth_id, kind: "sale",
+      gross_cents: o.price_cents, fee_cents: o.fee_cents, venue_cents: o.venue_cents, platform_cents: o.platform_cents, is_sample: o.is_sample, now,
+    }),
     env.DB.prepare("INSERT INTO access_codes (id, order_id, booth_id, venue_id, code, state, created_at, updated_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, 'unused', ?6, ?6, ?7)")
       .bind(code.id, o.id, o.booth_id, o.venue_id, code.code, now, o.is_sample),
     ...consents.map((c) => env.DB.prepare("INSERT INTO consents (id, order_id, venue_id, kind, wording_hash, wording, version, given, source, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'checkout', ?9, ?10)")

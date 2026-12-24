@@ -135,10 +135,10 @@ export const campaignByHash = (env, hash) => first(env,
 export async function reportFacts(env, c) {
   const sample = c.is_sample;
   const [sessions, spend, contest, booths] = await Promise.all([
-    first(env, "SELECT COUNT(*) AS n FROM orders WHERE campaign_id = ?1 AND status = 'paid' AND is_sample = ?2", c.id, sample),
+    first(env, "SELECT COUNT(*) AS n FROM orders_now WHERE campaign_id = ?1 AND status_now = 'paid' AND is_sample = ?2", c.id, sample),
     first(env, "SELECT COALESCE(SUM(brand_cents), 0) AS cents, COUNT(*) AS n FROM sponsorship_lines WHERE campaign_id = ?1 AND is_sample = ?2", c.id, sample),
     first(env, "SELECT id, prize_text FROM contests WHERE campaign_id = ?1 AND kind = 'brand'", c.id),
-    all(env, `SELECT b.name AS booth, v.name AS venue, (SELECT COUNT(*) FROM orders o WHERE o.campaign_id = x.campaign_id AND o.booth_id = b.id AND o.is_sample = ?2) AS sessions
+    all(env, `SELECT b.name AS booth, v.name AS venue, (SELECT COUNT(*) FROM orders_now o WHERE o.campaign_id = x.campaign_id AND o.booth_id = b.id AND o.status_now = 'paid' AND o.is_sample = ?2) AS sessions
                 FROM campaign_booths x JOIN booths b ON b.id = x.booth_id JOIN venues v ON v.id = b.venue_id WHERE x.campaign_id = ?1 ORDER BY v.name, b.name`, c.id, sample),
   ]);
   const cid = contest?.id;

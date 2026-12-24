@@ -12,6 +12,7 @@ import { busiestHours } from "../venue/report.js";
 import * as db from "./db.js";
 import { expireCommands } from "../health/db.js";
 import { COMMAND_MINUTES } from "./commands.js";
+import { settleMissing } from "../money/settle.js";
 
 const parse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 const RANK = { down: 0, watch: 1, off: 2, good: 3 };
@@ -50,6 +51,7 @@ const ZERO = { sessions: 0, revenue_cents: 0, keeps_cents: 0, fee_cents: 0 };
 const add = (rows) => rows.reduce((t, r) => ({ sessions: t.sessions + Number(r.sessions), revenue_cents: t.revenue_cents + Number(r.revenue_cents), keeps_cents: t.keeps_cents + Number(r.keeps_cents), fee_cents: t.fee_cents + Number(r.fee_cents) }), ZERO);
 
 export async function overview(env, { sample, when, now }) {
+  await settleMissing(env);
   const booths = await db.booths(env, sample);
   const [cur, prev, sponsor, lastSessions, contests, health] = await Promise.all([
     db.salesByBooth(env, sample, when.from, when.to), when.prev_from ? db.salesByBooth(env, sample, when.prev_from, when.prev_to) : null, db.sponsorship(env, sample, when.from, when.to),
@@ -92,6 +94,7 @@ const canSeeContacts = (role) => role === "hq_owner" || role === "hq_support";
 const RETRYABLE = ["pending", "failed", "cap", "unconfigured"];
 
 export async function boothDetail(env, booth, { sample, when, role, now, visit = null }) {
+  await settleMissing(env);
   const iso = now.toISOString();
   await expireCommands(env, booth.id, new Date(now.getTime() - COMMAND_MINUTES * 60000).toISOString(), iso);
   const { health, checks } = await runDiagnostics(env, booth, now);
@@ -115,6 +118,7 @@ export async function boothDetail(env, booth, { sample, when, role, now, visit =
 }
 
 export async function locationList(env, { sample, role }) {
+  await settleMissing(env);
   const [rows, contacts, repairs, hours] = await Promise.all([db.locations(env, sample), db.contacts(env), db.repairs(env), db.venueHours(env)]);
   return rows.map((v) => {
     const people = contacts.filter((c) => c.venue_id === v.id);

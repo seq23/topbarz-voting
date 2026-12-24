@@ -33,12 +33,13 @@ export function assess({ booth, last, details, sims = [], stuckUploads = 0, unde
   const d = details && typeof details === "object" ? details : {};
   const problems = [];
   const add = (kind, level, what, customers, first, fix, simulated = false) => problems.push({ kind, level, what: simulated ? `SIMULATED: ${what}` : what, customers, first, fix, simulated });
+  const goodbye = () => Object.assign(problems.at(-1), { closedByHand: true, lastAt: last.created_at });
   const reach = reachability({ last, sims, limitSeconds: limits.down_after_seconds, now });
   const fresh = reach.state === "up";
   const call = "If that fails, call the manager and ask them to check the iPad's power and Wi-Fi.";
 
   if (sims.includes("offline")) add("offline", "down", "the booth is offline.", "Customers can't start a session.", `Try Reload first. ${call}`, "reload", true);
-  else if (reach.why === "closed") add("offline", "down", `The booth page was closed ${ago(last.created_at, now)}.`, "Customers can't start a session.", `Open the booth page on the iPad again. ${call}`, "reload");
+  else if (reach.why === "closed") { add("offline", "down", `The booth page was closed ${ago(last.created_at, now)}.`, "Customers can't start a session.", `Open the booth page on the iPad again. ${call}`, "reload"); goodbye(); }
   else if (reach.why === "silent") add("offline", "down", `The iPad stopped checking in ${ago(last.created_at, now)}.`, "Customers can't start a session.", `Try Reload first. ${call}`, "reload");
   if (sims.includes("payment_failed")) add("payments", "down", "payments are failing.", "Customers can't pay, so sales are stopped.", "Restart sales once payments work.", "resume_sales", true);
   if (fresh && d.mic === "denied") add("mic", "down", "The iPad is not allowed to use its microphone.", "Customers can't record.", "On the iPad: Settings, Safari, Microphone, Allow. Then test the mic.", "mic_test");

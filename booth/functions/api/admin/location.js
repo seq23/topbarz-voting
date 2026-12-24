@@ -1,13 +1,22 @@
-// POST /api/admin/location { booth, details? | contact? | repair? }: one of the three. Anything that looks like a Wi-Fi password is refused.
+// POST /api/admin/location { booth, details? | hours? | contact? | repair? }: one of the four. Anything that looks like a Wi-Fi password is refused.
 import { newId } from "../../_lib/core/http.js";
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { DETAIL_FIELDS, addRepair, contacts, saveContact, saveDetails, venueForBooth } from "../../_lib/admin/db.js";
+import { DETAIL_FIELDS, addRepair, contacts, saveContact, saveDetails, saveHours, venueForBooth } from "../../_lib/admin/db.js";
 import { hqPost, note, refuse } from "../../_lib/admin/route.js";
 
 const text = (v, max) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const PASSWORD = /(pass\s*word|passcode|passphrase|\bpwd\b|\bpw\b|wi-?fi\s*(key|code))\s*[:=]?/i;
 const holdsPassword = (values) => values.some((v) => v && PASSWORD.test(v));
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+// [{ weekday, open, close }] for the days the bar opens, or null if any of it is not a time. A day with both boxes empty is closed.
+function week(hours) {
+  if (!Array.isArray(hours) || hours.length > 7) return null;
+  const days = hours.filter((d) => d && (d.open || d.close));
+  const fine = days.every((d) => Number.isInteger(d.weekday) && d.weekday >= 0 && d.weekday <= 6 && TIME.test(d.open) && TIME.test(d.close));
+  return fine && new Set(days.map((d) => d.weekday)).size === days.length ? days : null;
+}
 const post = hqPost(async ({ env, body, acct, now }) => {
   const v = await venueForBooth(env, String(body.booth || ""));
   if (!v) return refuse("unknown_booth", 404, "That booth does not exist.");
@@ -19,6 +28,13 @@ const post = hqPost(async ({ env, body, acct, now }) => {
     await saveDetails(env, v.venue_id, values, iso);
     await note(env, acct, "location_saved", v.slug);
     return json({ ok: true, message: "Saved." });
+  }
+  if (body.hours) {
+    const days = week(body.hours);
+    if (!days) return refuse("bad_hours", 400, "Give both an opening and a closing time, or leave both empty for a closed day.");
+    await saveHours(env, v.venue_id, days, iso);
+    await note(env, acct, "hours_saved", v.slug);
+    return json({ ok: true, message: days.length ? "Saved. Down alerts now wait for opening hours." : "Saved. No opening hours are set." });
   }
   if (body.contact && typeof body.contact === "object") {
     const c = body.contact;

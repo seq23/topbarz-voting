@@ -105,6 +105,12 @@ export const locations = (env, sample) => all(env.DB.prepare(
    WHERE (b.active = 1 AND x.booth_id IS NULL) OR (?1 = 1 AND x.booth_id IS NOT NULL) ORDER BY v.name, b.name LIMIT 500`).bind(flag(sample)));
 export const contacts = (env) => all(env.DB.prepare("SELECT id, venue_id, role, name, phone, email, after_hours, notes FROM venue_contacts ORDER BY after_hours, created_at, rowid LIMIT 2000"));
 export const repairs = (env) => all(env.DB.prepare("SELECT r.venue_id, r.kind, r.note, r.created_at, a.name AS by_name FROM service_records r LEFT JOIN accounts a ON a.id = r.created_by ORDER BY r.created_at DESC LIMIT 500"));
+export const venueHours = (env) => all(env.DB.prepare("SELECT venue_id, weekday, open_time, close_time FROM venue_hours ORDER BY venue_id, weekday LIMIT 4000"));
+// The whole week is replaced at once, for this bar only.
+export const saveHours = (env, venue_id, days, now) => env.DB.batch([
+  env.DB.prepare("DELETE FROM venue_hours WHERE venue_id = ?1").bind(venue_id),
+  ...days.map((d) => env.DB.prepare("INSERT INTO venue_hours (venue_id, weekday, open_time, close_time, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)").bind(venue_id, d.weekday, d.open, d.close, now)),
+]);
 export const venueForBooth = (env, slug) => env.DB.prepare("SELECT b.id AS booth_id, b.slug, b.venue_id, x.booth_id IS NOT NULL AS is_made_up FROM booths b LEFT JOIN sample_booths x ON x.booth_id = b.id WHERE b.slug = ?1").bind(slug).first();
 export const DETAIL_FIELDS = ["address", "open_hours", "booth_spot", "access_notes", "wifi_name", "wifi_manager", "installed_on", "equipment", "warranty", "notes"];
 export const saveDetails = (env, venue_id, values, now) => env.DB.prepare(
@@ -146,6 +152,7 @@ export async function clearSample(env) {
     ...["service_records", "prices", "price_schedules"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE booth_id IN ${MADE_UP}`)),
     env.DB.prepare("DELETE FROM venue_contacts WHERE venue_id IN (SELECT value FROM json_each(?1))").bind(gone),
     env.DB.prepare("DELETE FROM venue_details WHERE venue_id IN (SELECT value FROM json_each(?1))").bind(gone),
+    env.DB.prepare("DELETE FROM venue_hours WHERE venue_id IN (SELECT value FROM json_each(?1))").bind(gone),
     env.DB.prepare(`DELETE FROM booths WHERE id IN ${MADE_UP}`),
     env.DB.prepare("DELETE FROM sample_booths"),
     env.DB.prepare("DELETE FROM venues WHERE id IN (SELECT value FROM json_each(?1))").bind(gone),

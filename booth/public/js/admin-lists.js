@@ -47,6 +47,21 @@ export async function songsPage(box, { query }) {
 
 const FIELDS = [["address", "Address"], ["open_hours", "Open hours"], ["booth_spot", "Where the booth sits"], ["access_notes", "How to reach the outlet, breaker and router"], ["wifi_name", "Wi-Fi name"], ["wifi_manager", "Who manages the Wi-Fi"], ["installed_on", "Installed on"], ["equipment", "Equipment and serial numbers"], ["warranty", "Warranty and last service"], ["notes", "Notes"]];
 const BANK = { not_connected: "Not connected", more_info_needed: "Needs more information", ready: "Ready", paid: "Paid", failed: "Failed" };
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+// The week that down alerts wait for. An empty pair of boxes is a closed day; a closing time past midnight is the next morning.
+function hoursForm(v, onsend) {
+  const rows = DAYS.map((name, weekday) => {
+    const set = v.hours.find((d) => d.weekday === weekday);
+    const box = (edge, value) => h("input", { type: "time", value: value || "", "aria-label": `${name} ${edge}` });
+    return { weekday, name, open: box("opens", set?.open), close: box("closes", set?.close) };
+  });
+  // novalidate: WebKit refused to submit a week whose boxes had just been emptied, so the hours could not be cleared. The server checks the week.
+  return h("details", { "data-hours": true }, h("summary", {}, "Set opening hours for alerts"), h("form", { class: "a-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value }))); } },
+    h("p", { class: "a-soft" }, "The bar's own time. Leave both boxes empty for a closed day. Past midnight is fine: 17:00 to 02:00."),
+    rows.map((r) => h("div", { class: "a-hours", "data-day": String(r.weekday) }, h("b", {}, r.name), h("label", { class: "a-field" }, "Opens", r.open), h("label", { class: "a-field" }, "Closes", r.close))),
+    h("button", { class: "btn btn-small", type: "submit" }, "Save hours")));
+}
+
 export function locationCard(v, role, again, open = false) {
   const canEdit = role !== "hq_viewer" && !v.made_up;
   const save = async (body) => { if ((await act("/api/admin/location", { booth: v.slug, ...body })).ok) again(); };
@@ -54,10 +69,12 @@ export function locationCard(v, role, again, open = false) {
   const form = (title, fields, onsend) => { const inputs = fields.map(([k, label, value, kids]) => [k, kids || h("input", { type: "text", value: value || "", maxlength: "1000" }), label]);
     return h("details", {}, h("summary", {}, title), h("form", { class: "a-form", onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(Object.fromEntries(inputs.map(([k, el]) => [k, el.value]))); } }, inputs.map(([, el, label]) => h("label", { class: "a-field" }, label, el)), h("button", { class: "btn btn-small", type: "submit" }, "Save"))); };
   const summary = h("summary", {}, v.name, h("small", {}, ` ${v.city}, ${v.state}${v.made_up ? ". SAMPLE, do not call" : ""}`));
-  const parts = [v.missing.length > 0 && h("p", { class: "a-warn" }, `Missing ${v.missing.join(" and ")}.`), h("ul", { class: "a-list" }, v.contacts.map(person)),
-    h("dl", { class: "a-facts" }, [...FIELDS.map(([k, l]) => [l, v[k]]), ["Time zone", v.timezone], ["The bar's share", `${v.venue_share_bps / 100}%`], ["Bank", BANK[v.bank_state]], v.owed_cents !== null && ["Next payout", dollars(Math.max(0, v.owed_cents))]].filter((x) => x && x[1]).map(([k, t]) => h("div", {}, h("dt", {}, k), h("dd", {}, t)))),
+  const week = v.hours.map((d) => `${DAYS[d.weekday].slice(0, 3)} ${d.open} to ${d.close}`).join(", ");
+  const parts = [v.missing.length > 0 && h("p", { class: "a-warn" }, `Missing ${v.missing.join(" and ")}.`), !v.made_up && !week && h("p", { class: "a-warn" }, "No opening hours set. A booth page closed by hand is only reported after a full day."), h("ul", { class: "a-list" }, v.contacts.map(person)),
+    h("dl", { class: "a-facts" }, [...FIELDS.map(([k, l]) => [l, v[k]]), ["Alerts wait for", week], ["Time zone", v.timezone], ["The bar's share", `${v.venue_share_bps / 100}%`], ["Bank", BANK[v.bank_state]], v.owed_cents !== null && ["Next payout", dollars(Math.max(0, v.owed_cents))]].filter((x) => x && x[1]).map(([k, t]) => h("div", {}, h("dt", {}, k), h("dd", {}, t)))),
     v.address && h("a", { href: `geo:0,0?q=${encodeURIComponent(`${v.address}, ${v.city}, ${v.state}`)}` }, "Get directions"),
     h("h3", {}, "Repairs"), v.repairs.length ? h("ul", { class: "a-list" }, v.repairs.map((r) => h("li", {}, h("time", {}, when(r.created_at)), ` ${r.note} `, h("small", {}, r.by_name || "")))) : h("p", {}, "No repairs written down."),
+    canEdit && hoursForm(v, (hours) => save({ hours })),
     canEdit && form("Add or change a contact", [["slot", "Which one", "", h("select", {}, [["main", "Main contact"], ["backup", "Backup contact"], ["after_hours", "After hours"]].map(([k, t]) => h("option", { value: k }, t)))], ["name", "Name"], ["phone", "Phone"], ["email", "Email"]], (contact) => save({ contact })),
     canEdit && form("Change the details", FIELDS.map(([k, l]) => [k, l, v[k]]), (details) => save({ details })), canEdit && form("Write down a repair", [["repair", "What broke, and how it was fixed"]], (r) => save(r))];
   return h("details", { class: "a-place", open, "data-place": v.slug }, summary, parts);

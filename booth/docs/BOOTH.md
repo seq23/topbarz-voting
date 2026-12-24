@@ -1,6 +1,6 @@
 # Top Barz booth app: runbook and contract
 
-The booth app is a separate app that lives in `booth/` of this repo. It shares nothing with the voting site at runtime: its own Cloudflare Pages project (`topbarz-booth`), its own D1 and R2, its own workflows and secrets. It is **TEST mode only** until the real go-live: no Stripe key exists, every payment is simulated, and the production copy answers "Coming soon".
+The booth app is a separate app that lives in `booth/` of this repo. It shares nothing with the voting site at runtime: its own Cloudflare Pages project (`topbarz-booth`), its own D1 and R2, its own workflows and secrets. It is **TEST mode only** until the real go-live: no Stripe key exists and every payment is simulated. **Production has never been deployed**: until the first manual production deploy, `topbarz-booth.pages.dev` answers Cloudflare's "Deployment Not Found" (checked 24 Dec 2026: the Pages project has no production deployment).
 
 This file is the contract the five build PRs (P1 to P5) share. Change a row here in the PR that changes the route.
 
@@ -8,7 +8,7 @@ This file is the contract the five build PRs (P1 to P5) share. Change a row here
 
 | Name | What | Mode |
 |---|---|---|
-| `topbarz-booth.pages.dev` (production branch `main`) | Pages project, D1 `topbarz-booth`, R2 `topbarz-booth-media` | `BOOTH_MODE=closed`: pages answer 200 "Coming soon" (noindex), the API answers 503 `BOOTH_CLOSED` |
+| `topbarz-booth.pages.dev` (production branch `main`) | Pages project, D1 `topbarz-booth`, R2 `topbarz-booth-media` | not deployed yet. Once deployed, `BOOTH_MODE=closed`: pages answer 200 "Coming soon" (noindex), the API answers 503 `BOOTH_CLOSED` |
 | `staging.topbarz-booth.pages.dev` and every PR preview | D1 `topbarz-booth-preview`, R2 `topbarz-booth-media-preview` | `BOOTH_MODE=test`, behind the booth password |
 | `topbarz-booth-clock-preview` (`clock/`) | a small Worker that calls staging's `/api/clock/tick` every 5 minutes; no data, no logic. Production has none | test |
 | `npm run dev` | `wrangler pages dev` on a local D1 | test, with a non-secret local password from the dev script |
@@ -161,13 +161,13 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 | `/api/admin/command` `{booth, type, confirmed?}` | POST | owner, support | the fixed list in `_lib/admin/commands.js`; 409 `confirm_first`, `someone_inside`, `booth_in_use` |
 | `/api/admin/order` `{order, action, reason, confirmed?}` | POST | owner, support | `new_code`; `refund` is owner only and SIMULATED |
 | `/api/admin/songs`, `/song` `{take, action}`, `/listen` `{take, reason}`, `/audio` | | hq (writes: owner, support) | a private song plays only after a reason from the list is written down; the link lasts 10 minutes for that account |
-| `/api/admin/locations`, `/location` | | hq (writes: owner, support) | contacts, details, repairs; a Wi-Fi password is refused |
+| `/api/admin/locations`, `/location` `{booth, details | hours | contact | repair}` | | hq (writes: owner, support) | contacts, details, opening hours, repairs; a Wi-Fi password is refused |
 | `/api/demo` | GET, POST `{action}` | hq (reset: owner) | `reset`, `sample_load`, `sample_clear`, `simulate`, `contest`, `votes`, `challenge`; each asks the test-mode guard again |
 
 - **One health rule**: `functions/_lib/health/rules.js`. Worked out when someone looks, and every 5 minutes by the clock; looking also opens and closes `incidents`, one alert per problem. Test mode checks in every 10 seconds and is Down after 60 (`health_rules.test_mode` in the seed file).
 - **A booth page that closes says so** and the booth is Down at once. Going to the iPad's own pay page is not closing: that page keeps checking in. A late goodbye from a page that was reloaded is ignored.
 - **The clock** (`clock/worker.js`, migration 0620). `/api/clock/tick` answers only the bearer `BOOTH_CLOCK_TOKEN` (made by `booth-deploy.yml` on each staging deploy; 401 wrong, 503 unset). A booth that cannot be checked makes the run answer 500 and is named; the booth's admin page shows when the clock last ran and says when it has not. Anything timed hangs on this one call.
-- **Down and back alerts** (`functions/_lib/health/alerts.js`). A booth that cannot serve opens one outage: one email to each person responsible, and one all-clear when it serves again, however many pages or clock runs look. A failed send is tried again by the clock for 24 hours and shows on the booth's page. In test mode mail reaches team accounts only. The nightly closing of the booth page counts as down.
+- **Down and back alerts** (`functions/_lib/health/alerts.js`). A booth that cannot serve opens one outage: one email to each person responsible, and one all-clear when it serves again, however many pages or clock runs look. A failed send is tried again by the clock for 24 hours and shows on the booth's page. In test mode mail reaches team accounts only. **An outage is always written down; the email waits until it is worth sending** (`hours.js`, table `venue_hours`, migration 0700; set on the location's card under Set opening hours for alerts, in the bar's own time). With hours set: nothing outside them or in the first 15 minutes after opening, and a page closed by hand in the last hour is the night ending. With no hours set: a booth that went silent is reported, a page closed by hand only after it has been closed for 24 hours. An outage that began outside hours is mailed once the bar is open and the booth is still down. "Back" goes only to someone who was sent "down".
 - **Green needs a measurement.** Simulated, unavailable and unmeasured parts are never green.
 - **Simulated faults run the real paths** (`booth_sims`): a stuck upload is refused by the upload route until Retry, a failed email is written down as failed until Resend, an offline booth or failing payments stop sales at the door. The action that would fix the real one clears it.
 - **The challenge screen** shows the sponsor's words to say (`must_include`, 100 letters) and three starter ideas: the ones headquarters typed (80 letters each), or three fixed house lines. No model writes them. A bar's flyer photo is cropped to 4:5 on the device, where the person moves the frame.

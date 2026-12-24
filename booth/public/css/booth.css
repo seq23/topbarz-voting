@@ -131,6 +131,8 @@ button:disabled { cursor: not-allowed; }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.6; }
 .btn-small { min-height: var(--tap); padding: 0 var(--space-5); border-width: 3px; font-size: var(--text-sm); }
+/* The brand ellipse belongs to a small button that hugs its words. Anything that can stretch across a screen is a pill: a wide ellipse is squashed flat. */
+.btn:not(.btn-small), .ideas .btn, .a-main .btn, .a-dialog .btn { border-radius: 999px; }
 .btn-ghost { background: transparent; color: var(--color-accent); }
 .link-btn { background: none; border: 0; padding: 10px 2px; margin: -6px 0; color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.18em; white-space: nowrap; }
 .link-btn:active { color: var(--color-warm); }
@@ -200,6 +202,7 @@ button:disabled { cursor: not-allowed; }
 @media (max-width: 360px) { .shell { padding-inline: var(--space-3); } .btn { padding: 0 var(--space-5); white-space: normal; } }
 @media (prefers-color-scheme: light) {
   :root {
+    color-scheme: light;
     --color-paper: #fbf7f2; --color-paper-2: #fff; --color-paper-3: #f1ebe3; --color-ink: #1b1816; --color-ink-2: #5a5450;
     --color-accent: #c2410c; --color-accent-ink: #fff; --color-warm: #9a3412; --color-warm-ink: #fff7ed;
     --color-rule: #c2410c80; --color-field-line: #6b645f; --color-error: #b42318; --color-focus: #9a3412;
@@ -221,7 +224,9 @@ button:disabled { cursor: not-allowed; }
 .door-body { gap: var(--space-6); }
 .slogan { font: 400 var(--text-head)/1.2 var(--font-display); color: var(--color-accent); }
 .door-big { font: 400 var(--text-display)/1.12 var(--font-display); letter-spacing: var(--tracking-display); }
-.btn-huge { min-height: 76px; width: 100%; font-size: 1.25rem; white-space: normal; border-radius: 999px; } /* the brand ellipse, kept round at its ends: a full-width ellipse is squashed flat */
+.btn-huge { min-height: 76px; width: 100%; font-size: 1.25rem; white-space: normal; }
+/* Waiting is an instruction, not a dead button: full-strength words on the dark page, never dark on dimmed orange. */
+.btn-record:disabled { opacity: 1; background: transparent; color: var(--color-ink); border-color: var(--color-field-line); border-style: dashed; }
 .btn-stop { background: var(--color-stop); border-color: var(--color-stop); color: var(--color-status-ink); }
 .kiosk .link-btn { min-height: var(--tap-big); justify-self: center; padding: var(--space-3) var(--space-5); margin: 0; display: inline-flex; align-items: center; }
 .kiosk .door-actions { gap: var(--space-4); }
@@ -255,6 +260,7 @@ button:disabled { cursor: not-allowed; }
 .beats, .takes { display: grid; gap: var(--space-3); }
 .beat, .take { display: grid; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border: 3px solid var(--color-field-line); background: var(--color-paper-2); }
 .beat { grid-template-columns: minmax(0, 1fr) auto; }
+.beat > .btn { justify-self: center; } /* the brand ellipse hugs its word; stacked on a narrow phone it would be squashed flat */
 .beat.on { border-color: var(--color-accent); background: var(--color-accent-wash); }
 .beat-pick { display: grid; gap: var(--space-1); min-height: var(--tap-big); align-content: center; text-align: left; background: none; border: 0; padding: 0; }
 .beat-name { font: 400 var(--text-head)/1.2 var(--font-display); }
@@ -290,6 +296,6 @@ button:disabled { cursor: not-allowed; }
 
 .qr-box { width: min(100%, 15rem); margin: var(--space-3) 0; }
 .ideas { display: grid; gap: var(--space-2); }
-.ideas [aria-pressed=true] { background: var(--color-warm); color: var(--color-warm-ink); }
+.ideas [aria-pressed=true] { background: var(--color-warm); color: var(--color-warm-ink); font-size: 1.375rem; white-space: normal; padding-block: var(--space-2); }
 .idea-big { margin: 0; font: 400 1.75rem/1.2 var(--font-display); overflow-wrap: anywhere; }
 .say-this { margin: 0; font-weight: 700; overflow-wrap: anywhere; }

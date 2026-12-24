@@ -55,7 +55,8 @@ function hoursForm(v, onsend) {
     const box = (edge, value) => h("input", { type: "time", value: value || "", "aria-label": `${name} ${edge}` });
     return { weekday, name, open: box("opens", set?.open), close: box("closes", set?.close) };
   });
-  return h("details", { "data-hours": true }, h("summary", {}, "Set opening hours for alerts"), h("form", { class: "a-form", onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value }))); } },
+  // novalidate: WebKit refused to submit a week whose boxes had just been emptied, so the hours could not be cleared. The server checks the week.
+  return h("details", { "data-hours": true }, h("summary", {}, "Set opening hours for alerts"), h("form", { class: "a-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value }))); } },
     h("p", { class: "a-soft" }, "The bar's own time. Leave both boxes empty for a closed day. Past midnight is fine: 17:00 to 02:00."),
     rows.map((r) => h("div", { class: "a-hours", "data-day": String(r.weekday) }, h("b", {}, r.name), h("label", { class: "a-field" }, "Opens", r.open), h("label", { class: "a-field" }, "Closes", r.close))),
     h("button", { class: "btn btn-small", type: "submit" }, "Save hours")));

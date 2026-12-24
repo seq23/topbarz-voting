@@ -37,6 +37,7 @@ const anyUnder = (...bases) => (p) => bases.some((b) => under(p, b));
 
 export const ROUTE_POLICY = [
   { id: "stripe-webhook", who: "webhook", test: exact("/api/stripe/webhook") },
+  { id: "stripe-connect-webhook", who: "webhook", test: exact("/api/stripe/connect-webhook") },
   { id: "clock", who: "clock", test: exact("/api/clock/tick") },
   { id: "login", who: "open", test: exact("/login", "/login.html") },
   { id: "second-step", who: "open", test: exact("/second-step") },

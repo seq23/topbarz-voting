@@ -1,5 +1,5 @@
 // Stripe, test keys only (the guard refuses anything else before a route runs). Two ways to pay share one road:
-//   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook
+//   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook (a bar's account: /api/stripe/connect-webhook)
 //   simulated    no key yet: this server writes the same kind of event and signs it with its own secret
 // Both events go through verifySignature() and fulfil(). Docs: docs.stripe.com/webhooks/signature, docs.stripe.com/api/checkout/sessions
 import { testSecretKey } from "../core/guard.js";

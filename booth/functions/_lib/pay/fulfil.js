@@ -89,6 +89,8 @@ export async function handlePaymentEvent(env, { payload, signature, secret, paym
   try { event = JSON.parse(payload); } catch { return { status: 400, body: { ok: false, error: "bad_json" } }; }
   if (!event || typeof event.id !== "string" || typeof event.type !== "string") return { status: 400, body: { ok: false, error: "bad_event" } };
   if (event.livemode !== false) return { status: 400, body: { ok: false, error: "live_event_refused" } };
+  // A bar's own account events belong to the Connected-accounts endpoint; nothing from one is ever booked here.
+  if (event.account) return { status: 200, body: { ok: true, ignored: "connected_account_event" } };
   await noteStripeEvent(env, { id: event.id, type: event.type, now: now.toISOString() });
   // Money going back. Both handlers only ever act on a payment this app made, found by its Stripe ids.
   if (event.type.startsWith("refund.")) return { status: 200, body: { ok: true, ...(await handleRefundObject(env, event.data?.object, now.toISOString())) } };

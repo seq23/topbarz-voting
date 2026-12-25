@@ -136,7 +136,7 @@ function addBarForm(zones, again) {
     box.scrollIntoView({ block: "center" }); box.focus({ preventScroll: true });
     return true;
   };
-  const form = h("form", { class: "a-form", novalidate: true, oninput: (e) => { if (e.target === marked?.box) clear(); }, onsubmit: async (e) => {
+  const form = h("form", { class: "a-form", novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); document.activeElement?.blur(); clear(); send.disabled = true;
     const price = number(fields.price);
     const r = await act("/api/admin/add-bar", { ...Object.fromEntries(["name", "city", "state", "timezone", "booth_name"].map((k) => [k, fields[k].value])),

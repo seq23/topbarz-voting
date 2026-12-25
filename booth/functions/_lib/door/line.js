@@ -12,7 +12,7 @@ import { isLive } from "../core/guard.js";
 import { saleStop } from "../live/gate.js";
 import { closeOutage, hoursOf, openOutage, openOutageOf, simsAt } from "../health/db.js";
 import { closesAt } from "../health/hours.js";
-import { reachability } from "../health/rules.js";
+import { QUIET_SECONDS, reachability } from "../health/rules.js";
 import { newId } from "../core/http.js";
 import { firstHoldTaken } from "../pay/db.js";
 import { closeStaleHolds } from "../pay/hold.js";
@@ -129,7 +129,7 @@ export async function boothHealth(env, booth, now = new Date()) {
   const stalled = broken || why === "quiet"; // no guest's clock runs while the iPad is not answering
   if (!broken && sims.includes("payment_failed")) ({ state, why, reason } = reachability({ last, sims, limitSeconds, now }));
   const since = why === "offline" || !last ? now.toISOString() : last.created_at;
-  const lasted = why !== "closed" || Date.parse(last.created_at) + limitSeconds * 1000 <= now.getTime();
+  const lasted = why !== "closed" || Date.parse(last.created_at) + Math.min(QUIET_SECONDS, limitSeconds) * 1000 <= now.getTime(); // make-goods after 5 minutes closed
   return { state, why, reason, broken, stalled, since, lasted };
 }
 

@@ -129,7 +129,10 @@ test("a reload is not a broken booth: a page closed and opened again makes nobod
   await env.DB.prepare("UPDATE access_codes SET turn_started_at = ?2, expires_at = ?2 WHERE code = ?1").bind(a.code, ran).run();
   assert.equal((await a.look()).code.value, a.code);
   assert.equal(await count(env, "booth_outages"), 0);
-  await silent(); // it stayed closed
+  await age(env, "device_checkins", ["created_at"], 200); // long enough gone to stop sales, not to replace anybody's code
+  await a.look();
+  assert.equal(await count(env, "booth_outages"), 0);
+  await age(env, "device_checkins", ["created_at"], 200); // past five minutes closed: it stayed closed
   assert.notEqual((await a.look()).code.value, a.code);
 });
 

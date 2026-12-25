@@ -165,6 +165,10 @@ test("a bar sets its own opening hours, sales follow them, bad hours are refused
   assert.deepEqual((await save(closedToday)).body, { ok: true, open_days: 1 });
   assert.equal((await me.post("/api/checkout/open", { booth: "sample" })).body.error, "bar_closed");
   assert.deepEqual((await bar.get("/api/venue/live")).body.open_hours.map((d) => [d.weekday, d.open_time, d.close_time]), [[closedToday[0].weekday, "17:00", "23:00"]]);
+  // The owner's page and the door agree: a checked-in iPad at a closed bar is not "Open".
+  await env.DB.prepare("INSERT INTO device_checkins (id, booth_id, kind, created_at, is_sample) SELECT 'shut-checkin', id, 'heartbeat', ?1, 0 FROM booths WHERE slug = 'sample'").bind(at(0).toISOString()).run();
+  const said = async () => (await bar.get("/api/venue/live")).body.booths.find((b) => b.slug === "sample").status.text;
+  assert.match(await said(), /^Not selling: closed by your opening hours/);
 
   for (const bad of [[{ weekday: 1, open: "17:00" }], [{ weekday: 9, open: "17:00", close: "23:00" }], [{ weekday: 1, open: "25:00", close: "23:00" }], "always"]) {
     const res = await save(bad);

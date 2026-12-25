@@ -619,7 +619,8 @@ test("a guest who has left: one press passes them over, their code still works, 
   await buy(waiting, "Waiting");
 
   await bar.reload();
-  const next = bar.locator("[data-line-next]");
+  const rightNow = bar.locator("section[aria-labelledby=t-feed]"); // the line is under "Right now", not down by the price
+  const next = rightNow.locator("[data-line-next]");
   await expect(next).toContainText(`Gone, code ending ${code.slice(-2)}`, { timeout: 15000 });
   await expect(next, "the whole code opens the door, so the bar never sees it").not.toContainText(code);
   await everySize(bar, info, "bar-line", next);
@@ -634,9 +635,9 @@ test("a guest who has left: one press passes them over, their code still works, 
   await expect(waits.locator("input[name=unpaid_minutes]")).toHaveValue("10", { timeout: 15000 });
   await everySize(hq, info, "hq-wait-times", waits);
 
-  await bar.getByRole("button", { name: "Not here, next guest" }).click();
+  await rightNow.getByRole("button", { name: "Not here, next guest" }).click();
   await expect(next).toContainText("Waiting", { timeout: 15000 });
-  await everySize(bar, info, "bar-line-passed", bar.locator("[data-undo]"));
+  await everySize(bar, info, "bar-line-passed", rightNow.locator("[data-undo]"));
 
   await gone.reload();
   const passed = gone.locator("[data-passed-over]");

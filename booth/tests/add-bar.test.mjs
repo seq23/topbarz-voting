@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { acctCookie, gateCookie, makeEnv, send } from "./helpers.mjs";
+import { addBar, readBar } from "../functions/_lib/admin/add-bar.js";
 
 const AT = "2026-01-01T00:00:00.000Z";
 async function account(env, role, venue_id = null) {
@@ -88,6 +89,27 @@ test("a double tap makes one bar, and a different bar with the same name adds no
   } finally { await dispose(); }
 });
 
+test("a second tap that finds the booth name already taken by the first is told the bar was added", async () => {
+  const { env, dispose } = await emptyBooth();
+  try {
+    await account(env, "hq_owner");
+    const { value } = readBar(BAR);
+    const by = { by: "hq_owner", now: new Date(AT) };
+    let first;
+    // The first tap lands after the second one looked for the bar and before it looks for the booth name.
+    const DB = {
+      batch: (statements) => env.DB.batch(statements),
+      prepare: (sql) => {
+        if (first || !sql.startsWith("SELECT 1 FROM booths")) return env.DB.prepare(sql);
+        first = addBar(env, value, by);
+        return { bind: (...a) => ({ first: async () => { await first; return env.DB.prepare(sql).bind(...a).first(); } }) };
+      },
+    };
+    const second = await addBar({ ...env, DB }, value, by);
+    assert.deepEqual([(await first).created, second.created, second.error], [true, false, undefined]);
+  } finally { await dispose(); }
+});
+
 test("only an owner adds a bar, and nothing about money is filled in or let past its limits", async () => {
   const { env, dispose } = await emptyBooth();
   try {
@@ -118,6 +140,21 @@ test("only an owner adds a bar, and nothing about money is filled in or let past
     assert.equal(low.status, 200, low.text);
     const high = await owner.post("/api/admin/add-bar", { ...BAR, name: "TEST High Room", booth_name: "TEST High Booth", price_cents: 5000, recording_seconds: 120, share_percent: 100 });
     assert.equal(high.status, 200, high.text);
+  } finally { await dispose(); }
+});
+
+test("every refusal names the box on the form it is about", async () => {
+  const { env, dispose } = await emptyBooth();
+  try {
+    const owner = await account(env, "hq_owner");
+    const field = async (change) => (await owner.post("/api/admin/add-bar", { ...BAR, ...change })).body.field;
+    for (const [box, change] of [
+      ["name", { name: "" }], ["city", { city: "" }], ["state", { state: "T" }], ["timezone", { timezone: "" }], ["booth_name", { booth_name: "!!" }],
+      ["price", { price_cents: null }], ["recording_seconds", { recording_seconds: 10 }], ["share_percent", { share_percent: 101 }], ["hours", { hours: [] }],
+    ]) assert.equal(await field(change), box, JSON.stringify(change));
+    assert.equal((await owner.post("/api/admin/add-bar", BAR)).status, 200);
+    assert.equal(await field({ price_cents: 900 }), "name"); // a bar by that name is already there
+    assert.equal(await field({ name: "TEST Other Room" }), "booth_name"); // the screen's address is taken
   } finally { await dispose(); }
 });
 

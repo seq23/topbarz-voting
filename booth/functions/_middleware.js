@@ -5,7 +5,14 @@ import { stopSales } from "./_lib/live/gate.js";
 import { ACCT_COOKIE, PASS_COOKIE, PASS_SECONDS, authenticate, decide, normalizePath, policyFor } from "./_lib/core/auth.js";
 import { checkGuard, isLive, STOPS } from "./_lib/core/guard.js";
 import { NOINDEX, cookieHeader, isApiPath, json, redirect, stopResponse } from "./_lib/core/http.js";
-import { page, testLabel } from "./_lib/core/page.js";
+
+const page = (title, body, status, extra = "") =>
+  new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${title}</title>` +
+      `<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;background:#111;color:#f4f4f4;text-align:center;padding:24px}@media(prefers-color-scheme:light){body{background:#fafafa;color:#161616}}h1{font-size:2rem;margin:0 0 8px}p{margin:0;opacity:.8;max-width:30rem}.test{margin:0 0 16px;font-size:.875rem}a{display:inline-flex;align-items:center;min-height:44px;margin-top:24px;color:inherit;font-size:.875rem;opacity:.7}</style></head>` +
+      `<body><main>${extra ? extra.label : ""}<h1>${title}</h1><p>${body}</p>${extra ? extra.after : ""}</main></body></html>`,
+    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": NOINDEX } },
+  );
 
 // A guest holds a link or a code from the booth, never the booth password. A guest page that will not open says what to do next
 // (it never sends them to the staff password), by what the address was for: b = paying, s = a song, c = a vote.
@@ -19,7 +26,7 @@ const GUEST_REFUSAL = "This link or code has run out. Scan the code on the booth
 // The staff still have their way in, one quiet link below: signing in is the same page and the same password as before.
 const guestPage = (env, scope, status, next) =>
   page(GUEST[scope][0], GUEST[scope][1], status, {
-    label: testLabel(env),
+    label: env.BOOTH_MODE === "live" ? "" : '<p class="test" role="status">TEST MODE: nothing here is real money</p>',
     after: `<a href="/login?next=${next}">Booth staff: sign in</a>`,
   });
 
@@ -96,7 +103,5 @@ export async function onRequest(context) {
   }
 
   const res = await context.next();
-  // Nothing answers this address: public/404.html is for a person; an API caller still gets data.
-  if (api && res.status === 404 && (res.headers.get("content-type") || "").startsWith("text/html")) return json({ ok: false, error: "not_found" }, 404);
   return withNoindex(isLive(env) ? await markLive(res) : res);
 }

@@ -1,5 +1,5 @@
 // The pay page: on the customer's phone (from the QR) or on the booth's iPad (?here=1). The price was locked when it opened.
-import { api, applyLook, h, money, post, showTestLabel } from "/js/common.js";
+import { api, applyLook, h, money, policyLinks, post, showTestLabel } from "/js/common.js";
 
 showTestLabel();
 const root = document.querySelector("[data-pay]");
@@ -58,7 +58,7 @@ function form(o) {
     h("p", { class: "muted small" }, o.privacy),
     ticks.map((t) => h("label", { class: "tick" }, t.box, h("span", {}, t.wording))),
     o.checkout.price_source !== "brand" && h("details", { class: "promo" },h("summary", {}, "I have a promo code"), h("div", { class: "promo-row" }, promo, h("button", { class: "btn btn-small btn-ghost", type: "button", onclick: applyPromo }, "Apply"))),
-    error, button);
+    error, button, policyLinks());
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     say("");

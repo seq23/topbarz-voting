@@ -80,12 +80,12 @@ export async function lineFull(env, booth_id, { line_max, now }) {
 
 // Going on to pay takes a place in the line, and it is counted and taken in one statement: two people cannot both get the last one.
 // The place is held until hold_until. It never moves once a Stripe page exists, so a second tap asks Stripe for that same page.
-export async function setCheckoutCustomer(env, id, { name, email, consents, line_max, now, hold_floor, hold_until }) {
+export async function setCheckoutCustomer(env, id, { name, email, consents, terms_version, line_max, now, hold_floor, hold_until }) {
   const r = await env.DB.prepare(
-    `UPDATE checkouts SET released_at = NULL, customer_name = ?2, customer_email = ?3, consents = ?4, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
+    `UPDATE checkouts SET released_at = NULL, customer_name = ?2, customer_email = ?3, consents = ?4, terms_version = ?9, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
      WHERE id = ?1 AND state = 'open' AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5
        AND (price_source != 'promo' OR ${usable("checkouts.promo_code", "checkouts.id", "?6")})`,
-  ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until).run();
+  ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until, terms_version).run();
   return r.meta.changes === 1;
 }
 

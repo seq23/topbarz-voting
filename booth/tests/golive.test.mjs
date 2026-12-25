@@ -279,6 +279,7 @@ test("the payment check opens a page with the bar's share and closes it; two fai
   assert.equal(good.body.message, "The live payment check passed. Nobody was charged.", good.text);
   const sent = new URLSearchParams(stripe.sessions.at(-1));
   assert.equal(sent.get("payment_intent_data[transfer_data][destination]"), "acct_bar000000001");
+  assert.equal(sent.get("payment_intent_data[receipt_email]"), "check@booth.invalid", "live pages ask Stripe for a receipt");
   assert.equal(stripe.expired.at(-1), `cs_live_${stripe.sessions.length}`, "the check's page is closed");
   assert.deepEqual(await books(), before, "a check is in no total");
   stripe.sessions.length = 0;
@@ -326,3 +327,23 @@ test("the daily compare stops sales when Stripe holds a different amount than th
   await watch(env, { origin: "https://booth.invalid" });
   assert.equal((await switchState(env)).reason, "the books and Stripe do not match");
 }));
+
+test("terms, refunds and privacy open to anyone, say DRAFT and their version, and the accepted version is kept on the sale", async () => {
+  const made = await makeEnv();
+  try {
+    for (const path of ["/terms", "/refunds", "/privacy"]) {
+      const page = await send(made.env, { path });
+      assert.equal(page.status, 200, path);
+      assert.match(page.text, /DRAFT, not yet approved\. The booth is in test/, path);
+      assert.ok(page.text.includes(`Version ${POLICY.version}`), path);
+    }
+    const me = await customer(made.env);
+    const { checkout } = await me.open();
+    await me.pay(checkout.id);
+    await me.post("/api/checkout/simulate", { checkout: checkout.id, outcome: "success" });
+    const order = await made.env.DB.prepare("SELECT terms_version FROM orders LIMIT 1").first();
+    assert.equal(order.terms_version, POLICY.version);
+  } finally {
+    await made.dispose();
+  }
+});

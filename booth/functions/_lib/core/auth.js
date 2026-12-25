@@ -44,6 +44,7 @@ export const ROUTE_POLICY = [
   { id: "invite", who: "open", test: (p) => /^\/invite\/[^/]+$/.test(p) },
   // A customer who lost their song or wants their details deleted has no door password; an emailed code is their proof.
   { id: "lost", who: "open", test: (p) => p === "/lost" || p === "/lost.html" || p === "/js/lost.js" || p.startsWith("/api/lost/") },
+  { id: "policies", who: "open", test: exact("/terms", "/refunds", "/privacy") },
   { id: "open-assets", who: "open", test: (p) => p === "/robots.txt" || ["/js/common.js", "/js/boot.js", "/js/pay.js", "/js/song.js", "/js/vote.js"].includes(p) || p.startsWith("/css/") || p.startsWith("/fonts/") },
   { id: "hq", who: "hq", test: anyUnder("/admin", "/api/admin", "/api/demo", "/api/brand") },
   { id: "venue", who: "venue", test: anyUnder("/venue", "/api/venue", "/api/connect") },

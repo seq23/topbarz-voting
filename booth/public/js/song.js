@@ -1,5 +1,5 @@
 // The private song page: hear it, download it, share it. Whoever has the link can listen, and the page says so.
-import { api, applyLook, h, showTestLabel } from "/js/common.js";
+import { policyLinks, api, applyLook, h, showTestLabel } from "/js/common.js";
 
 showTestLabel();
 const root = document.querySelector("[data-song]");
@@ -25,6 +25,7 @@ async function load() {
     h("audio", { controls: true, preload: "metadata", src: `/s/${id}/audio`, "aria-label": s.title }),
     h("a", { class: "btn btn-huge", href: `/s/${id}/audio?download=1`, download: "" }, "Download"),
     h("p", { class: "muted" }, "This is a private link. Anyone you give it to can listen."),
-    h("p", { class: "muted tap-link" }, h("a", { href: "/lost?delete=1" }, "Delete my song and details")));
+    h("p", { class: "muted tap-link" }, h("a", { href: "/lost?delete=1" }, "Delete my song and details")),
+    policyLinks());
 }
 load();

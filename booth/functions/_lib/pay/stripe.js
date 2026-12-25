@@ -2,7 +2,7 @@
 //   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook (a bar's account: /api/stripe/connect-webhook)
 //   simulated    no key yet: this server writes the same kind of event and signs it with its own secret
 // Both events go through verifySignature() and fulfil(). Docs: docs.stripe.com/webhooks/signature, docs.stripe.com/api/checkout/sessions
-import { stripeSecretKey } from "../core/guard.js";
+import { isLive, stripeSecretKey } from "../core/guard.js";
 import { safeEqual, sha256Hex } from "../core/http.js";
 
 const TOLERANCE_SECONDS = 300;
@@ -90,6 +90,8 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
     form.set("payment_intent_data[transfer_data][amount]", String(transfer.amount));
     form.set("metadata[venue_cents]", String(transfer.amount));
   }
+  // Real money: Stripe emails the receipt, and later any refund receipt. It sends none for a test payment.
+  if (isLive(env)) form.set("payment_intent_data[receipt_email]", checkout.customer_email);
   const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
     method: "POST",
     headers: {

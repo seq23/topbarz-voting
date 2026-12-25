@@ -5,6 +5,7 @@ import { saleStop } from "../../_lib/live/gate.js";
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { room, salesStop, settleBooth } from "../../_lib/door/line.js";
+import { POLICY } from "../../_lib/live/policies.js";
 import { readConsents } from "../../_lib/pay/consents.js";
 import { checkoutById, clearCheckoutPromo, promoRefusal, setCheckoutCustomer, setCheckoutStripe } from "../../_lib/pay/db.js";
 import { fulfil, transferFor } from "../../_lib/pay/fulfil.js";
@@ -59,7 +60,7 @@ async function post(context) {
   const space = await room(env, booth, now);
   if (space.stop) return json({ ok: false, ...space.stop }, 409);
   const at = (minutes) => new Date(now.getTime() + minutes * 60000).toISOString();
-  const held = await setCheckoutCustomer(env, found.checkout.id, { ...customer.value, consents: consents.value, line_max: space.max, now: now.toISOString(), hold_floor: at(HOLD_FLOOR_MINUTES), hold_until: at(HOLD_MINUTES) });
+  const held = await setCheckoutCustomer(env, found.checkout.id, { ...customer.value, consents: consents.value, terms_version: POLICY.version, line_max: space.max, now: now.toISOString(), hold_floor: at(HOLD_FLOOR_MINUTES), hold_until: at(HOLD_MINUTES) });
   if (!held) return refused(env, booth, found.checkout.id, space, now);
   const checkout = await checkoutById(env, found.checkout.id);
   // Real money is asked again with the price it would take: no free codes, the booth's daily limit, and whose Stripe account it is.

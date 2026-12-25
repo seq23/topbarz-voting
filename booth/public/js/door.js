@@ -37,7 +37,8 @@ function idle(s) {
         h("div", { class: "scan-text" }, h("p", { class: "door-big" }, "SCAN TO RECORD"), h("p", { class: "price", "data-price": "" }, money(s.price_cents)))),
     h("div", { class: "door-actions" },
       h("button", { class: "btn btn-huge", type: "button", "data-action": "code", onclick: openKeypad }, "I have a code"),
-      !s.sales_paused && h("a", { class: "btn btn-huge btn-ghost", href: pay, "data-action": "pay-here" }, "Pay on this device")));
+      !s.sales_paused && h("a", { class: "btn btn-huge btn-ghost", href: pay, "data-action": "pay-here" }, "Pay on this device")),
+    h("p", { class: "muted small", "data-age": "" }, "21 and older only."));
 }
 
 // ── Keypad ──

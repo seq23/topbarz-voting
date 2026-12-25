@@ -24,11 +24,6 @@ async function refused(env, booth, id, space, now) {
   if (checkout.state === "paid") return json({ ok: false, error: "already_paid", message: "This is already paid." }, 409);
   const gone = await promoRefusal(env, checkout, now.toISOString());
   if (!gone) return json({ ok: false, ...space.full }, 409);
-  // A Stripe page already made still shows the code's price, so it is closed before the price goes back.
-  if (checkout.stripe_session_id) {
-    if (!(await expireCheckoutSession(env, checkout.stripe_session_id))) return json({ ok: false, error: "payment_open", message: `${PROMO_GONE[gone]} Your payment page may still be open. Try again in a minute.` }, 409);
-    await setCheckoutStripe(env, id, null);
-  }
   const price = await quote(env, booth, now);
   await clearCheckoutPromo(env, id, { price_cents: price.price_cents, price_source: price.source });
   const view = checkoutView(await checkoutById(env, id));

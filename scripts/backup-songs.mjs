@@ -14,6 +14,10 @@
 //    system's temp folder and is removed at the end; the CSVs go from memory to Drive).
 // --dry-run: step 1 and the list, nothing written, no Drive. --nightly (the launchd job): outside
 // 13–31 Dec 2026 Central it prints SKIPPED and exits 0; by hand it always runs.
+// Every run says, once, what it owed and did (Boss OS reads these): `OWED <n> backup files` (every
+// song plus line.csv and songs.csv; `unknown` when the songs could not be read), printed as soon as
+// it is counted so a killed run reads as short, and `OUTPUT <n> backup files` (those in Drive).
+// A launchd run (stdout is the log) then sends that record itself: the job is not under mac-window.
 // Exit: 0 OK / SKIPPED, 1 missing audio or a file that did not reach Drive, 2 nothing to back up or
 // a bad call, 4 Drive refused the key or the file, 5 the folder is shared beyond named people.
 import { spawnSync } from "node:child_process";
@@ -26,6 +30,12 @@ import { lineCsv, songsCsv } from "../functions/_lib/party-export.js";
 import { BACKUP_FOLDER, OWNER, SONGS_SQL, alreadyThere, byName, d1Database, driveName, driveRefusal, envVars, finalVerdict, masked, nightlyGate, r2Verdict, shareList, stamp } from "./lib/backup.mjs";
 import { ENVS, ROOT, d1, parseArgs, r2Get, targets } from "./lib/cf.mjs";
 
+export const LABEL = "xyz.topbarz.backup-songs";
+export const LOG = path.join(os.homedir(), "Library", "Logs", "topbarz-backup.log");
+const owedLine = (n) => `OWED ${n ?? "unknown"} backup files`;
+const outputLine = (n) => `OUTPUT ${n} backup files`;
+const nothingLine = (why) => `NOTHING OWED because ${why}`;
+
 export class DriveRefused extends Error {
   constructor(reason) { super(`Drive refused (${reason})`); this.reason = reason; }
 }
@@ -34,11 +44,31 @@ const REFUSED = (reason) => `STOPPED: Drive refused the upload (${reason}): the 
 // The run, with everything outside injected (tests pass fakes): → the exit code.
 // deps: songs() → rows; audio(song) → Buffer | null; csvs(now) → { line, songs } Buffers;
 //       drive() → { folder(name, parentId), files(folderId), permissions(id), share(id, email), upload(folderId, name, type, buf) }
-export async function runBackup({ env, db, dryRun = false, now = Date.now(), shareWith = [OWNER], tmpRoot = os.tmpdir() }, deps, out = { log: console.log, err: console.error }) {
+// say: where the OWED and OUTPUT lines go, kept apart from the run's own report (out).
+export async function runBackup(opts, deps, out = { log: console.log, err: console.error }, say = console.log) {
+  const count = { said: false, done: 0 };
+  count.owe = (n, why) => {
+    count.said = true;
+    say(owedLine(n));
+    if (n === 0 && why) say(nothingLine(why));
+    if (process.env.TBZ_BACKUP_SAID) fs.writeFileSync(process.env.TBZ_BACKUP_SAID, "1");
+  };
+  try {
+    return await backup(opts, deps, out, count);
+  } catch (e) {
+    throw Object.assign(e, { fromRun: true });
+  } finally {
+    if (!count.said) count.owe(null);
+    say(outputLine(count.done));
+  }
+}
+
+async function backup({ env, db, dryRun = false, now = Date.now(), shareWith = [OWNER], tmpRoot = os.tmpdir() }, deps, out, count) {
   const log = (s) => out.log(masked(s));
   const err = (s) => out.err(masked(s));
   const songs = await deps.songs();
   if (songs.length === 0) { r2Verdict(db, songs, new Map()).lines.forEach(err); return 2; }
+  count.owe(dryRun ? 0 : songs.length + 2, dryRun ? "a dry run writes nothing" : "");
 
   const tmp = fs.mkdtempSync(path.join(tmpRoot, "tbz-backup-"));
   if (!path.relative(ROOT, tmp).startsWith("..")) { fs.rmSync(tmp, { recursive: true, force: true }); err("STOPPED: the temp folder is inside the repo; set TMPDIR elsewhere"); return 2; }
@@ -78,11 +108,11 @@ export async function runBackup({ env, db, dryRun = false, now = Date.now(), sha
     for (const s of songs) {
       const name = driveName(s);
       const { file, size } = found.get(s.code);
-      if (alreadyThere(existing, name, size)) { log(`SAME ${name}`); same++; continue; }
+      if (alreadyThere(existing, name, size)) { log(`SAME ${name}`); same++; count.done++; continue; }
       try {
         const up = await drive.upload(sub, name, s.content_type || "application/octet-stream", fs.readFileSync(file));
         if (Number(up?.size) !== size) throw new Error(`Drive kept ${up?.size ?? "no"} bytes of ${size}`);
-        log(`COPY ${name}`); copied++;
+        log(`COPY ${name}`); copied++; count.done++;
       } catch (e) {
         if (e instanceof DriveRefused) { err(REFUSED(e.reason)); return 4; }
         log(`FAIL ${name} (${e.message})`); failed.push(s.code);
@@ -96,7 +126,7 @@ export async function runBackup({ env, db, dryRun = false, now = Date.now(), sha
       try {
         const up = await drive.upload(sub, name, "text/csv", buf);
         if (Number(up?.size) !== buf.length) throw new Error(`Drive kept ${up?.size ?? "no"} bytes of ${buf.length}`);
-        log(`COPY ${name}`);
+        log(`COPY ${name}`); count.done++;
       } catch (e) {
         if (e instanceof DriveRefused) { err(REFUSED(e.reason)); return 4; }
         log(`FAIL ${name} (${e.message})`); csvFailed.push(`${kind}.csv`);
@@ -183,31 +213,73 @@ export async function connectDrive(creds) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const stop = (code, line) => { console.error(masked(line)); process.exit(code); };
+// The whole command line run: → the exit code. Every way out says one OWED line.
+async function main(argv) {
+  const notOwed = (why) => { console.log(owedLine(0)); console.log(nothingLine(why)); console.log(outputLine(0)); };
+  const unknown = () => { console.log(owedLine(null)); console.log(outputLine(0)); };
+  const stop = (code, line) => {
+    console.error(masked(line));
+    unknown();
+    if (process.env.TBZ_BACKUP_SAID) fs.writeFileSync(process.env.TBZ_BACKUP_SAID, "1");
+    return code;
+  };
   let args;
-  try { args = parseArgs(process.argv.slice(2), { env: "value", "dry-run": "flag", nightly: "flag" }); } catch (e) { stop(2, `STOPPED: ${e.message}`); }
-  if (!ENVS.includes(args.env)) stop(2, `STOPPED: say which data: --env ${ENVS.join(" | ")}`);
+  try { args = parseArgs(argv, { env: "value", "dry-run": "flag", nightly: "flag" }); } catch (e) { return stop(2, `STOPPED: ${e.message}`); }
+  if (!ENVS.includes(args.env)) return stop(2, `STOPPED: say which data: --env ${ENVS.join(" | ")}`);
   if (args.nightly) {
     const gate = nightlyGate(Date.now());
-    if (!gate.run) { console.log(gate.line); process.exit(0); }
+    if (!gate.run) { console.log(gate.line); notOwed("tonight is outside the 13 to 31 Dec window"); return 0; }
   }
   let shareWith;
-  try { shareWith = shareList(process.env.TBZ_BACKUP_SHARE_WITH ?? ""); } catch (e) { stop(2, `STOPPED: ${e.message}`); }
+  try { shareWith = shareList(process.env.TBZ_BACKUP_SHARE_WITH ?? ""); } catch (e) { return stop(2, `STOPPED: ${e.message}`); }
   if (!args["dry-run"] && !process.env.GSC_SERVICE_ACCOUNT_JSON) {
     // The key comes from the boss-os vault, vault → process, never onto a command line.
     const vaultRepo = path.join(os.homedir(), "GitHub", "boss-os");
     if (process.env.TBZ_BACKUP_RELAUNCHED || !fs.existsSync(path.join(vaultRepo, "scripts", "vault", "vault.mjs"))) {
-      stop(4, "STOPPED: Drive refused the upload (no Google key: GSC_SERVICE_ACCOUNT_JSON is not set and the boss-os vault did not provide it): the R2 copy and the team's downloads on /team stay the backup");
+      return stop(4, "STOPPED: Drive refused the upload (no Google key: GSC_SERVICE_ACCOUNT_JSON is not set and the boss-os vault did not provide it): the R2 copy and the team's downloads on /team stay the backup");
     }
-    const r = spawnSync("npm", ["run", "-s", "vault:run", "--", "node", import.meta.filename, ...process.argv.slice(2)], { cwd: vaultRepo, stdio: "inherit", env: { ...process.env, TBZ_BACKUP_RELAUNCHED: "1" } });
-    process.exit(r.status ?? 1);
+    // The relaunched run says the OWED line; if it never got that far, this one does.
+    const said = path.join(os.tmpdir(), `tbz-backup-said-${process.pid}-${Date.now()}`);
+    const r = spawnSync("npm", ["run", "-s", "vault:run", "--", "node", import.meta.filename, ...argv], { cwd: vaultRepo, stdio: "inherit", env: { ...process.env, TBZ_BACKUP_RELAUNCHED: "1", TBZ_BACKUP_SAID: said } });
+    if (!fs.existsSync(said)) unknown();
+    fs.rmSync(said, { force: true });
+    return r.status ?? 1;
   }
   try {
     const target = targets(args.env);
     console.log(`backup-songs ${args.env} (${target.db}, ${target.bucket})${args["dry-run"] ? " dry run" : ""}`);
-    process.exit(await runBackup({ env: args.env, db: target.db, dryRun: !!args["dry-run"], shareWith }, realDeps(target)));
+    return await runBackup({ env: args.env, db: target.db, dryRun: !!args["dry-run"], shareWith }, realDeps(target));
   } catch (e) {
-    stop(1, `STOPPED: ${e.message}`);
+    console.error(masked(`STOPPED: ${e.message}`));
+    // runBackup says the line itself; this covers a failure before it.
+    if (!(e && e.fromRun)) unknown();
+    return 1;
   }
+}
+
+// Where this launchd run begins in its log, or null: a hand run (stdout is not the log) and the
+// relaunched child (its parent sends) record nothing.
+export function recordStart(log = LOG) {
+  if (process.env.TBZ_BACKUP_RELAUNCHED) return null;
+  try {
+    const out = fs.fstatSync(1), file = fs.statSync(log);
+    return out.dev === file.dev && out.ino === file.ino ? out.size : null;
+  } catch { return null; }
+}
+
+// Send the run to Boss OS with the sender every Mac job uses. It never changes this run's result.
+function record(code, from, log = LOG) {
+  const sender = process.env.TBZ_BACKUP_SENDER || path.join(os.homedir(), ".boss-os", "runtime", "scripts", "ops", "mac-run-record.mjs");
+  const r = spawnSync(process.execPath, [sender, "--label", LABEL, "--exit", String(code), "--log", log, "--from", String(from)], {
+    stdio: "inherit", timeout: 60_000, env: { ...process.env, PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ""}` },
+  });
+  if (r.status !== 0) console.error("NAMED STOP [RUN_NOT_RECORDED] Boss OS has no record of this run; the backup's own result stands");
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const argv = process.argv.slice(2);
+  const from = argv.includes("--nightly") ? recordStart() : null;
+  const code = await main(argv);
+  if (from !== null) record(code, from);
+  process.exit(code);
 }

@@ -50,7 +50,7 @@ export async function addBar(env, value, { by, now }) {
   if (first) return first;
   const slug = slugOf(value.booth_name);
   // The other tap can land between the two looks, so the name is checked against this same request before it is refused.
-  if (await slugTaken(env, slug)) return (await already(env, value)) || no("booth_name_taken", "Another booth already uses that name. Give this one a different name.", "booth_name");
+  if (await slugTaken(env, slug)) return no("booth_name_taken", "Another booth already uses that name. Give this one a different name.", "booth_name");
   const key = [value.name, value.city, value.state].map(slugOf).join("-");
   try {
     await insertBar(env, { ...value, venue_id: `venue-${key}`, booth_id: `booth-${key}`, slug, by, at: now.toISOString(), added_as: JSON.stringify(value) });

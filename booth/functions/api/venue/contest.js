@@ -1,6 +1,6 @@
 // POST /api/venue/contest { name, prompt, prize, ends }: launches the bar's quick contest (`ends` is the bar's own wall time).
 // POST /api/venue/contest { end: <id> }: ends it now. POST { confirm: <id> }: the bar confirms the winner once voting is over.
-// POST { contest: <id>, disqualify: <entry>, reason } takes an entry out; POST { contest: <id>, prize: "handed_over" | "owed" } moves the prize.
+// POST { contest: <id>, disqualify: <entry>, reason } takes an entry out; POST { contest: <id>, prize_status: "handed_over" | "owed" } moves the prize.
 // The bar's owner only: POST { feature: <entry> } pins that song to the top of the bar's contest page, { feature: null } takes it down.
 // GET /api/venue/contest: the bar's latest contest as voters see it, the address (and QR text) voters scan, the winner and the prize, and
 // the three contests before it.
@@ -53,16 +53,16 @@ export const onRequest = methods({
       await note(env, session, "song_featured", ref, null);
       return json({ ok: true });
     }
-    if (body.disqualify !== undefined || body.prize !== undefined) {
+    if (body.disqualify !== undefined || body.prize_status !== undefined) {
       const contest = await own(env, session, body.contest);
       if (!contest) return refuse("not_found", 404, "That contest was not found.");
       const out = body.disqualify !== undefined;
       const done = out
         ? await disqualify(env, contest, { entry_id: body.disqualify, reason: body.reason, by: session.account_id, now })
-        : await markPrize(env, contest, { status: String(body.prize), by: session.account_id, now });
+        : await markPrize(env, contest, { status: String(body.prize_status), by: session.account_id, now });
       if (!done.ok) return refuse(done.error, done.status, done.message);
       await note(env, session, out ? "contest_entry_disqualified" : "contest_prize_marked", out ? String(body.disqualify) : contest.id,
-        out ? { contest: contest.id, reason: done.reason } : { status: String(body.prize) });
+        out ? { contest: contest.id, reason: done.reason } : { status: String(body.prize_status) });
       return json({ ok: true });
     }
     if (body.end !== undefined) {

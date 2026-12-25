@@ -52,6 +52,9 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   await launch.locator(`input[name=booth][value="${booth}"]`).check();
   await launch.getByRole("button", { name: "Launch challenge" }).click();
   await expect(hqPage.locator("[data-report-link]")).toContainText("/brand/", { timeout: 15000 });
+  // The address is shown once: it must be on the screen, not above it, and "Launching." must not stay after it worked.
+  await expect(hqPage.locator("[data-report-link]")).toBeInViewport({ ratio: 1 });
+  await expect(hqPage.locator("[data-brand]")).not.toContainText("Launching.");
   await expect(hqPage.locator("[data-challenge]").filter({ hasText: NAME }).first()).toContainText("Running");
   await noOverflow(hqPage);
   await picture(hqPage, info, "admin-sponsors");

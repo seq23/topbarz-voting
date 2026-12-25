@@ -50,7 +50,8 @@ function form(booths) {
     busy = false; go.disabled = false;
     if (!r.ok) return say(r.message || (r.status === 0 ? "No internet. Try again." : "That did not save."), true);
     reportNote = { path: r.report_path, note: r.report_note };
-    load();
+    say("");
+    showLink();
   });
   return f;
 }
@@ -90,7 +91,8 @@ function challenge(c) {
     const r = await post("/api/brand", { new_report_link: c.id });
     if (!r.ok) return say(r.message || "That did not work.", true);
     reportNote = { path: r.report_path, note: "The old link has stopped working." };
-    load();
+    say("");
+    showLink();
   } }, "New report link");
   return h("li", { class: "challenge", "data-challenge": c.id },
     h("h3", {}, `${c.brand_name}: ${c.name}`), h("p", {}, `${live ? "Running" : "Ended"}. ${c.entries} entries, ${c.votes} votes.`), h("p", { class: "muted" }, `Booths: ${c.booths.join(", ") || "none"}`),
@@ -107,5 +109,11 @@ async function load() {
   const r = await api("/api/brand");
   if (!r.ok) { root.replaceChildren(h("h1", { class: "shell-title" }, "SPONSORED CHALLENGES"), h("p", { class: "door-line" }, r.status === 0 ? "No internet. Reload to try again." : "This page is for the head office sign-in.")); return; }
   draw(r);
+}
+
+// The report address is shown once, at the top; the button that made it is further down, so bring the address into view.
+async function showLink() {
+  await load();
+  root.querySelector("[data-report-link]")?.scrollIntoView({ block: "center" });
 }
 load();

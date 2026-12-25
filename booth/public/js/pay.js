@@ -30,7 +30,7 @@ function leave() {
   clearTimeout(idle);
   stopWatching?.();
   draw(title("Top Barz booth"), h("a", { class: "btn btn-huge", href: door }, "Back to the door")); // wiped first: with no internet the door may not load
-  if (navigator.onLine) location.replace(door); // replace: going back never brings the last guest's page up again
+  if (true) location.replace(door); // replace: going back never brings the last guest's page up again
   else addEventListener("online", () => location.replace(door), { once: true });
 }
 if (here) {
@@ -171,7 +171,7 @@ function fix(id, choose, label, again) {
 
 function codeScreen(s, id) {
   applyLook(s.look, s.booth.venue_name);
-  // No rest() here: this redraws whenever the line moves, and only a touch may restart the clock.
+  rest(PAID_SECONDS);
   // Said before it happens: the code is what they paid for, and on the iPad this screen does not stay.
   const keep = here && h("p", { class: "muted small", "data-keep-code": "" }, "Remember this code. If nobody touches this screen for 2 minutes it goes back to the door: tap I have a code there and type it in.");
   if (s.checkout.state !== "paid") return draw(title(s.booth.venue_name), h("p", { class: "door-line", role: "status" }, "Waiting for your payment to be confirmed. Keep this page open."),

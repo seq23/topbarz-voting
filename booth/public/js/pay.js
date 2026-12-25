@@ -1,5 +1,5 @@
 // The pay page: on the customer's phone (from the QR) or on the booth's iPad (?here=1). The price was locked when it opened.
-import { api, h, money, post, showTestLabel } from "/js/common.js";
+import { api, applyLook, h, money, post, showTestLabel } from "/js/common.js";
 
 showTestLabel();
 const root = document.querySelector("[data-pay]");
@@ -21,6 +21,7 @@ function stopped(message, venue) {
 }
 
 function form(o) {
+  applyLook(o.look, o.booth.venue_name);
   let price = o.checkout.price_cents;
   if (o.payments === "not_set_up" && price > 0) return draw(title(o.booth.venue_name), h("p", { class: "notice", role: "status" }, "Payments are not set up yet. Nothing was charged."));
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
@@ -141,6 +142,7 @@ function fix(id, choose, label, again) {
 }
 
 function codeScreen(s, id) {
+  applyLook(s.look, s.booth.venue_name);
   if (s.checkout.state !== "paid") return draw(title(s.booth.venue_name), h("p", { class: "door-line", role: "status" }, "Waiting for your payment to be confirmed. Keep this page open."),
     h("a", { class: "link-btn", href: `/pay/${slug}?${new URLSearchParams({ release: id, ...(here ? { here: "1" } : {}) })}` }, "Start again"));
   const c = s.code;

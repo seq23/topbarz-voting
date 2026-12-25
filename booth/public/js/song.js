@@ -1,5 +1,5 @@
 // The private song page: hear it, download it, share it. Whoever has the link can listen, and the page says so.
-import { api, h, showTestLabel } from "/js/common.js";
+import { api, applyLook, h, showTestLabel } from "/js/common.js";
 
 showTestLabel();
 const root = document.querySelector("[data-song]");
@@ -14,6 +14,7 @@ async function load() {
     if (s.status === 0) setTimeout(load, 4000);
     return;
   }
+  applyLook(s.look, s.venue_name);
   const head = [h("p", { class: "slogan" }, "JUMP IN THE BOOTH"), h("h1", { class: "shell-title" }, s.title), h("p", { class: "shell-sub" }, `${s.name}, recorded at ${s.venue_name}`)];
   if (!s.ready) {
     draw(head, h("p", { class: "notice", role: "status" }, "Your song is still on its way from the booth. This page checks again by itself."));

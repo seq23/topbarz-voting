@@ -309,3 +309,4 @@ button:disabled { cursor: not-allowed; }
 .kiosk[data-accent] { --color-accent: var(--venue-accent); }
 @media (prefers-color-scheme: dark) { body[data-accent] { --color-accent: var(--venue-accent); } }
 .venue-logo { display: block; margin: var(--space-4) auto 0; max-width: min(200px, 60vw); max-height: 72px; object-fit: contain; }
+.v-check { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }

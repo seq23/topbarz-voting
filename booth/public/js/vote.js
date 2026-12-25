@@ -1,6 +1,6 @@
 // The voting page a phone opens from the QR code: hear the songs, vote once for each song you like. First name and email are
 // asked at the vote and used for nothing else. The page only shows what the server says; the server closes voting, not this page.
-import { api, h, post, poll, showTestLabel } from "/js/common.js";
+import { api, applyLook, h, post, poll, showTestLabel } from "/js/common.js";
 
 showTestLabel();
 const root = document.querySelector("[data-vote]");
@@ -85,6 +85,7 @@ async function load() {
     draw(h("h1", { class: "shell-title" }, "CONTEST NOT FOUND"), h("p", { class: "door-line" }, s.status === 0 ? "No internet. Trying again." : "Scan the code on the booth again."));
     return;
   }
+  applyLook(s.look, "");
   if (hold) { last = s; return; }
   render(s);
 }

@@ -4,6 +4,7 @@ import { startContest } from "/js/venue-contest.js";
 import { ago, busiestLine, dollarsToCents, whenIn } from "/js/venue-format.js";
 import { startCodes } from "/js/venue-codes.js";
 import { startOpenHours } from "/js/venue-open.js";
+import { startLook } from "/js/venue-look.js";
 import { startPayout } from "/js/venue-payout.js";
 import { startCustomers } from "/js/venue-customers.js";
 
@@ -126,6 +127,7 @@ const payout = startPayout($("[data-payout]"), { say });
 const people = startCustomers($("[data-people-list]"), { say });
 const codes = startCodes($("[data-codes]"), { refresh: () => refresh(), say });
 const openHours = startOpenHours($("[data-open]"), { refresh: () => refresh(), say });
+const look = startLook($("[data-look]"), { refresh: () => refresh(), say });
 
 async function tick() {
   const asked = view;
@@ -145,6 +147,8 @@ async function tick() {
   contest.update(r);
   codes.update(r);
   openHours.update(r);
+  look.update(r);
+  $("[data-look-section]").hidden = r.role !== "venue_owner";
   $("[data-paid]").hidden = r.role !== "venue_owner";
   $("[data-people]").hidden = r.role !== "venue_owner";
   if (r.role === "venue_owner") await Promise.all([payout.update(asked, () => asked === view), people.update(asked)]);

@@ -25,6 +25,20 @@ const picture = async (page, info, name) => {
   if (process.env.BOOTH_PICTURES) await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-${name}.png`), fullPage: true, animations: "disabled" });
 };
 
+test("headquarters can sign out: the page closes until the next sign-in", async ({ page }) => {
+  await signIn(page, "/admin");
+  await page.getByLabel("Email").fill(HQ.email);
+  await page.getByLabel("Password", { exact: true }).fill(HQ.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
+  await noOverflow(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/login\?.*step=account/);
+  await expect(page.getByLabel("Email")).toBeVisible();
+});
+
 test("the sponsor's words and ideas reach the booth, and headquarters can open that one visit", async ({ page, browser }, info) => {
   const hqPage = await (await browser.newContext()).newPage();
   await hqPage.setViewportSize(page.viewportSize());

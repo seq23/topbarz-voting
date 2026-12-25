@@ -26,6 +26,10 @@ async function callerKey(request) {
 async function post({ request, env }) {
   const form = await readForm(request);
   if (!form) return back("bad");
+  // Sign out: ends the account sign-in on this device. The shared door password stays, so a booth iPad keeps its door page.
+  if (form.get("step") === "signout") {
+    return redirect("/login?step=account", 303, { "set-cookie": cookieHeader(ACCT_COOKIE, "", { clear: true, url: request.url }) });
+  }
   const next = safeNext(form.get("next") || "/", request.url);
   const step = form.get("step") === "account" ? "account" : "gate";
   if (!secretsConfigured(env)) return back("unconfigured", next, step);

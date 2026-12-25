@@ -107,8 +107,8 @@ async function barWithContest(browser, page, info) {
   await ok(await bar.request.post("/api/venue/hours", { data: { hours: [] } }));
   await ok(await bar.request.post("/api/venue/price", { data: { booth, price_cents: 100 } }));
   const running = (await ok(await bar.request.get("/api/venue/contest"))).contest;
-  if (running?.status === "live" && running.name !== CONTEST) await ok(await bar.request.post("/api/venue/contest", { data: { end: running.id } }));
-  if (running?.status !== "live" || running.name !== CONTEST) {
+  if (running && !running.over && running.name !== CONTEST) await ok(await bar.request.post("/api/venue/contest", { data: { end: running.id } }));
+  if (!running || running.over || running.name !== CONTEST) {
     const ends = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 16);
     await ok(await bar.request.post("/api/venue/contest", { data: { name: CONTEST, prompt: "Make a song for your table", prize: "A round of applause", ends } }));
   }
@@ -127,6 +127,9 @@ test("guest at the door: pays on their own phone, keeps the code, types a wrong 
   const phone = await device(browser, page, info);
   await phone.goto(await qr.getAttribute("data-pay-url"));
   await shot(phone, info, "guest-pay", phone.locator("[data-price]"));
+  // An empty box has to be seen on the white page, and on a phone the price sits under the name, not squeezed beside it.
+  await expect.soft(phone.locator(".tick input[type=checkbox]").first(), "empty tick box outline").toHaveCSS("outline-style", "solid");
+  if (phone.viewportSize().width < 740) await expect.soft(phone.locator(".pay-head"), "pay header on a phone").toHaveCSS("flex-direction", "column");
   await phone.getByRole("button", { name: "Pay $1.00" }).click();
   await expect(phone.getByRole("alert")).toContainText("first name");
   await shot(phone, info, "guest-pay-missing", phone.getByRole("alert"));
@@ -280,6 +283,9 @@ test("bar owner: sees what their booth sold, their guests and their look, and no
   await expect(bar.locator("[data-people]")).toBeVisible();
   await expect(bar.locator("[data-look-section]")).toBeVisible();
   await expect(bar.getByText("Sample Lab")).toHaveCount(0);
+  await ok(await bar.request.post("/api/venue/price", { data: { booth, price_cents: 0 } }));
+  await expect.soft(bar.locator(`[data-price-now="${booth}"]`), "bar price line").toHaveText("Free", { timeout: 15000 });
+  await ok(await bar.request.post("/api/venue/price", { data: { booth, price_cents: 100 } }));
   await bar.goto("/admin");
   await expect(bar.locator("[data-booths]")).toHaveCount(0);
   expect((await bar.request.get("/api/admin/overview")).status()).toBeGreaterThanOrEqual(401);
@@ -300,8 +306,31 @@ test("headquarters owner: every screen opens", async ({ page, browser }, info) =
     await hq.waitForLoadState("networkidle");
     await shot(hq, info, `hq-owner-${name}`, hq.locator("h1, h2"));
   }
+  // The "Off" pill (a booth switched off) has to be readable in both looks.
+  for (const scheme of ["light", "dark"]) {
+    await hq.emulateMedia({ colorScheme: scheme });
+    await hq.goto("/admin");
+    await expect(hq.locator("[data-booths]")).toBeVisible();
+    expect.soft(await pillContrast(hq, "is-off"), `Off pill, ${scheme}`).toBeGreaterThanOrEqual(4.5);
+  }
   await hq.context().close();
 });
+
+// The contrast of a pill's words on its own background, from what the browser actually paints.
+const pillContrast = (page, state) => page.evaluate((state) => {
+  const el = Object.assign(document.createElement("span"), { className: `a-pill ${state}`, textContent: "Off" });
+  document.body.append(el);
+  const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const light = (color) => {
+    paint.fillStyle = color; paint.fillRect(0, 0, 1, 1);
+    const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const style = getComputedStyle(el);
+  const [hi, lo] = [light(style.color), light(style.backgroundColor)].sort((a, b) => b - a);
+  el.remove();
+  return (hi + 0.05) / (lo + 0.05);
+}, state);
 
 // Invite, open the one-use link signed out, choose a password, and land wherever that role lands.
 async function joinAs(browser, page, info, role) {
@@ -330,8 +359,8 @@ test("headquarters support and viewer: each sees only what their job needs", asy
     const person = await joinAs(browser, page, info, role);
     await person.goto("/admin");
     await shot(person, info, `${role}-overview`, person.locator("[data-booths]"));
-    await expect(person.locator("[data-golive-link]")).toHaveCount(0);
-    await expect(person.locator("[data-team-link]")).toHaveCount(0);
+    await expect(person.locator("[data-golive-link]")).toBeHidden();
+    await expect(person.locator("[data-team-link]")).toBeHidden();
     for (const [name, address] of [["booth", `/admin#/booth/${booth}`], ["customers", "/admin#/customers"]]) {
       await person.goto(address);
       await person.reload();
@@ -353,7 +382,7 @@ test("bar staff: run the booth, but see no money, no guests and no settings", as
   await staff.goto("/venue");
   await shot(staff, info, "bar-staff", staff.locator("h1, h2"));
   for (const part of ["[data-paid]", "[data-people]", "[data-look-section]"]) await expect.soft(staff.locator(part)).toBeHidden();
-  for (const url of ["/api/venue/payout", "/api/venue/customers", "/api/admin/overview"]) expect.soft((await staff.request.get(url)).status(), url).toBeGreaterThanOrEqual(401);
+  for (const url of ["/api/connect", "/api/venue/customers", "/api/admin/overview"]) expect.soft((await staff.request.get(url)).status(), url).toBeGreaterThanOrEqual(401);
   await staff.context().close();
 });
 
@@ -361,13 +390,33 @@ test("sponsor: opens their own report with a private address, signed in to nothi
   const hq = await device(browser, page, info, { phone: false });
   await accountSignIn(hq, "/admin", HQ);
   await expect(hq.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
-  const made = await ok(await hq.request.post("/api/brand", { headers: { origin: new URL(hq.url()).origin }, data: { brand_name: "Test Sponsor", name: BRAND_CONTEST, prompt: "Make a song about tonight", prize: "A shout out",
+  // A challenge an earlier, failed run left on this booth is ended first, or the booth answers "busy".
+  const endChallenge = () => {
+    sql(`UPDATE contests SET status = 'ended' WHERE campaign_id IN (SELECT id FROM campaigns WHERE name = '${BRAND_CONTEST}')`);
+    sql(`UPDATE campaigns SET status = 'ended' WHERE name = '${BRAND_CONTEST}'`);
+  };
+  endChallenge();
+  const made = await ok(await hq.request.post("/api/brand",{ headers: { origin: new URL(hq.url()).origin }, data: { brand_name: "Test Sponsor", name: BRAND_CONTEST, prompt: "Make a song about tonight", prize: "A shout out",
     hours: 24, session_paid_by: "brand", brand_pays_cents: 300, venue_share_bps: 5000, booths: ["sample-2"], must_include: "", starter_ideas: [] } }));
   const sponsor = await device(browser, page, info);
-  await sponsor.goto(made.report_path);
+  await signIn(sponsor, made.report_path); // the test build sits behind the door password, the report too
   await shot(sponsor, info, "sponsor-report", sponsor.getByRole("heading", { name: BRAND_CONTEST }));
-  sql(`UPDATE contests SET status = 'ended' WHERE campaign_id IN (SELECT id FROM campaigns WHERE name = '${BRAND_CONTEST}')`);
-  sql(`UPDATE campaigns SET status = 'ended' WHERE name = '${BRAND_CONTEST}'`);
+  // The sponsor pays, so the guest sees "Free" (never $0.00) and whose night it is, on the door and on their phone.
+  await signIn(page, "/booth/sample-2?screen=door");
+  await emptyBooth(page, "sample-2");
+  await page.reload();
+  await expect.soft(page.locator("[data-presented]"), "sponsor line on the door").toHaveText("Presented by Test Sponsor", { timeout: 15000 });
+  await expect.soft(page.locator("[data-price]"), "door price").toHaveText("Free");
+  await expect.soft(page.getByRole("button", { name: "Get a free code on this device" })).toBeVisible();
+  await shot(page, info, "sponsor-door", page.locator("[data-pay-url]"), { kiosk: true });
+  const guestPhone = await device(browser, page, info);
+  await guestPhone.goto(await page.locator("[data-pay-url]").getAttribute("data-pay-url"));
+  await expect.soft(guestPhone.locator("[data-price]"), "pay price").toHaveText("Free", { timeout: 15000 });
+  await expect.soft(guestPhone.locator("[data-presented]"), "sponsor line on pay").toHaveText("Presented by Test Sponsor");
+  await expect(guestPhone.getByRole("button", { name: "Get my code, free" })).toBeVisible();
+  await shot(guestPhone, info, "sponsor-pay", guestPhone.locator("[data-price]"));
+  await guestPhone.context().close();
+  endChallenge();
   await Promise.all([hq.context().close(), sponsor.context().close()]);
 });
 

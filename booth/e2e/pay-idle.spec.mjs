@@ -51,9 +51,15 @@ test("the booth iPad reads the Terms, Refunds and Privacy on the same page, and 
   let tabs = 0;
   context.on("page", () => { tabs += 1; });
   const at = page.url();
+  // Once an owner saves a contact email the pages carry a mail link, which would open the Mail app over the booth.
+  await page.route("**/terms", async (route) => {
+    const real = await route.fetch();
+    await route.fulfill({ response: real, body: (await real.text()).replace(/<p data-contact>.*?<\/p>/, '<p data-contact>Questions: <a href="mailto:help@booth.invalid">help@booth.invalid</a></p>') });
+  });
   for (const [link, heading] of [["Terms", /Terms/], ["Refunds", /Refund/], ["Privacy", /Privacy/]]) {
     await page.locator("[data-policies]").getByRole("link", { name: link }).click();
     await expect(panel(page, link).getByRole("heading", { name: heading })).toBeVisible();
+    if (link === "Terms") await expect(panel(page, link)).toContainText("Questions: help@booth.invalid");
     await expect(panel(page, link).getByRole("link")).toHaveCount(0);
     await expect(panel(page, link).getByRole("button", { name: "Close" })).toBeInViewport();
     if (link === "Terms") await pictures(page, info, "terms-panel");

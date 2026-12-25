@@ -146,6 +146,16 @@ test("two presses at once are one refund, and no press can pay back more than is
   assert.equal(await count(env, "refunds", "order_id = ?1", second.order), 1);
 });
 
+test("the bar's feed says what the guest paid, and says it apart from what was given back", async () => {
+  const { order } = await sale();
+  const feed = async () => (await hq.bar.get("/api/venue/live?view=live")).body.feed.map((f) => f.text).filter((t) => t.startsWith("Marcus paid"));
+  assert.deepEqual(await feed(), ["Marcus paid $1.00"]);
+  await press(order, { amount_cents: 50 });
+  await hook("refund.updated", refundEvent("succeeded"));
+  assert.equal((await net(order)).gross, 50);
+  assert.deepEqual(await feed(), ["Marcus paid $1.00, $0.50 given back"]);
+});
+
 test("card company down is 'not confirmed yet': nothing booked, nothing owed to the bar, and it is sent again", async () => {
   const { order, checkout } = await sale();
   fake.post = "down";

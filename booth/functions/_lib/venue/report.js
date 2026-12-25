@@ -15,7 +15,9 @@ export function feedLine(row) {
   if (row.type === "entry") return `New contest entry${row.label ? `: ${row.label}` : ""}`;
   if (row.kind === "brand") return `${firstName(row.name)} started a session. Sponsored by ${row.label || "a brand"}`;
   if (row.kind === "freetest") return `${firstName(row.name)} started a free test session`;
-  return `${firstName(row.name)} paid ${usd(row.cents)}`;
+  // What the card was charged, and what has gone back said apart: a part refund never rewrites the price the guest paid.
+  const back = Number(row.back) || 0;
+  return `${firstName(row.name)} paid ${usd(row.cents + back)}${back > 0 ? `, ${usd(back)} given back` : ""}`;
 }
 
 export function busiestHours(rows, timeZone) {

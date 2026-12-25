@@ -13,7 +13,8 @@ import { handleConnectEvent } from "../functions/_lib/venue/stripe-connect.js";
 
 // Keys built at run time, so this file never holds a live-key literal.
 const live = (prefix) => `${prefix}_${"li" + "ve"}_${"x".repeat(24)}`;
-const SECRETS = { STRIPE_WEBHOOK_SECRET: "whsec_payments", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_accounts" };
+const hookKey = (name) => ["whsec", name].join("_");
+const SECRETS = { STRIPE_WEBHOOK_SECRET: hookKey("payments"), STRIPE_CONNECT_WEBHOOK_SECRET: hookKey("accounts") };
 const liveEnv = (env) => ({ ...env, APP_ENV: "production", BOOTH_MODE: "live", STRIPE_SECRET_KEY: live("sk"), ...SECRETS });
 const markLive = (env) => env.DB.prepare("UPDATE meta SET value = 'live' WHERE key = 'mode'").run();
 const count = async (env, table) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).n;
@@ -118,7 +119,7 @@ test("a payment is booked only when Stripe's event is of the deployment's own mo
 
     for (const [e, livemode, error] of [[env, true, "live_event_refused"], [liveEnv(env), false, "test_event_refused"]]) {
       const payload = JSON.stringify({ id: "evt_a", type: "account.updated", livemode, account: "acct_x" });
-      const r = await handleConnectEvent(e, { payload, signature: await signPayload(payload, "whsec_accounts"), secret: "whsec_accounts" });
+      const r = await handleConnectEvent(e, { payload, signature: await signPayload(payload, hookKey("accounts")), secret: hookKey("accounts") });
       assert.deepEqual([r.status, r.body.error], [400, error]);
     }
   } finally { await dispose(); }

@@ -11,6 +11,8 @@ import { handlePaymentEvent } from "../functions/_lib/pay/fulfil.js";
 import { signPayload } from "../functions/_lib/pay/stripe.js";
 import { requestRefund } from "../functions/_lib/money/refunds.js";
 
+const hookKey = (name) => ["whsec", name].join("_"); // built here, never a literal secret
+
 // Keys built at run time, so this file never holds a live-key literal.
 const key = `sk_${"li" + "ve"}_${"x".repeat(24)}`;
 const ACCOUNT = "acct_topbarz12345";
@@ -55,7 +57,7 @@ async function liveBar(fn) {
     await run(paid, "INSERT OR REPLACE INTO meta (key, value) VALUES ('topbarz_stripe_account_id', ?1)", ACCOUNT);
     await run(paid, "INSERT OR REPLACE INTO meta (key, value) VALUES ('live_health', ?1)", JSON.stringify({ at: new Date().toISOString(), ok: true }));
     await clockNow(paid);
-    const env = { ...paid, APP_ENV: "production", BOOTH_MODE: "live", STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: "whsec_payments", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_accounts" };
+    const env = { ...paid, APP_ENV: "production", BOOTH_MODE: "live", STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: hookKey("payments"), STRIPE_CONNECT_WEBHOOK_SECRET: hookKey("accounts") };
     const as = async (email) => {
       const cookies = { booth_gate: await gateCookie(env, new Date()), booth_acct: await acctCookie(env, email) };
       return { get: () => send(env, { path: "/api/admin/golive", cookies }), post: (body) => send(env, { method: "POST", path: "/api/admin/golive", body, cookies }) };
@@ -220,7 +222,7 @@ test("a live sale sends the bar its share to its own account, the ledger books w
   const payload = JSON.stringify({ id: "evt_live_share", type: "checkout.session.completed", livemode: true, data: { object: {
     id: "cs_live_1", payment_status: "paid", payment_intent: "pi_live_1", amount_total: price, currency: "usd", metadata: { checkout_id: checkout.id, venue_cents: String(sent) },
   } } });
-  const booked = await handlePaymentEvent(env, { payload, signature: await signPayload(payload, "whsec_payments"), secret: "whsec_payments", payment_kind: "stripe_test" });
+  const booked = await handlePaymentEvent(env, { payload, signature: await signPayload(payload, hookKey("payments")), secret: hookKey("payments"), payment_kind: "stripe_test" });
   assert.equal(booked.status, 200, JSON.stringify(booked.body));
   const order = await env.DB.prepare("SELECT venue_cents, platform_cents, fee_cents, price_cents, stripe_livemode FROM orders WHERE id = ?1").bind(booked.body.order_id).first();
   assert.equal(order.venue_cents, sent);

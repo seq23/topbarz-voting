@@ -48,7 +48,7 @@ test("an order is refused at the point of sale too: not in test mode, or a live 
   const { checkout } = await me.open();
   await me.pay(checkout.id);
   const sell = (over = {}) => fulfil({ ...env, ...over }, { checkout_id: checkout.id, payment_kind: "simulated" });
-  await assert.rejects(sell({ BOOTH_MODE: "live" }), /BOOTH_MODE_NOT_TEST/);
+  await assert.rejects(sell({ BOOTH_MODE: "live" }), /BOOTH_LIVE_NOT_PRODUCTION/);
   await assert.rejects(sell({ APP_ENV: "production" }), /BOOTH_ENV_PRODUCTION/);
   await assert.rejects(sell({ STRIPE_SECRET_KEY: ["sk", "li" + "ve", "x"].join("_") }), /BOOTH_LIVE_KEY_REFUSED/);
   await env.DB.prepare("UPDATE meta SET value = 'live' WHERE key = 'mode'").run();

@@ -61,7 +61,8 @@ test("a mode that is missing or not 'test' is refused", async () => {
   const { env, dispose } = await makeEnv();
   try {
     assert.equal((await checkGuard({ ...env, BOOTH_MODE: undefined })).stop, STOPS.MODE_NOT_TEST);
-    assert.equal((await checkGuard({ ...env, BOOTH_MODE: "live" })).stop, STOPS.MODE_NOT_TEST);
+    assert.equal((await checkGuard({ ...env, BOOTH_MODE: "live" })).stop, STOPS.LIVE_ENV, "live outside production");
+    assert.equal((await checkGuard({ ...env, BOOTH_MODE: "production" })).stop, STOPS.MODE_NOT_TEST, "an unknown mode");
     assert.equal((await checkGuard({ ...env, BOOTH_MODE: "" })).stop, STOPS.MODE_NOT_TEST);
   } finally { await dispose(); }
 });

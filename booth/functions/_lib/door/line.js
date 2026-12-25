@@ -126,7 +126,7 @@ export async function boothHealth(env, booth, now = new Date()) {
   let { state, why, reason } = reachability({ last, sims: sims.filter((s) => s !== "payment_failed"), limitSeconds, now });
   if (state === "up" && micBlocked(last.details)) [state, why, reason] = ["down", "mic", "The iPad is not allowed to use its microphone."];
   const broken = state === "down";
-  const stalled = broken || why === "quiet"; // no guest's clock runs while the iPad is not answering
+  const stalled = broken; // no guest's clock runs while the iPad is not answering
   if (!broken && sims.includes("payment_failed")) ({ state, why, reason } = reachability({ last, sims, limitSeconds, now }));
   const since = why === "offline" || !last ? now.toISOString() : last.created_at;
   const lasted = why !== "closed" || Date.parse(last.created_at) + limitSeconds * 1000 <= now.getTime();

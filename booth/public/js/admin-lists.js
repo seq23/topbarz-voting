@@ -64,6 +64,20 @@ function hoursForm(v, onsend) {
     h("button", { class: "btn btn-small", type: "submit" }, "Save hours")));
 }
 
+// The three waits at this booth. Everyone at headquarters reads them; only an owner gets the boxes.
+export function waitsCard(waits, booth, role) {
+  const boxes = waits.map((w) => [w, h("input", { type: "number", inputmode: "numeric", min: String(w.min), max: String(w.max), step: "1", value: String(w.value), name: w.key })]);
+  const save = (e) => {
+    e.preventDefault();
+    document.activeElement?.blur();
+    act("/api/admin/waits", { booth, ...Object.fromEntries(boxes.map(([w, box]) => [w.key, box.value])) });
+  };
+  return h("section", { "data-waits": "" }, h("h3", {}, "Wait times"),
+    role === "hq_owner"
+      ? h("form", { class: "a-form", novalidate: true, onsubmit: save }, boxes.map(([w, box]) => h("label", { class: "a-field" }, w.label, box)), h("button", { class: "btn btn-small", type: "submit" }, "Save wait times"))
+      : h("dl", { class: "a-facts" }, waits.flatMap((w) => [h("dt", {}, w.label), h("dd", {}, `${w.value}`)])));
+}
+
 export function locationCard(v, role, again, open = false) {
   const canEdit = role !== "hq_viewer" && !v.made_up;
   const save = async (body) => { if ((await act("/api/admin/location", { booth: v.slug, ...body })).ok) again(); };

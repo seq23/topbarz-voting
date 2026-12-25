@@ -491,3 +491,43 @@ test("if the phone's last page was paid as it closed, it is shown that code and 
   assert.equal(await count(env, "access_codes"), 1);
 });
 
+
+const WAITS = { access_code_minutes: "20", unpaid_minutes: "5", line_minutes: "7" };
+const waitsOf = async (who) => (await who.get("/api/admin/booth?slug=sample")).body.waits.map((w) => [w.key, w.value]);
+const TODAY = [["access_code_minutes", 15], ["unpaid_minutes", 10], ["line_minutes", 10]];
+
+test("the three wait times start at today's values, and only an owner changes them", async () => {
+  const { a, t } = await twoWaiting();
+  assert.deepEqual(await waitsOf(t.owner), TODAY);
+  const nobody = { post: (path, body) => send(env, { method: "POST", path, body }) };
+  for (const [who, caller] of [["support", t.support], ["a look-only account", t.viewer], ["a bar", t.bar], ["a guest", a], ["no sign-in at all", nobody]]) {
+    const r = await caller.post("/api/admin/waits", { booth: "sample", ...WAITS });
+    assert.notEqual(r.status, 200, `${who}: ${r.text}`);
+    assert.deepEqual(await waitsOf(t.owner), TODAY, who);
+  }
+  const saved = await t.owner.post("/api/admin/waits", { booth: "sample", ...WAITS });
+  assert.equal(saved.status, 200, saved.text);
+  assert.deepEqual(await waitsOf(t.viewer), [["access_code_minutes", 20], ["unpaid_minutes", 5], ["line_minutes", 7]]);
+  assert.equal(await count(env, "audit_log", "action = 'waits_changed' AND actor_role = 'hq_owner'"), 1);
+});
+
+test("a wait time outside its limits changes none of the three", async () => {
+  const { t } = await twoWaiting();
+  for (const bad of [{ unpaid_minutes: "4" }, { unpaid_minutes: "31" }, { access_code_minutes: "4" }, { line_minutes: "0" }, { line_minutes: "2.5" }, { line_minutes: "" }, { line_minutes: undefined }, { access_code_minutes: "soon" }]) {
+    const r = await t.owner.post("/api/admin/waits", { booth: "sample", ...WAITS, ...bad });
+    assert.equal(r.status, 400, `${JSON.stringify(bad)}: ${r.text}`);
+    assert.deepEqual(await waitsOf(t.owner), TODAY, JSON.stringify(bad));
+  }
+});
+
+test("a changed unpaid time is the one the line goes by", async () => {
+  await lineMax(1);
+  const e = withStripe();
+  await holding("a", e);
+  await env.DB.prepare("INSERT INTO settings (scope, key, value, updated_at) VALUES ('global', 'unpaid_minutes', '30', ?1) ON CONFLICT (scope, key) DO UPDATE SET value = '30'").bind(new Date().toISOString()).run();
+  const b = await guest("b", e);
+  await age(env, "checkouts", ["held_at"], 11 * 60);
+  assert.equal((await b.open()).error, "line_full", "eleven minutes is inside the thirty the owner set");
+  await age(env, "checkouts", ["held_at"], 20 * 60);
+  assert.equal((await b.open()).ok, true);
+});

@@ -6,6 +6,9 @@ const flag = (s) => { if (s !== 0 && s !== 1) throw new Error("ADMIN_NEEDS_SAMPL
 const all = async (stmt) => (await stmt.all()).results || [];
 const changed = (r) => r.meta.changes === 1;
 
+export const putSettings = (env, scope, values, at) => env.DB.batch(Object.entries(values).map(([key, value]) => env.DB.prepare(
+  "INSERT INTO settings (scope, key, value, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (scope, key) DO UPDATE SET value = ?3, updated_at = ?4").bind(scope, key, String(value), at)));
+
 // Live view: the booths people can really open. Sample view: those plus the made-up ones (sample_booths).
 export const booths = (env, sample) => all(env.DB.prepare(
   `SELECT b.id, b.slug, b.name, b.venue_id, b.sales_paused, v.name AS venue_name, v.city, v.state, v.timezone, x.health AS sample_health, x.reason AS sample_reason

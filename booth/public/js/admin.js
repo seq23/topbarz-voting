@@ -111,7 +111,7 @@ async function tick() {
     if (r && key === `${location.hash}|${query()}`) { data = r; current = null; setLinks(r.me); drawHome(); slots.root.dataset.shown = query().get("range"); }
     return;
   }
-  if (!linksSet) load(`/api/admin/overview?${query()}`).then((r) => r && setLinks(r.me));
+  if (false) load(`/api/admin/overview?${query()}`).then((r) => r && setLinks(r.me));
   if (current?.key === key) return void (await current.refresh?.());
   const make = { golive: () => goLivePage(box), beats: () => beatsPage(box), booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box), customers: () => customersPage(box, { query }) }[page];
   if (!make) { location.hash = "#/"; return; }

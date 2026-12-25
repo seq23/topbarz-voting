@@ -1,7 +1,7 @@
 // The test controls: only in test mode, only test data, and sample never meets live.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { count, customer, sharedEnv, wav } from "./journey.mjs";
+import { age, count, customer, sharedEnv, wav } from "./journey.mjs";
 import { ipad, team } from "./admin-kit.mjs";
 import { onRequest as demo } from "../functions/api/demo/index.js";
 
@@ -56,6 +56,22 @@ test("reset asks first, is the owner's, removes live test rows and files only, a
   assert.equal(await count(env, "beat_rights"), rights, "every beat keeps its rights record");
   assert.ok((await pad.beat()).ok, "the iPad is still paired");
   assert.ok((await me.enter()).session, "and it runs again");
+});
+
+test("reset still works after a guest who waited in line was told it was their turn", async () => {
+  const env = await ctx.fresh();
+  const { owner } = await team(env);
+  const first = await customer(env);
+  const s = await first.enter();
+  const second = await customer(env);
+  const theirs = await second.buy();
+  await age(env, "access_codes", ["created_at"], 120); // they waited: only then is a turn email recorded
+  await first.leave(s.session);
+  await second.status(theirs.checkout);
+  assert.equal(await count(env, "turn_emails"), 1, "the row that used to block the reset");
+  const done = await run(owner, { action: "reset", confirm: "RESET" });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  for (const t of ["turn_emails", "orders", "access_codes"]) assert.equal(await count(env, t), 0, t);
 });
 
 test("sample data: made-up booths appear only in the sample view, never add to live, cannot be opened, load once, clear fully", async () => {

@@ -66,3 +66,15 @@ test("only a real PNG or JPEG under the size limit is kept, only the owner can s
 test("a song page's logo is reachable by exactly the people who can reach the song page", () => {
   assert.deepEqual(policyFor("/s/abc123/logo"), policyFor("/s/abc123/info"));
 });
+
+test("while a brand challenge is live the booth and pay screens keep the brand's look, not the bar's", async () => {
+  await bar.post("/api/venue/look", { name: "The Corner", accent: "#33CCFF" });
+  const own = { accent: "#33ccff", logo: null }, none = { accent: null, logo: null };
+  const before = await me.open();
+  assert.deepEqual([before.look, (await me.status(before.checkout.id)).look, (await me.door()).look], [own, own, own]);
+  const hq = await as(env, await account(env, { email: "hq-look@example.invalid", role: "hq_owner", venue_id: null }));
+  const launched = await hq.post("/api/brand", { brand_name: "Test Sponsor", name: "Summer Jam", prompt: "A summer song", prize: "Demo prize", hours: 24, session_paid_by: "brand", brand_pays_cents: 300, venue_share_bps: 5000, booths: ["sample"] });
+  assert.equal(launched.status, 200, JSON.stringify(launched.body));
+  const during = await me.open();
+  assert.deepEqual([during.look, (await me.status(during.checkout.id)).look, (await me.door()).look], [none, none, none]);
+});

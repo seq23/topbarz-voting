@@ -27,6 +27,9 @@ export async function lookOf(env, venue_id, logoUrl) {
   return { accent: readAccent(row?.accent_color), logo: row?.logo_key ? logoUrl : null };
 }
 
+// What the booth and pay screens wear. While a brand challenge is live there, they keep the brand's look, not the bar's.
+export const screenLook = async (env, venue_id, logoUrl, contest) => (contest?.kind === "brand" ? { accent: null, logo: null } : lookOf(env, venue_id, logoUrl));
+
 export async function logoResponse(env, venue_id) {
   const row = venue_id ? await lookRow(env, venue_id) : null;
   const file = row?.logo_key ? await env.MEDIA.get(row.logo_key) : null;

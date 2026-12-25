@@ -74,7 +74,8 @@ function render(s) {
     c.prompt && h("p", { class: "shell-sub" }, c.prompt),
     s.featured && h("section", { class: "featured", "data-featured": true }, h("h2", {}, "Featured at this bar"), h("p", {}, `${s.featured.title} by ${s.featured.name}`),
       h("audio", { controls: true, preload: "none", src: `/api/contest/audio?contest=${c.id}&featured=1`, "aria-label": `Featured: ${s.featured.title}` })),
-    c.prize_text && h("p", { class: "prize" }, `Prize: ${c.prize_text} (demo, not awarded)`),
+    // A bar's prize text is stored with its demo note; a brand's is not.
+    c.prize_text && h("p", { class: "prize" }, `Prize: ${c.prize_text}${c.kind === "bar" ? "" : " (demo, not awarded)"}`),
     h("p", { class: "notice", role: "status", "data-status": true }, status),
     c.has_flyer ? h("img", { class: "flyer", src: `/api/contest/flyer?contest=${c.id}`, alt: `${c.name} flyer`, width: "320", height: "400" }) : null,
     c.entries.length ? h("ol", { class: "entries" }, c.entries.map((e) => entryRow(c, e))) : h("p", { class: "door-line" }, c.over ? "No songs were entered." : "No songs yet. Check back soon."));

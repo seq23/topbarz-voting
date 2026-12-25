@@ -46,6 +46,7 @@ test("a voter scans the code: the contest opens with no sign-in, fits the screen
   await voter.goto(shown.vote_url.replace(/^https?:\/\/[^/]+/, base));
   await expect(voter.getByRole("heading", { name: "Love Song Contest" })).toBeVisible();
   await expect(voter.getByText("No songs yet. Check back soon.")).toBeVisible();
+  await expect(voter.locator(".prize")).toHaveText("Prize: Dinner for two (Demo prize, not awarded)");
   await noOverflow(voter);
 
   await page.request.post("/api/venue/contest", { data: { end: id } });

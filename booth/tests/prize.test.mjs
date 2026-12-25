@@ -104,6 +104,28 @@ test("a disqualified entry takes no votes and is left out of every count", async
   assert.equal(await count(env, "vote_events", "entry_id = ?1", ava), 2, "the votes stay on record");
 });
 
+test("a disqualification that lands between the count and the winner being written never makes that song the winner", async () => {
+  const id = await contest();
+  const ava = await entered(id, "Ava", 3);
+  let wrote = 0;
+  // The page has counted the votes and picked Ava; she is taken out just before the winner row is written.
+  const DB = {
+    batch: (statements) => env.DB.batch(statements),
+    prepare(sql) {
+      const statement = env.DB.prepare(sql);
+      if (!sql.includes("INTO contest_winners")) return statement;
+      return { bind: (...args) => ({ run: async () => {
+        wrote += 1;
+        await env.DB.prepare("UPDATE contest_entries SET disqualified_at = ?2 WHERE id = ?1").bind(ava, PAST).run();
+        return statement.bind(...args).run();
+      } }) };
+    },
+  };
+  await (await as({ ...env, DB }, MINE)).get("/api/venue/contest");
+  assert.equal(wrote, 1, "the winner was being written");
+  assert.equal(await count(env, "contest_winners", "entry_id = ?1", ava), 0);
+});
+
 test("another bar cannot read or change this contest, and a read-only headquarters viewer cannot either", async () => {
   const out = await audits("contest_entry_disqualified");
   const id = await contest();

@@ -2,7 +2,7 @@
 // name and email go; the money rows stay with no name on them. Anything that fails leaves the job 'pending', the clock tries it
 // again, and nobody is told it is finished until it is.
 import { newId, sha256Hex } from "../core/http.js";
-import { addJob, blankPerson, failJob, holdsAnything, holdsOf, ordersOf, pendingJobFor, pendingJobs, sessionsOfOrders, shutOrders } from "./db.js";
+import { addJob, blankPerson, closeEmptyAsks, failJob, holdsAnything, holdsOf, ordersOf, pendingJobFor, pendingJobs, sessionsOfOrders, shutOrders } from "./db.js";
 
 export const HOLD_SAY = {
   unused_session: "You have a session that is paid for and not used yet. Use it, or ask the bar staff for a refund, then delete your details.",
@@ -46,7 +46,10 @@ export async function erasePerson(env, { email, asked_by, actor_account_id = nul
   if (!addr) return { status: "nothing" };
   let job = await pendingJobFor(env, addr);
   if (!job) {
-    if (!(await holdsAnything(env, addr))) return { status: "nothing" };
+    if (!(await holdsAnything(env, addr))) {
+      await closeEmptyAsks(env, { email_hash: await sha256Hex(addr), by: actor_account_id || asked_by, now: now.toISOString() });
+      return { status: "nothing" };
+    }
     const holds = await holdsOf(env, addr, now.toISOString());
     if (holds.length) return { status: "held", holds };
     job = await addJob(env, { id: newId("del"), email: addr, asked_by, actor_account_id, actor_role, reason, created_at: now.toISOString() });

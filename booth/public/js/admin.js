@@ -43,7 +43,8 @@ function top() {
 function attention() {
   const list = data.attention;
   const waiting = data.beats_waiting > 0 ? h("p", { "data-beats-waiting": "" }, `${data.beats_waiting} ${data.beats_waiting === 1 ? "beat is" : "beats are"} waiting for a yes or no. `, h("a", { href: "#/beats" }, "Listen and decide")) : "";
-  return h("section", { "aria-labelledby": "attn" }, h("h2", { id: "attn" }, "Needs attention"), waiting,
+  const asks = data.delete_asks > 0 ? h("p", { "data-delete-asks": "" }, `${data.delete_asks} ${data.delete_asks === 1 ? "person has" : "people have"} asked for their details to be deleted. `, h("a", { href: "#/customers" }, "Open the list")) : "";
+  return h("section", { "aria-labelledby": "attn" }, h("h2", { id: "attn" }, "Needs attention"), waiting, asks,
     list.length ? h("ul", { class: "a-attn", "data-attention": "" }, list.map((a) => h("li", {}, pill(a.level, a.level === "down" ? "Down" : "Watch"), h("div", {}, h("b", {}, a.booth_name), h("p", {}, a.what), a.customers && h("p", { class: "a-soft" }, `${a.customers} ${a.first}`)),
       FIX[a.fix] ? h("button", { class: "btn btn-small", type: "button", onclick: () => act("/api/admin/command", { booth: a.booth, type: a.fix }).then(tick) }, FIX[a.fix]) : h("a", { class: "btn btn-small", href: a.fix === "songs" ? `#/booth/${a.booth}/songs` : `#/booth/${a.booth}` }, "Open")))) : h("p", { "data-attention": "" }, "All booths are good."));
 }

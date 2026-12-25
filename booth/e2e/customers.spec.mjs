@@ -163,3 +163,58 @@ test("a lost song comes back by email, and the details are deleted by the singer
   await hq.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(row).toHaveCount(0, { timeout: 15000 });
 });
+
+// The two phone sizes, light and dark, for the pictures; the other projects keep one of their own size.
+async function phones(page, info, name) {
+  if (info.project.name !== "iphone") return picture(page, info, name);
+  const was = page.viewportSize();
+  for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) for (const colorScheme of ["light", "dark"]) {
+    await page.setViewportSize(size);
+    await page.emulateMedia({ colorScheme });
+    await picture(page, info, `${size.width}-${colorScheme}-${name}`);
+  }
+  await page.setViewportSize(was);
+  await page.emulateMedia({ colorScheme: null });
+}
+
+test("with no email to send, a request to delete is saved and headquarters sees it and acts", async ({ page, browser }, info) => {
+  const kim = `kim.${info.project.name}@lost.invalid`;
+  const kiosk = await otherDevice(browser, page);
+  await signIn(kiosk, `/booth/${booth}`);
+  await emptyBooth(kiosk, booth);
+  await visit(kiosk.request, { email: kim, name: "Kim", title: "Late Set", marketing: false });
+  await emptyBooth(kiosk, booth);
+
+  // The mail stand-in is on here, so the page is told no code can be sent, which is how the booth runs today.
+  await page.route("**/api/lost/request", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), code_by_email: false } });
+  });
+  await page.goto("/lost?delete=1");
+  await expect(page.getByRole("heading", { name: "Delete your details" })).toBeVisible({ timeout: 15000 });
+  await phones(page, info, "delete-ask");
+  mails.length = 0;
+  await page.getByLabel("The email you used at the booth").fill(kim);
+  await page.getByRole("button", { name: "Ask us to delete it" }).click();
+  await expect(page.getByRole("heading", { name: "Request saved" })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("Nothing is deleted yet.")).toBeVisible();
+  await phones(page, info, "delete-saved");
+  expect(mails).toEqual([]);
+
+  const hq = await otherDevice(browser, page);
+  await hqSignIn(hq);
+  const ask = hq.locator("[data-ask]").filter({ hasText: kim });
+  await expect(ask).toBeVisible({ timeout: 15000 });
+  await phones(hq, info, "admin-delete-requests");
+  await hq.goto("/admin#/");
+  await expect(hq.locator("[data-delete-asks]")).toBeVisible({ timeout: 15000 });
+  await phones(hq, info, "admin-home-delete-line");
+  await hq.locator("[data-delete-asks] a").click();
+  await ask.getByRole("button", { name: "Delete their details" }).click();
+  await expect(hq.getByText("write to them first")).toBeVisible();
+  await hq.getByLabel("Why, for the record").fill("TEST asked on the website");
+  await phones(hq, info, "admin-delete-request-confirm");
+  await hq.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(ask).toHaveCount(0, { timeout: 15000 });
+});

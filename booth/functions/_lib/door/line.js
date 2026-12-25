@@ -33,6 +33,7 @@ async function tellTurn(env, booth, code, now) {
     if (!facts?.customer_email) return await noteTurnEmail(env, key, "no_address");
     const by = new Intl.DateTimeFormat("en-US", { timeZone: facts.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(code.expires_at));
     const sent = await sendMail(env, {
+      kind: "turn",
       to: facts.customer_email, is_sample: facts.is_sample, now,
       subject: `It is your turn at ${facts.venue_name}`,
       text: `It is your turn in the booth at ${facts.venue_name}. Your door code is ${code.code}. Use it by ${by}.`,

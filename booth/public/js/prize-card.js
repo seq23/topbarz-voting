@@ -53,7 +53,7 @@ export function contestOutcome(v, { send, hold, confirms }) {
   if (v.prize) {
     const given = v.prize.status === "handed_over";
     parts.push(h("p", { "data-prize-line": true }, `Prize: ${v.prize_text}. ${given ? `Handed over ${when(v.prize.at)}, marked by ${v.prize.by}.` : "Not handed over yet."}`),
-      h("p", { class: "v-small" }, "Test mode: no real prize changes hands."),
+      h("p", { class: "v-small" }, "The booth does not pay or hand out a real prize yet."),
       given ? tap("Undo: not handed over yet", () => ({ prize_status: "owed" }), { "data-prize": "owed" })
         : tap("Mark as handed over", () => ({ prize_status: "handed_over" }), { "data-prize": "handed_over" }));
   }

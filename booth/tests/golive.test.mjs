@@ -12,6 +12,7 @@ import { payBooth } from "../functions/_lib/pay/db.js";
 import { handlePaymentEvent } from "../functions/_lib/pay/fulfil.js";
 import { signPayload } from "../functions/_lib/pay/stripe.js";
 import { requestRefund } from "../functions/_lib/money/refunds.js";
+import { LIVE_DAILY_EMAIL_CAP, sendMail } from "../functions/_lib/core/mail.js";
 
 const hookKey = (name) => ["whsec", name].join("_"); // built here, never a literal secret
 
@@ -26,11 +27,11 @@ const clockNow = (env, at = new Date()) => run(env, "INSERT OR REPLACE INTO meta
 async function liveBar(fn) {
   const made = await makeEnv({ RESEND_API_KEY: "test-key-not-real", BOOTH_EMAIL_FROM: "booth@team.invalid" });
   const paid = made.env; // still in test mode: one simulated sale, so disputes and refunds have an order to belong to
-  const stripe = { account: ACCOUNT, down: false, expired: [], sessions: [], refunds: [] };
+  const stripe = { account: ACCOUNT, down: false, expired: [], sessions: [], refunds: [], mail: [] };
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const u = String(url);
-    if (u.includes("api.resend.com")) return new Response("{}", { status: 200 });
+    if (u.includes("api.resend.com")) { stripe.mail.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); }
     if (!u.includes("api.stripe.com")) return real(url, init);
     if (stripe.down) return new Response("nope", { status: 500 });
     if (u.endsWith("/v1/account")) return Response.json({ id: stripe.account });
@@ -347,3 +348,31 @@ test("terms, refunds and privacy open to anyone, say DRAFT and their version, an
     await made.dispose();
   }
 });
+
+test("live mail goes to the person with no TEST, only the kinds the booth sends, under its own cap", () => liveBar(async ({ env, paid, stripe }) => {
+  const now = new Date("2030-01-01T15:00:00Z");
+  const mail = (more = {}, on = env) => sendMail(on, { to: "guest@person.invalid", subject: "your song", text: "x", kind: "song", is_sample: 0, now, ...more });
+  assert.equal((await mail()).status, "accepted"); // not on any allowlist: live mail needs none
+  assert.deepEqual([stripe.mail.at(-1).subject, stripe.mail.at(-1).to], ["your song", ["guest@person.invalid"]]);
+  const sent = stripe.mail.length;
+  assert.equal((await mail({ kind: "news" })).reason, "kind_not_sent_live");
+  assert.equal((await mail({ kind: undefined })).reason, "kind_not_sent_live");
+  assert.equal((await mail({ is_sample: 1 })).reason, "sample_data");
+  assert.equal((await mail({}, { ...env, APP_ENV: "preview" })).reason, "mail_closed");
+  assert.equal(stripe.mail.length, sent);
+  for (let i = 1; i < LIVE_DAILY_EMAIL_CAP; i += 1) assert.equal((await mail()).status, "accepted", `email ${i + 1}`);
+  assert.equal((await mail()).status, "cap");
+}));
+
+test("a live page is marked live and never says test; a test page carries no mark", () => liveBar(async ({ env, paid }) => {
+  const ASSETS = { fetch: async () => new Response('<!doctype html><html lang="en"><body>x</body></html>', { headers: { "content-type": "text/html; charset=utf-8", etag: '"same"' } }) };
+  const live = await send({ ...env, ASSETS }, { path: "/login" });
+  assert.match(live.text, /<html data-mode="live" lang="en">/, live.text);
+  const tested = await send({ ...paid, ASSETS }, { path: "/login" });
+  assert.doesNotMatch(tested.text, /data-mode/);
+  const ask = (on) => send(on, { method: "POST", path: "/api/lost/code", body: { email: "guest@person.invalid" } });
+  const said = await ask(env);
+  assert.equal(said.body.ok, true, said.text);
+  assert.doesNotMatch(said.body.message, /TEST/);
+  assert.match((await ask(paid)).body.message, /In TEST mode/);
+}));

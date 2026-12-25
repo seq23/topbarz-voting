@@ -33,7 +33,7 @@ function form(booths) {
     h("label", { class: "field" }, h("span", {}, "Who pays"), who), pays, share,
     h("fieldset", {}, h("legend", {}, "Booths (one live challenge at a booth)"), ...(boxes.length ? boxes : [h("p", { class: "muted" }, "No booths found.")])),
     h("label", { class: "field" }, h("span", {}, "Ask each singer separately about ad use"), consent),
-    h("p", { class: "v-small" }, "Test mode: the prize is for show and nobody is paid. A real prize is refused."), go, msg);
+    h("p", { class: "v-small" }, "The prize is for show only: nobody is paid through this app. A real prize is refused until contest rules are approved."), go, msg);
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy) return;

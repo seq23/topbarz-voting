@@ -1,3 +1,4 @@
+import { isLive } from "../../_lib/core/guard.js";
 // GET /api/state: what the screens need to start. Always says it is TEST MODE. What it lists depends on who asks:
 // a link pass sees only its own booth; a venue account only its own venue's booths; the gate and head office see every booth.
 import { sessionVenue } from "../../_lib/core/auth.js";
@@ -6,7 +7,7 @@ import { methods } from "../../_lib/core/router.js";
 import { allBooths, boothBySlug, venueBooths } from "../../_lib/state/db.js";
 
 async function get({ env, data }) {
-  const base = { ok: true, mode: "test", test_mode_label: "TEST MODE", now: new Date().toISOString() };
+  const base = { ok: true, mode: isLive(env) ? "live" : "test", test_mode_label: isLive(env) ? null : "TEST MODE", now: new Date().toISOString() };
   const auth = data?.auth?.kind;
   if (auth === "pass") {
     const slug = data.pass?.b;

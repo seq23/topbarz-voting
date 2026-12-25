@@ -1,7 +1,7 @@
 // The door screen. It asks the server every 2 seconds what to show and decides nothing itself.
 // One iPad plays both parts (the default): after the code is accepted the same page becomes the recording screen. With two devices,
 // ?screen=door is the outside one (it says OCCUPIED) and ?screen=session the inside one.
-import { api, applyLook, h, money, poll, post, showTestLabel } from "/js/common.js";
+import { liveMode, api, applyLook, h, money, poll, post, showTestLabel } from "/js/common.js";
 import { qrSvg } from "/js/qr.js";
 import { onUploads, retryNow } from "/js/session/uploads.js";
 
@@ -129,7 +129,7 @@ async function tick() {
   $("[data-venue-name]").textContent = s.booth.venue_name;
   applyLook(s.look, s.booth.venue_name);
   $("[data-sim]").hidden = false;
-  $("[data-sim]").textContent = s.payments === "simulated" ? "SIMULATED: no real door and no real payment" : "SIMULATED: no real door. Stripe test mode, nothing is charged";
+  $("[data-sim]").textContent = liveMode() ? "SIMULATED: no real door" : s.payments === "simulated" ? "SIMULATED: no real door and no real payment" : "SIMULATED: no real door. Stripe test mode, nothing is charged";
   if (s.state === "occupied") {
     if (only !== "door") return void runSession();
     return show("occupied", ...big("OCCUPIED", s.waiting ? `${s.waiting} waiting` : null));

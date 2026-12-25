@@ -13,7 +13,7 @@ export function readChallenge(body) {
   if (!name || name.length > 60) return bad("name", "Give the challenge a name, in 60 letters or fewer.");
   if (!prompt || prompt.length > 200) return bad("prompt", "Say what the song should be about, in 200 letters or fewer.");
   if (!prize_text || prize_text.length > 100) return bad("prize", "Say what the prize is, in 100 letters or fewer.");
-  if (body.prize_real !== undefined && body.prize_real !== false && body.prize_real !== 0) return bad("real_prize_refused", "Test mode: the prize is for show only, and no real prize can be offered.");
+  if (body.prize_real !== undefined && body.prize_real !== false && body.prize_real !== 0) return bad("real_prize_refused", "The prize is for show only until contest rules are approved, so a real prize cannot be offered.");
   const accent_color = body.accent_color == null || body.accent_color === "" ? null : String(body.accent_color);
   if (accent_color !== null && !/^#[0-9a-fA-F]{6}$/.test(accent_color)) return bad("accent_color", "Use a color like #f5b301.");
   const hours = body.hours;

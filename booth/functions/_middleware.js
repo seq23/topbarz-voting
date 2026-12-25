@@ -3,7 +3,7 @@
 // even that route goes through the guard first.
 import { stopSales } from "./_lib/live/gate.js";
 import { ACCT_COOKIE, PASS_COOKIE, PASS_SECONDS, authenticate, decide, normalizePath, policyFor } from "./_lib/core/auth.js";
-import { checkGuard, STOPS } from "./_lib/core/guard.js";
+import { checkGuard, isLive, STOPS } from "./_lib/core/guard.js";
 import { NOINDEX, cookieHeader, isApiPath, json, redirect, stopResponse } from "./_lib/core/http.js";
 
 const page = (title, body, status) =>
@@ -18,6 +18,15 @@ const withNoindex = (res) => {
   const out = new Response(res.body, res);
   out.headers.set("x-robots-tag", NOINDEX);
   return out;
+};
+
+// A live page says it is live in its own <html> tag, so no screen calls real money a test. No mark means test.
+const markLive = async (res) => {
+  if (!(res.headers.get("content-type") || "").startsWith("text/html")) return res;
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  headers.delete("etag"); // the test page and the live page are not the same page
+  return new Response((await res.text()).replace("<html", '<html data-mode="live"'), { status: res.status, headers });
 };
 
 export async function onRequest(context) {
@@ -66,5 +75,6 @@ export async function onRequest(context) {
     return redirect(clean.pathname + clean.search, 302, { "set-cookie": cookieHeader(PASS_COOKIE, new URL(request.url).searchParams.get("pass"), { maxAgeSeconds: seconds, url: request.url }) });
   }
 
-  return withNoindex(await context.next());
+  const res = await context.next();
+  return withNoindex(isLive(env) ? await markLive(res) : res);
 }

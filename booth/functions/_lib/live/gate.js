@@ -123,7 +123,7 @@ export async function stopSales(env, reason, now = new Date()) {
   } catch { /* the switch is already off: no new page can be made */ }
   try {
     for (const to of await ownerEmails(env)) {
-      await sendMail(env, { to, subject: "Booth sales stopped", text: `Real-money sales are stopped. Reason: ${reason}. Turn them back on from the Go live page once it is fixed.`, is_sample: 0, now });
+      await sendMail(env, { kind: "staff", to, subject: "Booth sales stopped", text: `Real-money sales are stopped. Reason: ${reason}. Turn them back on from the Go live page once it is fixed.`, is_sample: 0, now });
     }
   } catch { /* the go-live page shows the reason whether or not the email went */ }
   return true;

@@ -25,7 +25,7 @@ function clock(seconds) {
   clearTimeout(idle);
   clearTimeout(warn);
   // The wait stops while the Terms are open. A panel nobody touches still closes in the end, and the usual wait starts.
-  if (reading) return void (idle = setTimeout(shut, READING_SECONDS * 1000));
+  if (reading) return;
   idle = setTimeout(leave, seconds * 1000);
   warn = setTimeout(ask, (seconds - WARN_SECONDS) * 1000);
 }

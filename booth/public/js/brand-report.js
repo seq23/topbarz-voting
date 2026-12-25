@@ -1,4 +1,4 @@
-// The sponsor's report: counts, standings and its spend. No person's name, email or phone is ever on it; the server never sends one.
+// The sponsor's report: counts and its spend. No person's name, song title, email or phone is ever on it; the server never sends one.
 import { api, h, money, poll, showTestLabel } from "/js/common.js";
 
 showTestLabel();
@@ -21,8 +21,8 @@ function render(r) {
     r.prize ? h("p", { "data-prize-line": true }, `Prize: ${r.prize.text}. ${r.prize.handed_over_at ? `Handed over ${when(r.prize.handed_over_at)} by ${r.prize.by}.` : "Not marked as handed over."} Test mode: no real prize changes hands.`) : null,
     h("h2", {}, "Top songs"),
     r.top_songs.length
-      ? h("table", {}, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Song"), h("th", { scope: "col" }, "By"), h("th", { scope: "col", class: "num" }, "Votes"))),
-        h("tbody", {}, r.top_songs.map((s) => h("tr", {}, h("td", {}, s.title), h("td", {}, s.name), h("td", { class: "num" }, String(s.votes))))))
+      ? h("table", {}, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Place"), h("th", { scope: "col", class: "num" }, "Votes"))),
+        h("tbody", {}, r.top_songs.map((s, i) => h("tr", {}, h("td", {}, String(i + 1)), h("td", { class: "num" }, String(s.votes))))))
       : h("p", { class: "muted" }, "No songs are in yet."),
     h("h2", {}, "Booths"),
     r.booths.length

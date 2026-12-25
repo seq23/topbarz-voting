@@ -46,6 +46,8 @@ export const ROUTE_POLICY = [
   { id: "lost", who: "open", test: (p) => p === "/lost" || p === "/lost.html" || p === "/js/lost.js" || p.startsWith("/api/lost/") },
   { id: "policies", who: "open", test: exact("/terms", "/refunds", "/privacy") },
   { id: "open-assets", who: "open", test: (p) => p === "/robots.txt" || ["/js/common.js", "/js/boot.js", "/js/pay.js", "/js/song.js", "/js/vote.js"].includes(p) || p.startsWith("/css/") || p.startsWith("/fonts/") },
+  // A sponsor has no door password: the long random token in the address is the key to its own report, which holds counts only.
+  { id: "sponsor-report", who: "open", test: (p) => /^\/brand\/[^/]+$/.test(p) || /^\/api\/report\/[^/]+$/.test(p) || p === "/js/brand-report.js" },
   { id: "hq", who: "hq", test: anyUnder("/admin", "/api/admin", "/api/demo", "/api/brand") },
   { id: "venue", who: "venue", test: anyUnder("/venue", "/api/venue", "/api/connect") },
   { id: "pay-page", who: "pass_page", scope: "b", test: (p) => /^\/pay\/[^/]+$/.test(p) },

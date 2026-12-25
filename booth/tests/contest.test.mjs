@@ -1,6 +1,8 @@
 // The song contest (bar contests and a brand's sponsored challenge): who may vote, what a vote is worth, who wins, and where the money goes.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { policyFor } from "../functions/_lib/core/auth.js";
 import { acctCookie, gateCookie, passCookie, send, setCookieValue } from "./helpers.mjs";
 import { customer, sharedEnv } from "./journey.mjs";
 import { BAR, OTHER, account, insert, song } from "./venue-facts.mjs";
@@ -294,3 +296,32 @@ test("the words to say and the starter ideas reach the screen as typed, and hous
   const report = await send(env, { path: `/api/report/${r.body.report_path.split("/").pop()}`, cookies: { booth_gate: await gateCookie(env, new Date()) } });
   assert.equal(report.body.must_include, "Say the sponsor's name");
 });
+
+test("a sponsor opens its report with the link alone: counts only; a wrong or missing token gets nothing; no other address opens", async () => {
+  const r = await launch();
+  const token = r.body.report_path.split("/").pop();
+  const a = await entered(r.body.contest_id);
+  await vote(r.body.contest_id, a.id, { name: "Zed", email: "zed-secret@voter.invalid" });
+  const rep = await send(env, { path: `/api/report/${token}` });
+  assert.equal(rep.status, 200, "no cookie at all");
+  assert.equal(rep.body.totals.entries, 1);
+  assert.deepEqual(rep.body.top_songs, [{ votes: 1 }], "a standing is a number, never a title or a name");
+  for (const typed of ["Ava", "Zed", "singer.invalid", "voter.invalid"]) assert.ok(!rep.text.includes(typed), typed);
+  for (const wrong of ["x".repeat(43), "short", `${token}x`]) {
+    const no = await send(env, { path: `/api/report/${wrong}` });
+    assert.equal(no.status, 404, wrong);
+    assert.deepEqual(no.body, { ok: false, error: "not_found" });
+  }
+  for (const [path, method] of [["/api/report", "GET"], ["/api/report/", "GET"], [`/api/report/${token}/more`, "GET"], ["/api/brand", "GET"], ["/api/admin/report", "GET"], ["/api/venue/contest", "GET"], ["/api/session/start", "POST"]]) {
+    const no = await send(env, { path, method });
+    assert.equal(no.status, 401, `${method} ${path}`);
+  }
+  for (const path of ["/brand", "/brand-report.html", "/booth/sample", "/admin", "/venue"]) assert.equal((await send(env, { path })).status, 302, path);
+  // Everything the page itself loads is open, or the sponsor would see an unstyled or empty page.
+  const html = readFileSync(new URL("../public/brand-report.html", import.meta.url), "utf8");
+  const script = readFileSync(new URL("../public/js/brand-report.js", import.meta.url), "utf8");
+  const loaded = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g), ...script.matchAll(/from "(\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(loaded.length >= 3, String(loaded));
+  for (const path of loaded) assert.equal(policyFor(path).who, "open", path);
+});
+

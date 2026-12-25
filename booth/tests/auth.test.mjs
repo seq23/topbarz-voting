@@ -16,6 +16,8 @@ test("ROUTE_POLICY: every row is reachable and every sample path lands on the ro
     "/api/brand/x": "hq", "/venue": "venue", "/venue/songs": "venue", "/api/venue/sales": "venue", "/api/connect/start": "venue", "/pay/sample": "pay-page",
     "/s/abc": "song-page", "/s/abc/audio": "song-page", "/s/abc/info": "song-page", "/s/abc/other": "default", "/vote/xyz": "vote-page", "/api/checkout": "shared-api", "/api/contest/x": "shared-api", "/api/state": "shared-api",
     "/lost": "lost", "/lost.html": "lost", "/js/lost.js": "lost", "/api/lost/code": "lost", "/api/lost/erase": "lost", "/lostx": "default", "/terms": "policies", "/refunds": "policies", "/privacy": "policies", "/termsx": "default",
+    "/brand/abc": "sponsor-report", "/api/report/abc": "sponsor-report", "/js/brand-report.js": "sponsor-report",
+    "/brand": "default", "/brand/abc/more": "default", "/brand-report": "default", "/brand-report.html": "default", "/api/report": "default", "/api/report/abc/more": "default",
     "/booth/sample": "default", "/api/device/pair": "default", "/api/session/start": "default", "/anything/else": "default",
   };
   for (const [p, id] of Object.entries(expect)) assert.equal(policyFor(p).id, id, p);

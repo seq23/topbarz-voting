@@ -111,7 +111,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/venue`, `/api/venue`, `/api/connect` | | venue_owner, hq | P3 | stub |
 | `/vote/<contest>`, `/api/contest/{state,vote,flyer,audio}` | GET, POST | pass `c` | P4 | built: one vote per voter per song, a song's own singer cannot vote for it, nothing after the end (409 `closed`); a draft or unknown contest is 404 |
 | `/api/brand` | GET, POST | hq (viewer read-only) | P4 | built: launch `{brand_name, name, prompt, prize, hours, session_paid_by, brand_pays_cents, venue_share_bps, booths}`, `{end}`, `{new_report_link}`; 409 `booth_busy` leaves nothing running |
-| `/brand/<token>`, `/api/report/<token>` | GET | none (the token is the key) | P4 | built: the sponsor's report holds counts only; the token is stored as a sha256 and shown once |
+| `/brand/<token>`, `/api/report/<token>` | GET | none (the token is the key) | P4 | built: the sponsor's report holds counts only (no name, song title, email or phone); the token is stored as a sha256 and shown once. No booth password: the route policy row `sponsor-report` opens these two addresses and the page's own script, nothing else |
 | `/api/venue/flyer`, `/api/contest/flyer` | POST, GET | venue (own contest), pass `c` | P4 | built: a JPEG up to 1.5 MB, checked by its first bytes; a contest with none gets a drawn one |
 | `/admin`, `/admin/demo`, `/api/admin/*`, `/api/demo` | | hq (viewer read-only) | P5 | built: see "Headquarters" |
 | `/api/venue/special`, `/api/venue/promo` | POST | owner, manager | migration 0900: add or stop a special or a code (rows are kept) |

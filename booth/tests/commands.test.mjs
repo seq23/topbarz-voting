@@ -125,7 +125,7 @@ test("a refund is an owner's, asks first, stops the code and leaves the sales", 
   const me = await customer(env);
   const { code } = await me.buy();
   const { order_id } = (await owner.get("/api/admin/booth?slug=sample")).body.visits[0];
-  const body = { order: order_id, action: "refund", reason: "Changed their mind", confirmed: true };
+  const body = { order: order_id, action: "refund", reason: "Changed their mind", confirmed: true, request_key: "test-press-0001" };
   assert.equal((await support.post("/api/admin/order", body)).body.error, "owner_only");
   assert.equal((await owner.post("/api/admin/order", { ...body, confirmed: false })).body.error, "confirm_first");
   assert.equal((await owner.get("/api/admin/overview")).body.totals.revenue_cents, 100);

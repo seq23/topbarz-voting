@@ -27,7 +27,7 @@ const drop = async (key) => { memory.delete(key); await tx("readwrite", (s) => s
 
 export async function save(item) {
   const row = { ...item, key: `${item.take}:${item.part}`, saved_at: Date.now() };
-  await tx("readwrite", (s) => s.put(row)).catch(() => { memory.set(row.key, row); });
+  await put(row);
   retryNow();
 }
 
@@ -35,8 +35,23 @@ export async function savedMix(take) {
   return memory.get(`${take}:mix`)?.wav || (await tx("readonly", (s) => s.get(`${take}:mix`)).catch(() => null))?.wav || null;
 }
 
-export const waiting = async () => (await all()).filter((r) => !r.refused).length;
-export function onUploads(fn) { listeners.add(fn); waiting().then(fn); return () => listeners.delete(fn); }
+const put = (row) => tx("readwrite", (s) => s.put(row)).catch(() => { memory.set(row.key, row); });
+
+// The ceiling: a file that has failed for a whole day stops being sent. It stays on this device, the check-in lists it for
+// headquarters, and it is sent again only when somebody there asks.
+export const waiting = async () => (await all()).filter((r) => !r.refused && !r.stopped).length;
+export const kept = async () => (await all()).filter((r) => r.stopped).map(({ session, take, part }) => ({ session, take, part }));
+const tell = async () => {
+  const left = await waiting(), held = (await kept()).length;
+  listeners.forEach((fn) => fn(left, held));
+  return left;
+};
+export function onUploads(fn) { listeners.add(fn); tell(); return () => listeners.delete(fn); }
+
+export async function retryKept() {
+  for (const { stopped, failing_since, ...row } of await all()) if (stopped || failing_since) await put(row);
+  retryNow();
+}
 
 export function retryNow() { delay = 2000; clearTimeout(timer); pump(); }
 
@@ -46,6 +61,7 @@ async function pump() {
   let stuck = false;
   try {
     for (const row of await all()) {
+      if (row.stopped) continue;
       if (row.refused) { if (Date.now() - row.saved_at > DAY) await drop(row.key); continue; }
       let status = 0;
       try {
@@ -53,15 +69,20 @@ async function pump() {
       } catch { /* no internet */ }
       if (status === 200) await drop(row.key);
       else if ([400, 404, 413].includes(status)) { // it can never be accepted: stop asking, keep it a day for the team
-        const refused = { ...row, refused: status };
-        await tx("readwrite", (s) => s.put(refused)).catch(() => { memory.set(row.key, refused); });
-      } else { stuck = true; break; }
-      const left = await waiting();
-      listeners.forEach((fn) => fn(left));
+        await put({ ...row, refused: status });
+      } else {
+        const now = Date.now(), stopped = now - (row.failing_since || now) >= DAY;
+        await put({ ...row, failing_since: row.failing_since || now, stopped });
+        if (!stopped) { // the server or the line is down: every file has been failing since now at the latest
+          for (const other of await all()) if (!other.failing_since && !other.refused) await put({ ...other, failing_since: now });
+          stuck = true;
+          break;
+        }
+      }
+      await tell();
     }
   } finally { busy = false; }
-  const left = await waiting();
-  listeners.forEach((fn) => fn(left));
+  const left = await tell();
   if (left) { timer = setTimeout(pump, stuck ? delay : 0); if (stuck) delay = Math.min(30000, delay * 2); }
 }
 

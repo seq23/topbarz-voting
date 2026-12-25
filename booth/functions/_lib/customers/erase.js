@@ -7,6 +7,7 @@ import { addJob, blankPerson, failJob, holdsAnything, holdsOf, ordersOf, pending
 export const HOLD_SAY = {
   unused_session: "You have a session that is paid for and not used yet. Use it, or ask the bar staff for a refund, then delete your details.",
   open_payment: "A payment page is still open for this email. Finish it or wait for it to close, then try again.",
+  money_moving: "A refund or a payment dispute for this email is not finished yet. Try again once it is.",
 };
 // Every line here is shown before the button is pressed, so each has to stay true.
 export const WHAT_GOES = "This deletes your recordings, your song pages, your contest entries and the votes on them, and your name and email.";

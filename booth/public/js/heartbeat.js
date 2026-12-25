@@ -49,7 +49,11 @@ async function measure() {
   if (level !== null) { out.mic_level = Number(level); out.mic ??= "granted"; }
   if (kbps !== null) out.kbps = kbps;
   if (beats) out.beats = beats;
-  if (uploads) out.waiting = await uploads.waiting();
+  if (uploads) {
+    const held = await uploads.kept();
+    out.waiting = (await uploads.waiting()) + held.length;
+    if (held.length) out.kept = [...new Set(held.map((r) => r.take))].slice(0, 20);
+  }
   try { const e = await navigator.storage.estimate(); if (e.quota) out.free_mb = Math.round((e.quota - (e.usage || 0)) / 1048576); } catch { /* not reported */ }
   return out;
 }
@@ -69,7 +73,7 @@ async function audio() {
 const NEEDS_TAP = { ok: false, note: "The iPad needs one tap on its screen before it can make sound. Tap it and try again." };
 const DO = {
   async retry_uploads() {
-    uploads?.retryNow();
+    await uploads?.retryKept();
     for (let i = 0; i < 20 && (await uploads?.waiting()); i++) await wait(500);
     const left = (await uploads?.waiting()) || 0;
     return left ? { ok: false, note: `${left} still waiting. The iPad keeps trying.` } : { ok: true, note: "Nothing is waiting to upload." };

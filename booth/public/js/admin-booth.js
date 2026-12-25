@@ -1,7 +1,8 @@
 // One booth, up close: Overview, Diagnostics, Fix it, Activity, Songs, Location.
 import { h } from "/js/common.js";
 import { SHORT } from "/js/admin-team.js";
-import { act, ago, ask, clockLine, dollars, load, pill, when } from "/js/admin-ui.js";
+import { act, ago, ask, clockLine, dollars, load, pill, toast, when } from "/js/admin-ui.js";
+import { refundAsk, refundEvents } from "/js/refund-page.js";
 import { locationCard, songRow } from "/js/admin-lists.js";
 
 const TABS = [["overview", "Overview"], ["diagnostics", "Diagnostics"], ["fix", "Fix it"], ["activity", "Activity"], ["songs", "Songs"], ["location", "Location"]];
@@ -13,7 +14,8 @@ const EVENTS = {
   sale: (d) => `${d.name || "Someone"} paid ${dollars(d.price_cents || 0)}`, door_opened: (d) => `Door opened for ${d.name || "a customer"}`, door_opened_by_team: () => "Door opened by the team (simulated)", code_refused: () => "A wrong or used code was typed", code_blocked: () => "Too many wrong codes",
   code_while_occupied: () => "A code was typed while the booth was in use", code_expired: () => "A code expired", door_timeout: () => "The door opened but nobody started", left_before_start: () => "They left before starting", session_started: () => "Session started", take_started: (d) => `Recording ${d.attempt_no || ""} started`, take_uploaded: (d) => `Recording ${d.attempt_no || ""} uploaded`,
   song_finished: () => "Song finished", song_sent: () => "Song emailed", song_not_sent: (d) => `Song not emailed (${String(d.status || "").replace(/_/g, " ")})`, session_finished: () => "Session finished", session_left: () => "They left the session", session_timeout: () => "The session ran out of time", session_reset_by_team: () => "Session reset by the team", song_played: () => "A song was played by the team",
-  problem_found: (d) => `Problem: ${d.text || d.problem}`, problem_fixed: (d) => `Fixed: ${d.problem}`, command_finished: (d) => `iPad: ${d.note || d.command}`, command_failed: (d) => `iPad could not: ${d.note || d.command}`, price_change: (d) => `Price set to ${dollars(d.price_cents || 0)}`, new_code_given: () => "New code given", refunded: () => "Visit refunded (simulated)",
+  problem_found: (d) => `Problem: ${d.text || d.problem}`, problem_fixed: (d) => `Fixed: ${d.problem}`, command_finished: (d) => `iPad: ${d.note || d.command}`, command_failed: (d) => `iPad could not: ${d.note || d.command}`, price_change: (d) => `Price set to ${dollars(d.price_cents || 0)}`, new_code_given: () => "New code given",
+  ...refundEvents,
 };
 const words = (a) => (EVENTS[a.type] ? EVENTS[a.type](a.detail || {}) : `${a.type.startsWith("admin:") ? `${a.by_name || "Team"}: ` : ""}${a.type.replace("admin:", "").replace(/_/g, " ")}${a.detail?.command ? ` (${a.detail.command.replace(/_/g, " ")})` : ""}`) + (a.reason ? `. Why: ${a.reason}` : "");
 
@@ -22,10 +24,14 @@ export async function boothPage(box, { slug, tab, query }) {
   const body = h("div", { class: "a-stack" }), head = h("div"), send = (type) => act("/api/admin/command", { booth: slug, type }).then(refresh);
   const checks = (list) => h("ul", { class: "a-checks" }, list.map((c) => h("li", { "data-check": c.name }, h("b", {}, c.name), pill(...STATUS[c.status]), h("p", {}, c.text), h("small", {}, c.at ? `Last heard ${ago(c.at)}` : ""))));
   const problems = () => d.health.problems.map((p) => h("article", { class: "a-problem" }, h("h3", {}, p.what), h("p", {}, p.customers), h("p", {}, p.first), h("p", {}, h("a", { href: `#/booth/${slug}/location` }, "Who to call"))));
+  const kept = () => d.kept.length > 0 && h("section", { "data-kept": "" }, h("h3", {}, "Recordings kept on the iPad"),
+    h("p", { class: "a-soft" }, "Not sent after a day of trying. Each is still on the booth's iPad. Keep its page open, then retry."),
+    h("ul", { class: "a-list" }, d.kept.map((k) => h("li", { "data-take": k.take }, `Recording ${k.attempt_no}, ${when(k.started_at)}`))),
+    h("button", { class: "link-btn", type: "button", onclick: () => send("retry_uploads") }, "Retry stuck uploads"));
   const alerts = () => d.alerts.length > 0 && h("section", { "data-alerts": "" }, h("h3", {}, "Down and back alerts"), h("ul", { class: "a-list" }, d.alerts.map((a) => h("li", { "data-alert": a.status }, `${a.kind === "down" ? "Down alert" : "All-clear"} to ${a.name || SHORT[a.role]}: ${SENT[a.status]}${a.retry ? ", will try again" : ""}.`, h("small", {}, ` ${when(a.at)}`)))));
   const views = {
     overview: () => [h("dl", { class: "a-nums" }, [["Revenue", dollars(d.revenue_cents)], ["Sessions", String(d.sessions)], ["Price now", d.price_cents === null ? "Sample" : dollars(d.price_cents)], ["Live now", d.live_now || "Nothing"]].map(([k, v]) => h("div", { class: "a-num" }, h("dt", {}, k), h("dd", {}, h("b", {}, v))))),
-      h("p", {}, d.hours.some(Boolean) ? `Busiest hour in the last 30 days: ${new Date(2000, 0, 1, d.hours.indexOf(Math.max(...d.hours))).toLocaleTimeString("en-US", { hour: "numeric" })} (${d.booth.timezone.replace(/_/g, " ")})` : "No sessions in the last 30 days."), ...problems(), alerts(), clockLine(d.clock)],
+      h("p", {}, d.hours.some(Boolean) ? `Busiest hour in the last 30 days: ${new Date(2000, 0, 1, d.hours.indexOf(Math.max(...d.hours))).toLocaleTimeString("en-US", { hour: "numeric" })} (${d.booth.timezone.replace(/_/g, " ")})` : "No sessions in the last 30 days."), ...problems(), kept(), alerts(), clockLine(d.clock)],
     diagnostics: () => [checks(d.checks), !d.checks.length && h("p", {}, "This is a sample booth. There is nothing to check.")],
     fix: () => [...problems(), h("button", { class: "btn", type: "button", onclick: () => act("/api/admin/check", { booth: slug }).then(refresh) }, "Run full check"),
       d.last_run && h("section", { "data-run": "" }, h("h3", {}, `Last full check, ${ago(d.last_run.at)}`), checks(d.last_run.results)),
@@ -45,8 +51,24 @@ export async function boothPage(box, { slug, tab, query }) {
   function visits() {
     if (!d.visits.length) return h("p", {}, "No visits yet.");
     const canHelp = !d.booth.made_up && query().get("view") !== "sample" && d.me.role !== "hq_viewer"; // the server refuses these for a made-up visit and for a viewer
-    const help = async (v, action) => { const reason = await ask({ title: action === "refund" ? "Refund this visit" : "Give a new code", input: "Why", yes: "Continue" }); if (reason) act("/api/admin/order", { order: v.order_id, action, reason }).then(refresh); };
-    return h("ul", { class: "a-list", "data-visits": "" }, d.visits.map((v) => h("li", {}, h("b", {}, v.name || "Customer"), ` ${when(v.created_at)}, ${dollars(v.price_cents)}${v.status === "refunded" ? ", refunded" : ""}. ${v.code ? `Code ${v.code}, ` : "Code "}${String(v.code_state || "none").replace(/_/g, " ")}. ${v.takes} recording${v.takes === 1 ? "" : "s"}. ${v.email || ""}`,
+    const help = async (v, action) => {
+      const body = { order: v.order_id, action };
+      if (action === "refund") {
+        const asked = await refundAsk(v, ask);
+        if (!asked) return;
+        if (asked.error) return toast(asked.error, true);
+        Object.assign(body, asked);
+        body.request_key = crypto.randomUUID(); // one per refund meant: pressing Yes again sends this same one
+      }
+      const reason = await ask({ title: action === "refund" ? "Refund this visit" : "Give a new code", input: "Why", yes: "Continue" });
+      if (reason) act("/api/admin/order", { ...body, reason }).then(refresh);
+    };
+    const moneyBack = (v) => [
+      v.status === "refunded" || v.refunded_cents > 0 ? `, ${v.status === "refunded" ? "refunded" : `${dollars(v.refunded_cents)} refunded`}${v.payment_kind === "stripe_test" ? "" : " (SIMULATED)"}` : "",
+      ["requested", "unknown", "pending"].includes(v.refund_state) ? ", refund on its way, not confirmed" : "",
+      v.refund_state === "failed" ? ", last refund did not go through" : "",
+    ].join("");
+    return h("ul", { class: "a-list", "data-visits": "" }, d.visits.map((v) => h("li", {}, h("b", {}, v.name || "Customer"), ` ${when(v.created_at)}, ${dollars(v.price_cents)}${moneyBack(v)}. ${v.code ? `Code ${v.code}, ` : "Code "}${String(v.code_state || "none").replace(/_/g, " ")}. ${v.takes} recording${v.takes === 1 ? "" : "s"}. ${v.email || ""}`,
       canHelp && h("div", { class: "a-row" }, h("button", { class: "link-btn", type: "button", onclick: () => help(v, "new_code") }, "New code"), v.take && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: v.take, action: "resend" }).then(refresh) }, "Resend song"), d.me.role === "hq_owner" && v.status === "paid" && h("button", { class: "link-btn", type: "button", onclick: () => help(v, "refund") }, "Refund"), h("button", { class: "link-btn", type: "button", onclick: () => follow(v.order_id) }, "What happened")))));
   }
   function draw() {

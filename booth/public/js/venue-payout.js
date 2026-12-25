@@ -1,4 +1,5 @@
-// Get paid, SIMULATED. On the real product CONNECT YOUR BANK opens Stripe's own page; here a labelled stand-in asks for nothing.
+// Get paid. With a Stripe test key the button opens Stripe's own setup page (test mode); with no key a labelled stand-in asks for
+// nothing. Payouts are simulated either way.
 import { api, h, money, post } from "/js/common.js";
 
 const LABEL = { not_connected: "Not connected", more_info_needed: "More information needed", ready: "Ready", paid: "Paid", failed: "Failed" };
@@ -23,6 +24,16 @@ export function startPayout(root, { say }) {
   const btn = (text, onclick, ghost) => h("button", { type: "button", class: ghost ? "btn btn-ghost" : "btn", onclick }, text);
   const row = (label, text, name) => h("div", {}, h("dt", {}, label), h("dd", { "data-money": name }, text));
 
+  // Stripe's own page: the link is made on the press, works once, and is never shown or sent anywhere else.
+  async function toStripe() {
+    if (busy) return;
+    busy = true; say(msg, "Opening Stripe's test setup page.");
+    const r = await post("/api/connect/onboard", { result: "start" });
+    busy = false;
+    if (r.ok && r.url) location.assign(r.url);
+    else say(msg, r.message || "That did not go through. Check the internet and try again.", true);
+  }
+
   function onboard() {
     onboarding = true; shown = null;
     const title = h("h3", { tabindex: "-1" }, "SIMULATED STRIPE ONBOARDING");
@@ -39,16 +50,18 @@ export function startPayout(root, { say }) {
     if (key === shown) return; // nothing changed: leave the buttons alone
     shown = key;
     const live = r.view === "live";
+    const stripe = r.mode === "stripe_test";
     body.classList.remove("v-sim");
     body.replaceChildren(
       h("p", {}, h("b", { "data-connect-state": r.state }, LABEL[r.state]), `. ${r.message}`),
       h("dl", { class: "v-money" }, row("Available", money(r.available_cents), "available"), row("On the way", money(r.on_the_way_cents), "on-the-way"), row("Paid out", money(r.paid_out_cents), "paid-out")),
       ...(r.bank ? [h("p", { class: "v-small" }, `${r.bank.name}, ending ${r.bank.last4}. Next payout date: ${r.next_payout} (simulated), or pay out now.`)] : []),
-      ...(live && !r.connected ? [btn(r.state === "more_info_needed" ? "Finish connecting your bank" : "Connect your bank", onboard)] : []),
+      ...(stripe && r.connected ? [h("p", { class: "v-small" }, `Stripe test account. Next payout date: ${r.next_payout} (simulated), or pay out now.`)] : []),
+      ...(live && !r.connected ? [btn(r.state === "more_info_needed" ? "Finish connecting your bank" : stripe ? "Connect your bank (Stripe test)" : "Connect your bank", stripe ? toStripe : onboard)] : []),
       ...(live && r.connected ? [
         h("button", { type: "button", class: "btn", disabled: r.available_cents === 0, onclick: () => act("/api/connect/payout", {}, "Payout sent. It lands in a few seconds.") }, "Pay out now"),
         h("details", {}, h("summary", {}, "Test controls"), btn("Try a payout that fails", () => act("/api/connect/payout", { fail: true }, "Sent. This one will come back."), true),
-          btn("Disconnect the test bank", () => act("/api/connect/onboard", { result: "disconnect" }, "Disconnected."), true))] : []),
+          btn(stripe ? "Disconnect the test account" : "Disconnect the test bank", () => act("/api/connect/onboard", { result: "disconnect" }, "Disconnected."), true))] : []),
       h("ul", { class: "v-small" }, r.payouts.map((p) => h("li", {}, `${ROW[p.state]}: ${money(p.amount_cents)}${p.failure_reason ? `. ${p.failure_reason}` : ""}`))));
   }
 

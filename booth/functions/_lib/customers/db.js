@@ -41,13 +41,19 @@ export async function songsOf(env, email) {
 // What stops an erase: something paid for and not yet used, or a payment page that could still take money.
 export async function holdsOf(env, email, now) {
   const code = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM access_codes c JOIN orders o ON o.id = c.order_id
-     WHERE lower(o.customer_email) = ?1 AND o.is_sample = 0 AND o.status = 'paid' AND c.state IN ('unused', 'door_opened', 'active') AND (c.expires_at IS NULL OR c.expires_at > ?2)`,
+    `SELECT COUNT(*) AS n FROM access_codes c JOIN orders_now o ON o.id = c.order_id
+     WHERE lower(o.customer_email) = ?1 AND o.is_sample = 0 AND o.status_now = 'paid' AND c.state IN ('unused', 'door_opened', 'active') AND (c.expires_at IS NULL OR c.expires_at > ?2)`,
   ).bind(email, now).first();
   const pay = await env.DB.prepare(
     "SELECT COUNT(*) AS n FROM checkouts WHERE lower(customer_email) = ?1 AND is_sample = 0 AND state = 'open' AND stripe_session_id IS NOT NULL AND expires_at > ?2",
   ).bind(email, now).first();
-  return [...(Number(code.n) ? ["unused_session"] : []), ...(Number(pay.n) ? ["open_payment"] : [])];
+  // Money still moving: the order has to keep its email until the refund or the dispute has an answer.
+  const moving = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM orders o WHERE lower(o.customer_email) = ?1 AND o.is_sample = 0
+       AND (EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.state IN ('requested', 'pending', 'unknown'))
+         OR EXISTS (SELECT 1 FROM disputes d WHERE d.order_id = o.id AND d.state = 'open'))`,
+  ).bind(email).first();
+  return [...(Number(code.n) ? ["unused_session"] : []), ...(Number(pay.n) ? ["open_payment"] : []), ...(Number(moving.n) ? ["money_moving"] : [])];
 }
 
 export async function holdsAnything(env, email) {
@@ -121,9 +127,9 @@ export async function blankPerson(env, { job, orderIds, email_hash, now }) {
 // ---- the list ----
 // One line per address, built from the orders themselves: there is no second store of contacts to fall out of step.
 const PEOPLE = (venueClause, having) => `SELECT lower(o.customer_email) AS email, MAX(o.customer_name) AS name, COUNT(*) AS visits,
-    SUM(CASE WHEN o.status = 'paid' THEN o.price_cents ELSE 0 END) AS cents, MAX(o.created_at) AS last_at,
+    SUM(o.net_gross_cents) AS cents, MAX(o.created_at) AS last_at,
     MAX(CASE WHEN EXISTS (SELECT 1 FROM consents k WHERE k.order_id = o.id AND k.kind = 'marketing' AND k.given = 1) THEN 1 ELSE 0 END) AS offers
-  FROM orders o WHERE o.customer_email IS NOT NULL AND o.customer_email <> '' AND o.is_sample = ?1 ${venueClause}
+  FROM orders_now o WHERE o.customer_email IS NOT NULL AND o.customer_email <> '' AND o.is_sample = ?1 ${venueClause}
   GROUP BY lower(o.customer_email) ${having} ORDER BY last_at DESC, email ASC LIMIT 5000`;
 
 export async function allCustomers(env, sample) {

@@ -5,15 +5,18 @@ import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { allCustomers, offerCustomers, pendingJobs } from "../../_lib/customers/db.js";
 import { erasePerson } from "../../_lib/customers/erase.js";
+import { settleMissing } from "../../_lib/money/settle.js";
 
 const HELD = {
   unused_session: "They have a paid session that is not used yet. Use it or refund it first.",
   open_payment: "A payment page is still open for this email. Wait for it to close.",
+  money_moving: "A refund or a payment dispute for this email is not finished yet. Try again once it is.",
 };
 
 // A look-only account gets no address, as on every other headquarters screen.
 const get = hqGet(async ({ env, acct, sample }) => {
   const addr = (email) => (acct.role === "hq_viewer" ? null : email);
+  await settleMissing(env);
   return json({
     ok: true,
     role: acct.role,
@@ -25,6 +28,7 @@ const get = hqGet(async ({ env, acct, sample }) => {
 const post = hqPost(async ({ env, acct, body, now }) => {
   if (body.action === "export") {
     if (acct.role !== "hq_owner") return refuse("owner_only", 403, "Only an owner can download the list.");
+    await settleMissing(env);
     const rows = await offerCustomers(env, 0);
     await note(env, acct, "customer_export", null, { detail: { people: rows.length } });
     return json({ ok: true, rows });

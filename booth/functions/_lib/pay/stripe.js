@@ -1,7 +1,8 @@
 // Stripe, test keys only (the guard refuses anything else before a route runs). Two ways to pay share one road:
-//   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook
+//   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook (a bar's account: /api/stripe/connect-webhook)
 //   simulated    no key yet: this server writes the same kind of event and signs it with its own secret
 // Both events go through verifySignature() and fulfil(). Docs: docs.stripe.com/webhooks/signature, docs.stripe.com/api/checkout/sessions
+import { testSecretKey } from "../core/guard.js";
 import { safeEqual, sha256Hex } from "../core/http.js";
 
 const TOLERANCE_SECONDS = 300;
@@ -30,14 +31,47 @@ export async function verifySignature(payload, header, secret, now = new Date())
   return false;
 }
 
+// Every other Stripe call. A key that is not a test key throws before anything is sent; otherwise it never throws: no answer is
+// status 0, which every caller treats as "unknown", never as done.
+export async function stripeRequest(env, method, path, { form, idempotencyKey } = {}) {
+  const key = testSecretKey(env);
+  try {
+    const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${key}`,
+        ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}),
+        ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+      },
+      body: form ? form.toString() : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
+    const body = await res.json().catch(() => null);
+    return { ok: res.ok && body !== null, status: res.status, body };
+  } catch {
+    return { ok: false, status: 0, body: null };
+  }
+}
+
+// True only when Stripe says this page can no longer take money. No answer is not a yes.
+export async function expireCheckoutSession(env, session_id) {
+  const r = await stripeRequest(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(session_id)}/expire`);
+  return r.ok && r.body.status === "expired";
+}
+
 export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here }) {
   const back = new URL(`/pay/${slug}`, origin);
   back.searchParams.set("checkout", checkout.id);
   if (here) back.searchParams.set("here", "1");
+  const cancel = new URL(back);
+  cancel.searchParams.delete("checkout");
+  cancel.searchParams.set("release", checkout.id);
   const form = new URLSearchParams({
     mode: "payment",
     success_url: `${back}&paid=1`,
-    cancel_url: String(back),
+    cancel_url: String(cancel),
+    // Stripe stops taking money when this guest's place in the line stops being held.
+    expires_at: String(Math.floor(Date.parse(checkout.expires_at) / 1000)),
     client_reference_id: checkout.id,
     customer_email: checkout.customer_email,
     "metadata[checkout_id]": checkout.id,
@@ -49,7 +83,7 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
   const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+      authorization: `Bearer ${testSecretKey(env)}`,
       "content-type": "application/x-www-form-urlencoded",
       "idempotency-key": await sha256Hex(form.toString()), // the same tap twice is one Stripe page
     },

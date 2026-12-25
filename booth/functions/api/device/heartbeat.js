@@ -8,6 +8,7 @@ import { recordEvent } from "../../_lib/core/events.js";
 import { json, newId, readJson, sha256Hex } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { requireIntSetting } from "../../_lib/core/settings.js";
+import { settleBooth } from "../../_lib/door/line.js";
 import { COMMAND_MINUTES, clearedBy } from "../../_lib/admin/commands.js";
 import { beatFiles, checkinsSince, clearSims, expireCommands, finishCommand, lastForDevice, takeCommands } from "../../_lib/health/db.js";
 
@@ -35,6 +36,12 @@ async function post({ request, env }) {
   if (kind === "closing" && pageOf(details)) {
     const last = await lastForDevice(env, device.id);
     if (last && last.kind === "heartbeat" && pageOf(last.details) && pageOf(last.details) !== pageOf(details)) return json({ ok: true, ignored: "another_page_is_open" });
+  }
+  // Looked at before this check-in is written: a silence nobody was watching is still made good now, and the next look closes it.
+  try {
+    await settleBooth(env, { id: device.booth_id, venue_id: device.venue_id }, at);
+  } catch (e) {
+    console.error("HEARTBEAT_SETTLE_FAILED", String(e?.message || e));
   }
   await insertCheckin(env, { id: newId("chk"), booth_id: device.booth_id, device_id: device.id, kind, app_version: version, details, now, is_sample: device.is_sample });
 

@@ -76,12 +76,14 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/device/pair` | POST | gate or acct | P0 | built: returns a device token once; only its hash is stored |
 | `/api/device/heartbeat` | POST | Bearer device token | P0 | built: records a check-in for the token's own booth; 401 unknown/revoked/inactive, 400 bad kind or version, 413 over 4096 bytes of details |
 | `/pay/<booth>` (`?here=1` on the booth's iPad) | GET page | gate or pass `b` | P1 | built |
-| `/api/checkout/open` `{booth}` | POST | gate or pass `b` | P1 | built: locks the price in a `checkouts` row; 409 `booth_down` or `sales_paused` |
+| `/api/checkout/open` `{booth}` | POST | gate or pass `b` | P1 | built: locks the price in a `checkouts` row; 409 `booth_down`, `sales_paused` or `line_full` |
 | `/api/checkout/promo` `{checkout, code}` | POST | gate or pass `b` | P1 | built: a `promo_codes` row; 404 `promo_unknown` |
-| `/api/checkout/pay` `{checkout, name, email, consents, here?}` | POST | gate or pass `b` | P1 | built: answers `next`: `code` ($0), `stripe` (+`url`) or `simulate` |
+| `/api/checkout/pay` `{checkout, name, email, consents, here?}` | POST | gate or pass `b` | P1 | built: takes the guest's place in the line, then answers `next`: `code` ($0), `stripe` (+`url`) or `simulate`; 409 `line_full` (nothing charged) or `payment_open` (an earlier payment page could not be closed) |
 | `/api/checkout/simulate` `{checkout}` | POST | gate or pass `b` | P1 | built: only while no Stripe key exists |
-| `/api/checkout/status?checkout=` | GET | gate or pass `b` | P1 | built: the code, its state, `people_ahead`, `busy` |
-| `/api/stripe/webhook` | POST | Stripe signature | P1 | built: 400 `bad_signature`, `amount_mismatch`, `live_event_refused`; 503 `webhook_unconfigured` |
+| `/api/checkout/status?checkout=` | GET | gate or pass `b` | P1 | built: the code, its state, `people_ahead`, `wait_minutes` (an estimate, always shown as "about"), `busy`, the order's `refunds` and what a lost turn may do (`remedy`) |
+| `/api/checkout/remedy` `{checkout, choose}` | POST | gate or pass `b` | money | built: `new_code` (one replacement per order) or `refund` (only after a make-good); the order comes from the checkout id; 409 `not_offered` or `not_paid` |
+| `/api/stripe/webhook` | POST | Stripe signature | P1 | built: payments, refunds and disputes; 400 `bad_signature`, `amount_mismatch`, `live_event_refused`; 503 `webhook_unconfigured` |
+| `/api/stripe/connect-webhook` | POST | Stripe signature (its own secret) | money | built: `account.updated` from connected (test) accounts |
 | `/api/door/state?booth=` | GET | gate | P1 | built: `state` idle, occupied, finishing or down; price, contest, health, `pay_url` (the QR) |
 | `/api/door/unlock` `{booth, code}` | POST | gate | P1 | built: 403 invalid, 410 expired, 409 occupied, 429 `cooldown` |
 | `/api/session/current?booth=` | GET | gate | P2 | built: `phase` none, door_opened or active; takes, beats, limits |
@@ -101,6 +103,21 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/admin`, `/admin/demo`, `/api/admin/*`, `/api/demo` | | hq (viewer read-only) | P5 | built: see "Headquarters" |
 
 Front-end stub the owner replaces: `public/js/venue-contest.js` (P4).
+
+## Money, the line and lost turns (migration 0800)
+
+TEST only. A live key is refused by its prefix wherever a key is read. No real money moves in this build.
+
+- **One ledger.** Every total (the bar's share, headquarters, refunds) comes from the append-only `ledger` table. Only `functions/_lib/money/db.js` writes to it, and each row has a unique `ref`, so a repeated event adds nothing. A row holds `gross_cents`, `fee_cents`, `venue_cents` and `platform_cents`. Orders made before the ledger existed are read into it once.
+- **Payments webhook** (`/api/stripe/webhook`, `STRIPE_WEBHOOK_SECRET`): `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`. **Connected accounts webhook** (`/api/stripe/connect-webhook`, `STRIPE_CONNECT_WEBHOOK_SECRET`): `account.updated`. A test payment is booked only from the signed webhook. The secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET` are not set yet, so everything runs on the labelled simulated path.
+- **Refunds.** A refund says `refunded` only when the card company says it succeeded. Until then it says it is not confirmed, and it is sent again with the same idempotency key from the pay page or headquarters. Two presses make one refund, and it can never be larger than what is left. A dispute or an open refund holds the person's delete request (`erase_jobs.state` stays `pending`).
+- **The line.** `line_max` (10) is the most people a booth takes at once, counted when the guest presses Pay, so two people cannot take the last place. The wait is `line_minutes` times the people ahead and always says "about". One "your turn" email per code, only to someone who had to wait; in this build email reaches team addresses only.
+- **A broken booth** (silent, closed, or a blocked microphone on the iPad) pauses waiting clocks. Once it has lasted, each paid order that has not started gets one make-good per outage: a new code, or the guest picks a refund on the pay page (offered until they have sung). Failing payments alone do not count, because a paid guest can still sing.
+- **One replacement.** A code that ran out, or a turn that ended with no song saved, gets one new code per order, from the guest's own pay page, within `replacement_hours` (24) of the order. The database refuses a second (`remedies` is unique per order and incident).
+
+## Uploads
+
+Every take is saved on the iPad first. A file that has failed for a whole day stops being sent, stays on the iPad, and the check-in lists it: the booth's admin page shows "Recordings kept on the iPad" with a Retry button. A file the server can never take (400, 404, 413) is kept for a day and then dropped.
 
 ## Money, codes and sessions (P1, P2)
 
@@ -140,7 +157,7 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 | `/api/venue/contest` `{name, prompt, prize, ends}` or `{end}` | POST | owner, manager | the quick contest; 409 `already_live`; 400 `real_prize_refused` |
 | `/api/venue/song?take=&view=` | GET | owner, manager | plays a PUBLIC song of this bar; a private one is 404 |
 | `/api/connect?view=` | GET | owner only | available, on the way, paid out, the bank's state |
-| `/api/connect/onboard` `{result}`, `/api/connect/payout` `{fail?}` | POST | owner only | SIMULATED; no Stripe call exists here |
+| `/api/connect/onboard` `{result}`, `/api/connect/payout` `{fail?}` | POST | owner only | with a test key, onboarding opens a Stripe TEST connected account; with none it is SIMULATED. Payouts are SIMULATED either way |
 
 - **Sessions = paid orders**, so a FREETEST or brand-paid session counts as one session and $0. Totals read the split saved on each order. "Top Barz's share" is before card fees unless the bar pays them.
 - **Live and sample** are two views of the same queries; each query takes `sample` as its own argument. P5's `scripts/sample.mjs` fills the sample side.
@@ -161,12 +178,12 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 | `/api/admin/booth?slug=&visit=` | GET | hq | health, checks, commands, timeline, visits (a viewer gets no email and no code); `visit` is an order id and answers that one visit's whole timeline, however old |
 | `/api/admin/check` `{booth}` | POST | owner, support | RUN FULL CHECK, kept in `diagnostic_runs` |
 | `/api/admin/command` `{booth, type, confirmed?}` | POST | owner, support | the fixed list in `_lib/admin/commands.js`; 409 `confirm_first`, `someone_inside`, `booth_in_use` |
-| `/api/admin/order` `{order, action, reason, confirmed?}` | POST | owner, support | `new_code`; `refund` is owner only and SIMULATED |
+| `/api/admin/order` `{order, action, reason, confirmed?}` | POST | owner, support | `new_code`; `refund` is owner only: a Stripe TEST refund when the order was paid with a test card, otherwise SIMULATED |
 | `/api/admin/songs`, `/song` `{take, action}`, `/listen` `{take, reason}`, `/audio` | | hq (writes: owner, support) | a private song plays only after a reason from the list is written down; the link lasts 10 minutes for that account |
 | `/api/admin/locations`, `/location` `{booth, details | hours | contact | repair}` | | hq (writes: owner, support) | contacts, details, opening hours, repairs; a Wi-Fi password is refused |
 | `/api/demo` | GET, POST `{action}` | hq (reset: owner) | `reset`, `sample_load`, `sample_clear`, `simulate`, `contest`, `votes`, `challenge`; each asks the test-mode guard again |
 
-- **One health rule**: `functions/_lib/health/rules.js`. Worked out when someone looks, and every 5 minutes by the clock; looking also opens and closes `incidents`, one alert per problem. Test mode checks in every 10 seconds and is Down after 60 (`health_rules.test_mode` in the seed file).
+- **One health rule**: `functions/_lib/health/rules.js`. Worked out when someone looks, when the iPad checks in, and on staging every 5 minutes by the clock (production has no clock); looking also opens and closes `incidents`, one alert per problem. Test mode checks in every 10 seconds and is Down after 60 (`health_rules.test_mode` in the seed file).
 - **A booth page that closes says so** and the booth is Down at once. Going to the iPad's own pay page is not closing: that page keeps checking in. A late goodbye from a page that was reloaded is ignored.
 - **The clock** (`clock/worker.js`, migration 0620). `/api/clock/tick` answers only the bearer `BOOTH_CLOCK_TOKEN` (made by `booth-deploy.yml` on each staging deploy; 401 wrong, 503 unset). A booth that cannot be checked makes the run answer 500 and is named; the booth's admin page shows when the clock last ran and says when it has not. Anything timed hangs on this one call.
 - **Down and back alerts** (`functions/_lib/health/alerts.js`). A booth that cannot serve opens one outage: one email to each person responsible, and one all-clear when it serves again, however many pages or clock runs look. A failed send is tried again by the clock for 24 hours and shows on the booth's page. In test mode mail reaches team accounts only. **An outage is always written down; the email waits until it is worth sending** (`hours.js`, table `venue_hours`, migration 0700; set on the location's card under Set opening hours for alerts, in the bar's own time). With hours set: nothing outside them or in the first 15 minutes after opening, and a page closed by hand in the last hour is the night ending. With no hours set: a booth that went silent is reported, a page closed by hand only after it has been closed for 24 hours. An outage that began outside hours is mailed once the bar is open and the booth is still down. "Back" goes only to someone who was sent "down".
@@ -200,7 +217,7 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 ## Looking after customers (migration 0710)
 
 - **Lost song (`/lost`).** The singer types the email they paid with; a 6-digit code is mailed to it. The answer is the same whether or not the address has anything here. A code lasts `lost_code_minutes` (10), allows `lost_code_tries` (5) wrong tries and works once; at most `lost_codes_per_address_hour` (3) and `lost_codes_per_network_hour` (10). The code is stored signed, the address and network hashed. If mail cannot be sent the page says so (503 `mail_down`). The right code sets `booth_me` for 30 minutes and lists that address's own songs, each with a fresh private link; "Done on this phone" clears it.
-- **Delete my details.** From the same page, in two presses. Removes the person's recordings, song pages, contest entries and the votes on them, and their name and email. Payment records stay (amount, date, ticked boxes) with no name or email. It waits (409) while a paid session is unused or a payment page is still open. A half-finished delete is `erase_jobs.status = 'pending'`: the clock tries it again and nobody is told it is finished until it is.
+- **Delete my details.** From the same page, in two presses. Removes the person's recordings, song pages, contest entries and the votes on them, and their name and email. Payment records stay (amount, date, ticked boxes) with no name or email. It waits (409) while a paid session is unused or a payment page is still open. A half-finished delete is `erase_jobs.state = 'pending'`: the clock tries it again and nobody is told it is finished until it is.
 - **Headquarters (`/admin`, Customers).** Owners and support see each address with a visit and any unfinished delete; a viewer sees names and counts with no address. Owners and support can delete with a written reason; only an owner can download the list, and the download holds only people who ticked the offers box. Every download and delete is in the activity log.
 - **The bar (`/venue`, Customers).** A bar owner sees and downloads only their own bar's visitors who ticked the offers box. Bar staff see none of it.
 - **Not covered.** A contest flyer is the bar's and is not removed by a customer's delete. Production has no clock, so an unfinished delete there is retried only when the person or headquarters presses Delete again.

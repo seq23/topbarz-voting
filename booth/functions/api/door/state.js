@@ -25,7 +25,7 @@ async function get({ request, env }) {
     ok: true, state, inside: line.inside ? line.inside.state : null, waiting: line.waiting.length,
     booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name, device_mode: booth.device_mode },
     price_cents: (await quote(env, await payBooth(env, booth.slug), now)).price_cents, sales_paused: booth.sales_paused === 1,
-    health, payments: paymentsMode(env), contest: contest || null, pay_url: `${url.origin}/pay/${booth.slug}?pass=${pass}`,
+    health: { state: health.state, reason: health.reason }, payments: paymentsMode(env), contest: contest || null, pay_url: `${url.origin}/pay/${booth.slug}?pass=${pass}`,
   });
 }
 

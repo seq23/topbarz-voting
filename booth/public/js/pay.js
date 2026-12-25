@@ -67,7 +67,7 @@ function form(o) {
     const r = await post("/api/checkout/pay", { checkout: o.checkout.id, name: name.value, email: email.value, consents: Object.fromEntries(ticks.map((t) => [t.kind, t.box.checked])), here });
     button.disabled = false;
     if (!r.ok) {
-      if (["booth_down", "sales_paused", "checkout_expired"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
+      if (["booth_down", "sales_paused", "line_full", "checkout_expired"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
       return say(r.message || (r.status === 0 ? "No internet. Try again." : "That did not go through. Try again."));
     }
     if (r.next === "stripe") location.assign(r.url);
@@ -77,7 +77,7 @@ function form(o) {
   const ahead = o.people_ahead;
   draw(h("div", { class: "pay-head" }, h("h1", { class: "shell-title" }, o.booth.venue_name), priceLine),
     h("p", { class: "door-line" }, `${o.total_attempts} tries at a ${o.recording_seconds}-second song. Keep your favorite.`),
-    ahead > 0 && h("p", { class: "notice" }, `${ahead} ${ahead === 1 ? "person is" : "people are"} ahead of you. Your code waits for your turn.`),
+    ahead > 0 && h("p", { class: "notice" }, `${ahead} ${ahead === 1 ? "person is" : "people are"} ahead of you: about ${o.wait_minutes} minutes. Your code waits for your turn.`),
     o.contest && h("div", { class: "contest" }, h("p", { class: "eyebrow" }, "Contest on now"), h("p", { class: "contest-name" }, o.contest.name), o.contest.prompt && h("p", {}, o.contest.prompt), h("p", { class: "muted" }, `Prize: ${o.contest.prize_text}`)),
     f, here && h("a", { class: "link-btn", href: `/booth/${slug}` }, "Back to the door"));
 }
@@ -106,33 +106,59 @@ function watch(id) {
     const s = await api(`/api/checkout/status?checkout=${encodeURIComponent(id)}`);
     if (over) return;
     if (s.ok) {
-      const key = JSON.stringify([s.checkout.state, s.code]);
-      if (key !== last) { last = key; codeScreen(s); }
+      const key = JSON.stringify([s.checkout.state, s.code, s.refunds, s.remedy, s.booth_down]);
+      if (key !== last) { last = key; codeScreen(s, id); }
     } else if (s.status === 404 || s.status === 403) { stopWatching(); return stopped(s.message || "This checkout was not found."); }
     timer = setTimeout(ask, 2000);
   };
   ask();
 }
 
-function codeScreen(s) {
+// A lost turn fixes itself: the guest's own buttons (decision 18). The server decides again when one is pressed.
+function fix(id, choose, label, again) {
+  const error = h("p", { class: "form-error", role: "alert", hidden: true });
+  const button = h("button", { class: `btn btn-huge${choose === "refund" ? " btn-ghost" : ""}`, type: "button", "data-fix": choose }, label);
+  button.addEventListener("click", async () => {
+    // Money back cannot be undone, so it takes two taps.
+    if (again && button.textContent !== again) return (button.textContent = again);
+    button.disabled = true;
+    error.hidden = true;
+    const r = await post("/api/checkout/remedy", { checkout: id, choose });
+    if (r.ok) return;
+    error.textContent = r.message || "That did not reach us. Try again.";
+    error.hidden = false;
+    button.disabled = false;
+  });
+  return [button, error];
+}
+
+function codeScreen(s, id) {
   if (s.checkout.state !== "paid") return draw(title(s.booth.venue_name), h("p", { class: "door-line", role: "status" }, "Waiting for your payment to be confirmed. Keep this page open."),
-    h("a", { class: "link-btn", href: `/pay/${slug}${here ? "?here=1" : ""}` }, "Start again"));
+    h("a", { class: "link-btn", href: `/pay/${slug}?${new URLSearchParams({ release: id, ...(here ? { here: "1" } : {}) })}` }, "Start again"));
   const c = s.code;
+  const fixes = s.remedy || {};
+  const refund = fixes.can_refund && fix(id, "refund", "Give me my money back instead", `Tap again for ${money(s.checkout.price_cents)} back. Your code stops.`);
+  const back = (s.refunds || []).map((r) => h("p", { class: "notice", "data-refund": r.state, role: "status" }, `${money(r.amount_cents)}: ${r.message}`));
   if (c.state === "unused") {
     const until = c.expires_at && new Date(c.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return draw(title(s.booth.venue_name),
       h("p", { class: "door-line" }, "YOUR DOOR CODE"), h("p", { class: "code", "data-code": "" }, c.value),
-      h("p", { class: "door-line" }, c.busy ? `Someone is inside. ${c.people_ahead > 1 ? `${c.people_ahead} people are` : "1 person is"} ahead of you, and your code waits for your turn.` : c.people_ahead > 0 ? "The booth is free. Jump in now." : until ? `It is your turn. Use it by ${until}.` : "It is your turn."),
-      here ? h("button", { class: "btn btn-huge", type: "button", onclick: () => { sessionStorage.setItem("booth.code", c.value); location.assign(`/booth/${slug}`); } }, "Enter the booth") : h("p", { class: "muted" }, "Tap I HAVE A CODE on the booth and type it in. It works once."));
+      fixes.made_good && h("p", { class: "notice", "data-made-good": "", role: "status" }, "The booth broke down, so here is a new code. Any earlier code no longer works."),
+      s.booth_down ? h("p", { class: "door-line", "data-booth-down": "" }, "The booth is down right now. Your turn is saved: your code's clock waits until it is back.") : h("p", { class: "door-line" }, c.busy ? `Someone is inside. ${c.people_ahead > 1 ? `${c.people_ahead} people are` : "1 person is"} ahead of you: about ${c.wait_minutes} minutes. Your code waits for your turn.` : c.people_ahead > 0 ? "The booth is free. Jump in now." : until ? `It is your turn. Use it by ${until}.` : "It is your turn."),
+      here && !s.booth_down ? h("button", { class: "btn btn-huge", type: "button", onclick: () => { sessionStorage.setItem("booth.code", c.value); location.assign(`/booth/${slug}`); } }, "Enter the booth") : h("p", { class: "muted" }, "Tap I HAVE A CODE on the booth and type it in. It works once."), refund, back);
   }
   const say = { door_opened: "THE DOOR IS OPEN. STEP INSIDE.", active: "YOU ARE IN. HAVE FUN.", used: "THANKS FOR JUMPING IN THE BOOTH.", expired: "CODE EXPIRED. ASK THE TEAM FOR HELP.", refunded: "THIS SESSION WAS REFUNDED.", cancelled: "THIS SESSION WAS CANCELLED." };
-  draw(title(s.booth.venue_name), h("p", { class: "door-big" }, say[c.state] || "ASK THE TEAM FOR HELP."));
+  if (fixes.can_replace) {
+    const lostTurn = c.state === "expired" ? "YOUR CODE RAN OUT." : "YOUR TURN ENDED WITH NO SONG SAVED.";
+    return draw(title(s.booth.venue_name), h("p", { class: "door-big" }, lostTurn), h("p", { class: "door-line" }, "You can have one new code for this order. No charge."), fix(id, "new_code", "Get my new code"), refund, back);
+  }
+  draw(title(s.booth.venue_name), h("p", { class: "door-big" }, say[c.state] || "ASK THE TEAM FOR HELP."), refund, back);
 }
 
 const known = q.get("checkout");
 if (known) watch(known);
 else {
-  const o = await post("/api/checkout/open", { booth: slug });
+  const o = await post("/api/checkout/open", { booth: slug, ...(q.get("release") ? { release: q.get("release") } : {}) });
   if (!o.ok) stopped(o.message || (o.status === 0 ? "No internet. Try again." : "The pay page did not open. Try again."), o.venue_name);
   else form(o);
 }

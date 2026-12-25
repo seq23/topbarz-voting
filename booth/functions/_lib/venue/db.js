@@ -1,5 +1,6 @@
 // SQL for the bar's dashboard. Every statement runs through scopedDb, so the venue is always ?1 from the signed session. Every read of
 // sales, songs, contests or payouts takes `sample` (0 or 1) as its own argument: live and sample rows can never be added together.
+import { earnedSql } from "../money/db.js";
 import { scopedDb } from "../core/db.js";
 
 const flag = (sample) => { if (sample !== 0 && sample !== 1) throw new Error("VENUE_NEEDS_SAMPLE"); return sample; };
@@ -10,27 +11,29 @@ export const venueRow = (env, s) =>
 
 // ── Money and sessions. The split is what was SAVED on each order at sale time, never today's setting. ──
 export const salesSince = (env, s, sample, since) => scopedDb(env, s).first(
-  `SELECT COUNT(*) AS sessions, COALESCE(SUM(price_cents), 0) AS sales_cents, COALESCE(SUM(venue_cents), 0) AS venue_cents,
-          COALESCE(SUM(CASE WHEN fee_payer = 'venue' THEN fee_cents ELSE 0 END), 0) AS venue_fee_cents,
-          COALESCE(SUM(price_cents - venue_cents - CASE WHEN fee_payer = 'venue' THEN fee_cents ELSE 0 END), 0) AS platform_cents
-   FROM orders WHERE venue_id = ?1 AND is_sample = ?2 AND status = 'paid' AND created_at >= ?3`, flag(sample), since);
+  `SELECT COALESCE(SUM(status_now = 'paid'), 0) AS sessions, COALESCE(SUM(net_gross_cents), 0) AS sales_cents, COALESCE(SUM(net_venue_cents), 0) AS venue_cents,
+          COALESCE(SUM(CASE WHEN fee_payer = 'venue' THEN net_fee_cents ELSE 0 END), 0) AS venue_fee_cents,
+          COALESCE(SUM(net_gross_cents - net_venue_cents - CASE WHEN fee_payer = 'venue' THEN net_fee_cents ELSE 0 END), 0) AS platform_cents
+   FROM orders_now WHERE venue_id = ?1 AND is_sample = ?2 AND created_at >= ?3`, flag(sample), since);
 
 export const sponsorSince = (env, s, sample, since) => scopedDb(env, s).all(
   "SELECT label, SUM(amount_cents) AS amount_cents FROM sponsorship_lines WHERE venue_id = ?1 AND is_sample = ?2 AND created_at >= ?3 GROUP BY label ORDER BY label LIMIT 10", flag(sample), since);
 
 export const salesByUtcHour = (env, s, sample, since) => scopedDb(env, s).all(
-  "SELECT substr(created_at, 1, 13) AS hour, COUNT(*) AS n FROM orders WHERE venue_id = ?1 AND is_sample = ?2 AND status = 'paid' AND created_at >= ?3 GROUP BY 1", flag(sample), since);
+  "SELECT substr(created_at, 1, 13) AS hour, COUNT(*) AS n FROM orders_now WHERE venue_id = ?1 AND is_sample = ?2 AND status_now = 'paid' AND created_at >= ?3 GROUP BY 1", flag(sample), since);
 
 // The feed is read from the facts themselves (orders, songs, entries), so it can never say something the totals do not.
 export const feedRows = (env, s, sample, limit) => scopedDb(env, s).all(
   `SELECT * FROM (
-     SELECT 'sale' AS type, o.customer_name AS name, o.price_cents AS cents, o.payment_kind AS kind, c.brand_name AS label, o.created_at AS at
-       FROM orders o LEFT JOIN campaigns c ON c.id = o.campaign_id WHERE o.venue_id = ?1 AND o.is_sample = ?2 AND o.status = 'paid'
+     SELECT 'sale' AS type, o.customer_name AS name, o.net_gross_cents AS cents,
+            (SELECT -COALESCE(SUM(l.gross_cents), 0) FROM ledger l WHERE l.order_id = o.id AND l.kind IN ('refund', 'refund_failed', 'dispute')) AS back,
+            o.payment_kind AS kind, c.brand_name AS label, o.created_at AS at
+       FROM orders_now o LEFT JOIN campaigns c ON c.id = o.campaign_id WHERE o.venue_id = ?1 AND o.is_sample = ?2 AND o.status_now = 'paid'
      UNION ALL
-     SELECT 'song', o.customer_name, NULL, NULL, NULL, g.created_at
+     SELECT 'song', o.customer_name, NULL, NULL, NULL, NULL, g.created_at
        FROM songs g JOIN sessions x ON x.id = g.session_id JOIN orders o ON o.id = x.order_id WHERE g.venue_id = ?1 AND g.is_sample = ?2 AND g.deleted_at IS NULL
      UNION ALL
-     SELECT 'entry', NULL, NULL, NULL, k.name, e.entered_at
+     SELECT 'entry', NULL, NULL, NULL, NULL, k.name, e.entered_at
        FROM contest_entries e JOIN contests k ON k.id = e.contest_id WHERE e.venue_id = ?1 AND e.is_sample = ?2
    ) ORDER BY at DESC, type ASC LIMIT ?3`, flag(sample), limit);
 
@@ -90,18 +93,31 @@ export const endContest = async (env, s, id, now) => changed(await scopedDb(env,
   "UPDATE contests SET status = 'ended', ends_at = ?3 WHERE venue_id = ?1 AND id = ?2 AND kind = 'bar' AND status = 'live' AND is_sample = 0 AND (ends_at IS NULL OR ends_at > ?3)", id, now));
 
 // ── Getting paid. Nothing here can hold a bank number. ──
-export const connectRow = (env, s) => scopedDb(env, s).first("SELECT state, state_reason, simulated FROM connect_accounts WHERE venue_id = ?1");
+export const connectRow = (env, s) => scopedDb(env, s).first("SELECT state, state_reason, simulated, stripe_account_id FROM connect_accounts WHERE venue_id = ?1");
 
 export const saveConnect = (env, s, { state, reason, now }) => scopedDb(env, s).run(
   `INSERT INTO connect_accounts (venue_id, state, state_reason, simulated, updated_at, is_sample) VALUES (?1, ?2, ?3, 1, ?4, 0)
    ON CONFLICT(venue_id) DO UPDATE SET state = excluded.state, state_reason = excluded.state_reason, simulated = 1, updated_at = excluded.updated_at
    WHERE connect_accounts.venue_id = ?1`, state, reason, now);
 
+// The bar's Stripe test account (simulated = 0).
+export const saveStripeConnect = (env, s, { account_id, state, now }) => scopedDb(env, s).run(
+  `INSERT INTO connect_accounts (venue_id, stripe_account_id, state, simulated, updated_at, is_sample) VALUES (?1, ?2, ?3, 0, ?4, 0)
+   ON CONFLICT(venue_id) DO UPDATE SET stripe_account_id = excluded.stripe_account_id, state = excluded.state, state_reason = NULL, simulated = 0, updated_at = excluded.updated_at
+   WHERE connect_accounts.venue_id = ?1`, account_id, state, now);
+
+// Stripe's own events name the account, not the bar.
+export const connectByAccount = (env, account_id) => env.DB.prepare("SELECT venue_id FROM connect_accounts WHERE stripe_account_id = ?1 AND simulated = 0").bind(account_id).first();
+
+// What Stripe says about an account. A bar that disconnected stays disconnected until its owner presses connect again.
+export const saveStripeState = (env, { venue_id, account_id, state, now }) => env.DB.prepare(
+  "UPDATE connect_accounts SET state = ?3, updated_at = ?4 WHERE venue_id = ?1 AND stripe_account_id = ?2 AND simulated = 0 AND state != 'not_connected'").bind(venue_id, account_id, state, now).run();
+
 export const settlePayouts = (env, s, now) => scopedDb(env, s).run(
   "UPDATE payout_records SET state = settles_as WHERE venue_id = ?1 AND state = 'pending' AND simulated = 1 AND settles_as IS NOT NULL AND settles_at <= ?2", now);
 
 export const balance = (env, s, sample) => scopedDb(env, s).first(
-  `SELECT (SELECT COALESCE(SUM(venue_cents), 0) FROM orders WHERE venue_id = ?1 AND is_sample = ?2 AND status = 'paid') AS earned_cents,
+  `SELECT ${earnedSql("?1", "?2")} AS earned_cents,
           (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records WHERE venue_id = ?1 AND is_sample = ?2 AND state = 'pending') AS on_the_way_cents,
           (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records WHERE venue_id = ?1 AND is_sample = ?2 AND state = 'paid') AS paid_out_cents`, flag(sample));
 
@@ -109,9 +125,9 @@ export const recentPayouts = (env, s, sample) => scopedDb(env, s).all(
   "SELECT amount_cents, state, simulated, CASE WHEN state = 'failed' THEN failure_reason END AS failure_reason, created_at FROM payout_records WHERE venue_id = ?1 AND is_sample = ?2 ORDER BY created_at DESC, rowid DESC LIMIT 5", flag(sample));
 
 // The amount is worked out inside the same statement that writes it, so two taps can never pay one dollar out twice.
-export const insertPayout = async (env, s, { id, settles_at, settles_as, failure_reason, now }) => changed(await scopedDb(env, s).run(
+export const insertPayout = async (env, s, { id, settles_at, settles_as, failure_reason, simulated, now }) => changed(await scopedDb(env, s).run(
   `INSERT INTO payout_records (id, venue_id, amount_cents, state, simulated, failure_reason, created_at, is_sample, settles_at, settles_as)
    SELECT ?2, ?1, b.free, 'pending', 1, ?5, ?6, 0, ?3, ?4 FROM (
-     SELECT (SELECT COALESCE(SUM(venue_cents), 0) FROM orders WHERE venue_id = ?1 AND is_sample = 0 AND status = 'paid')
+     SELECT ${earnedSql("?1", "0")}
           - (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records WHERE venue_id = ?1 AND is_sample = 0 AND state IN ('pending', 'paid')) AS free) b
-   WHERE b.free > 0 AND EXISTS (SELECT 1 FROM connect_accounts WHERE venue_id = ?1 AND state = 'ready')`, id, settles_at, settles_as, failure_reason, now));
+   WHERE b.free > 0 AND EXISTS (SELECT 1 FROM connect_accounts WHERE venue_id = ?1 AND state = 'ready' AND simulated = ?7)`, id, settles_at, settles_as, failure_reason, now, simulated));

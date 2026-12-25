@@ -1,5 +1,6 @@
 // SQL for headquarters. Only /api/admin and /api/demo use it (the middleware lets only an hq account in). Every read of sales, songs or
 // sponsorship takes `sample` (0 or 1) as its own argument, so live and made-up rows are never added together.
+import { earnedSql } from "../money/db.js";
 const flag = (s) => { if (s !== 0 && s !== 1) throw new Error("ADMIN_NEEDS_SAMPLE"); return s; };
 const all = async (stmt) => (await stmt.all()).results || [];
 const changed = (r) => r.meta.changes === 1;
@@ -12,16 +13,16 @@ export const booths = (env, sample) => all(env.DB.prepare(
 
 // The split is the one SAVED on each order. "Keeps" is before card fees; the fees are their own number.
 export const salesByBooth = (env, sample, from, to) => all(env.DB.prepare(
-  `SELECT booth_id, COUNT(*) AS sessions, SUM(price_cents) AS revenue_cents, SUM(fee_cents) AS fee_cents,
-          SUM(price_cents - venue_cents - CASE WHEN fee_payer = 'venue' THEN fee_cents ELSE 0 END) AS keeps_cents
-   FROM orders WHERE is_sample = ?1 AND status = 'paid' AND created_at >= ?2 AND created_at < ?3 GROUP BY booth_id`).bind(flag(sample), from, to));
+  `SELECT booth_id, SUM(status_now = 'paid') AS sessions, SUM(net_gross_cents) AS revenue_cents, SUM(net_fee_cents) AS fee_cents,
+          SUM(net_gross_cents - net_venue_cents - CASE WHEN fee_payer = 'venue' THEN net_fee_cents ELSE 0 END) AS keeps_cents
+   FROM orders_now WHERE is_sample = ?1 AND created_at >= ?2 AND created_at < ?3 GROUP BY booth_id`).bind(flag(sample), from, to));
 
 export const sponsorship = async (env, sample, from, to) => Number((await env.DB.prepare(
   "SELECT COALESCE(SUM(amount_cents), 0) AS n FROM sponsorship_lines WHERE venue_id IS NULL AND is_sample = ?1 AND created_at >= ?2 AND created_at < ?3").bind(flag(sample), from, to).first()).n);
 
-export const lastSessions = (env, sample) => all(env.DB.prepare("SELECT booth_id, MAX(created_at) AS at FROM orders WHERE is_sample = ?1 AND status = 'paid' GROUP BY booth_id").bind(flag(sample)));
+export const lastSessions = (env, sample) => all(env.DB.prepare("SELECT booth_id, MAX(created_at) AS at FROM orders_now WHERE is_sample = ?1 AND status_now = 'paid' GROUP BY booth_id").bind(flag(sample)));
 export const salesByUtcHour = (env, sample, booth_id, since) => all(env.DB.prepare(
-  "SELECT substr(created_at, 1, 13) AS hour, COUNT(*) AS n FROM orders WHERE is_sample = ?1 AND booth_id = ?2 AND status = 'paid' AND created_at >= ?3 GROUP BY 1").bind(flag(sample), booth_id, since));
+  "SELECT substr(created_at, 1, 13) AS hour, COUNT(*) AS n FROM orders_now WHERE is_sample = ?1 AND booth_id = ?2 AND status_now = 'paid' AND created_at >= ?3 GROUP BY 1").bind(flag(sample), booth_id, since));
 
 export const liveNow = (env, sample, now) => all(env.DB.prepare(
   "SELECT venue_id, kind, name FROM contests WHERE is_sample = ?1 AND status = 'live' AND (starts_at IS NULL OR starts_at <= ?2) AND (ends_at IS NULL OR ends_at > ?2) ORDER BY created_at DESC LIMIT 100").bind(flag(sample), now));
@@ -73,34 +74,27 @@ export const makePrivate = async (env, id) => changed(await env.DB.prepare("UPDA
 
 // ── Customers at one booth: the visits an owner or support person can help with. ──
 export const visits = (env, booth_id, sample) => all(env.DB.prepare(
-  `SELECT o.id AS order_id, o.customer_name AS name, o.customer_email AS email, o.price_cents, o.payment_kind, o.status, o.created_at, c.code, c.state AS code_state,
+  `SELECT o.id AS order_id, o.customer_name AS name, o.customer_email AS email, o.price_cents, o.payment_kind, o.status_now AS status, o.price_cents - o.net_gross_cents AS refunded_cents, o.created_at, c.code, c.state AS code_state,
+          (SELECT state FROM refunds WHERE order_id = o.id ORDER BY created_at DESC, rowid DESC LIMIT 1) AS refund_state,
           s.state AS session_state, (SELECT COUNT(*) FROM takes t WHERE t.session_id = s.id) AS takes, g.title, g.take_id AS take, g.email_status, (SELECT mix_key IS NOT NULL FROM takes t WHERE t.id = g.take_id) AS uploaded
-   FROM orders o LEFT JOIN access_codes c ON c.order_id = o.id LEFT JOIN sessions s ON s.order_id = o.id AND s.id = (SELECT id FROM sessions WHERE order_id = o.id ORDER BY started_at DESC LIMIT 1) LEFT JOIN songs g ON g.session_id = s.id
+   FROM orders_now o LEFT JOIN access_codes c ON c.order_id = o.id LEFT JOIN sessions s ON s.order_id = o.id AND s.id = (SELECT id FROM sessions WHERE order_id = o.id ORDER BY started_at DESC LIMIT 1) LEFT JOIN songs g ON g.session_id = s.id
    WHERE o.booth_id = ?1 AND o.is_sample = ?2 ORDER BY o.created_at DESC LIMIT 25`).bind(booth_id, flag(sample)));
 export const orderById = (env, id) => env.DB.prepare(
-  "SELECT o.id, o.booth_id, o.venue_id, o.payment_kind, o.price_cents, o.status, o.is_sample, b.slug, c.id AS code_id, c.state AS code_state FROM orders o JOIN booths b ON b.id = o.booth_id LEFT JOIN access_codes c ON c.order_id = o.id WHERE o.id = ?1").bind(id).first();
+  "SELECT o.id, o.booth_id, o.venue_id, o.payment_kind, o.price_cents, o.status_now AS status, o.is_sample, b.slug, c.id AS code_id, c.state AS code_state FROM orders_now o JOIN booths b ON b.id = o.booth_id LEFT JOIN access_codes c ON c.order_id = o.id WHERE o.id = ?1").bind(id).first();
 // A new code goes on the same order. An old finished session lets go of the code first, so the customer gets a full new turn. Refused while they are inside.
 export async function newCode(env, { order_id, code_id, code, now }) {
   const idle = "id = ?1 AND state IN ('unused', 'used', 'expired')";
   const res = await env.DB.batch([
     env.DB.prepare(`UPDATE sessions SET code_id = NULL WHERE code_id = ?1 AND ended_at IS NOT NULL AND EXISTS (SELECT 1 FROM access_codes WHERE ${idle})`).bind(code_id),
-    env.DB.prepare(`UPDATE access_codes SET code = ?2, state = 'unused', turn_started_at = NULL, expires_at = NULL, updated_at = ?3 WHERE ${idle} AND EXISTS (SELECT 1 FROM orders WHERE id = ?4 AND status = 'paid')`).bind(code_id, code, now, order_id),
+    env.DB.prepare(`UPDATE access_codes SET code = ?2, state = 'unused', turn_started_at = NULL, expires_at = NULL, updated_at = ?3 WHERE ${idle} AND EXISTS (SELECT 1 FROM orders_now n WHERE n.id = ?4 AND n.status_now = 'paid' AND (n.price_cents = 0 OR n.price_cents > (SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE order_id = n.id AND state != 'failed')))`).bind(code_id, code, now, order_id),
   ]);
   return changed(res[1]);
 }
-export async function refund(env, { order_id, now }) {
-  const [done] = await env.DB.batch([
-    env.DB.prepare("UPDATE orders SET status = 'refunded' WHERE id = ?1 AND status = 'paid' AND is_sample = 0").bind(order_id),
-    env.DB.prepare("UPDATE access_codes SET state = 'refunded', updated_at = ?2 WHERE order_id = ?1 AND state IN ('unused', 'expired')").bind(order_id, now),
-  ]);
-  return changed(done);
-}
-
 // ── Locations ──
 export const locations = (env, sample) => all(env.DB.prepare(
   `SELECT v.id, v.name, v.city, v.state, v.timezone, v.venue_share_bps, b.slug, b.name AS booth_name, x.booth_id IS NOT NULL AS is_made_up, d.address, d.open_hours, d.booth_spot, d.access_notes, d.wifi_name, d.wifi_manager, d.installed_on,
           d.equipment, d.warranty, d.notes, k.state AS bank_state,
-          (SELECT COALESCE(SUM(venue_cents), 0) FROM orders o WHERE o.venue_id = v.id AND o.is_sample = ?1 AND o.status = 'paid') - (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records p WHERE p.venue_id = v.id AND p.is_sample = ?1 AND p.state IN ('pending', 'paid')) AS owed_cents
+          ${earnedSql("v.id", "?1")} - (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records p WHERE p.venue_id = v.id AND p.is_sample = ?1 AND p.state IN ('pending', 'paid')) AS owed_cents
    FROM booths b JOIN venues v ON v.id = b.venue_id LEFT JOIN sample_booths x ON x.booth_id = b.id LEFT JOIN venue_details d ON d.venue_id = v.id LEFT JOIN connect_accounts k ON k.venue_id = v.id
    WHERE (b.active = 1 AND x.booth_id IS NULL) OR (?1 = 1 AND x.booth_id IS NOT NULL) ORDER BY v.name, b.name LIMIT 500`).bind(flag(sample)));
 export const contacts = (env) => all(env.DB.prepare("SELECT id, venue_id, role, name, phone, email, after_hours, notes FROM venue_contacts ORDER BY after_hours, created_at, rowid LIMIT 2000"));
@@ -179,3 +173,11 @@ export const switchChallenge = async (env, id, on) => changed(await env.DB.prepa
   "UPDATE campaigns SET status = ?2 WHERE id = ?1 AND status = ?3 AND is_sample = 0").bind(id, on ? "live" : "ended", on ? "ended" : "live").run());
 export const newestEntry = (env, venue_id) => env.DB.prepare(
   "SELECT e.id, e.contest_id, c.name AS contest FROM contest_entries e JOIN contests c ON c.id = e.contest_id WHERE e.venue_id = ?1 AND e.is_sample = 0 AND c.status = 'live' ORDER BY e.entered_at DESC LIMIT 1").bind(venue_id).first();
+
+export async function keptTakes(env, booth_id, claimed) {
+  const ids = (Array.isArray(claimed) ? claimed : []).filter((id) => typeof id === "string").slice(0, 20);
+  if (!ids.length) return [];
+  const { results } = await env.DB.prepare(`SELECT id AS take, attempt_no, started_at FROM takes WHERE booth_id = ?1 AND state != 'uploaded' AND id IN (${ids.map((_, i) => `?${i + 2}`).join(", ")}) ORDER BY started_at, id`)
+    .bind(booth_id, ...ids).all();
+  return results;
+}

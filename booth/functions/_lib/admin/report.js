@@ -12,6 +12,7 @@ import { busiestHours } from "../venue/report.js";
 import * as db from "./db.js";
 import { expireCommands } from "../health/db.js";
 import { COMMAND_MINUTES } from "./commands.js";
+import { settleMissing } from "../money/settle.js";
 
 const parse = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 const RANK = { down: 0, watch: 1, off: 2, good: 3 };
@@ -50,6 +51,7 @@ const ZERO = { sessions: 0, revenue_cents: 0, keeps_cents: 0, fee_cents: 0 };
 const add = (rows) => rows.reduce((t, r) => ({ sessions: t.sessions + Number(r.sessions), revenue_cents: t.revenue_cents + Number(r.revenue_cents), keeps_cents: t.keeps_cents + Number(r.keeps_cents), fee_cents: t.fee_cents + Number(r.fee_cents) }), ZERO);
 
 export async function overview(env, { sample, when, now }) {
+  await settleMissing(env);
   const booths = await db.booths(env, sample);
   const [cur, prev, sponsor, lastSessions, contests, health] = await Promise.all([
     db.salesByBooth(env, sample, when.from, when.to), when.prev_from ? db.salesByBooth(env, sample, when.prev_from, when.prev_to) : null, db.sponsorship(env, sample, when.from, when.to),
@@ -92,6 +94,7 @@ const canSeeContacts = (role) => role === "hq_owner" || role === "hq_support";
 const RETRYABLE = ["pending", "failed", "cap", "unconfigured"];
 
 export async function boothDetail(env, booth, { sample, when, role, now, visit = null }) {
+  await settleMissing(env);
   const iso = now.toISOString();
   await expireCommands(env, booth.id, new Date(now.getTime() - COMMAND_MINUTES * 60000).toISOString(), iso);
   const { health, checks } = await runDiagnostics(env, booth, now);
@@ -104,6 +107,8 @@ export async function boothDetail(env, booth, { sample, when, role, now, visit =
   return {
     now: iso, booth: { slug: booth.slug, name: booth.name, venue: booth.venue_name, city: `${booth.city}, ${booth.state}`, timezone: booth.timezone, made_up: Boolean(booth.sample_health), paused: booth.sales_paused === 1 },
     health, checks, sims, commands, last_run: run ? { at: run.created_at, results: parse(run.results) } : null,
+    // Ids the iPad's last check-in named. Only this booth's own unfinished recordings are listed, whatever it claims.
+    kept: await db.keptTakes(env, booth.id, parse((await hdb.newestCheckins(env)).find((c) => c.booth_id === booth.id)?.details)?.kept),
     clock: await clockState(env, now), alerts: alerts.map((a) => ({ kind: a.kind, status: a.status, at: a.created_at, role: a.role, name: canSeeContacts(role) ? a.name : null, retry: RETRYABLE.includes(a.status) && now.getTime() - Date.parse(a.created_at) < RETRY_HOURS * 3600000 })),
     revenue_cents: Number(mine.revenue_cents), sessions: Number(mine.sessions), hours: busiestHours(hours, booth.timezone),
     price_cents: real ? (await quote(env, real, now)).price_cents : null, live_now: contests.find((c) => c.venue_id === booth.venue_id || c.venue_id === null)?.name || null,
@@ -115,6 +120,7 @@ export async function boothDetail(env, booth, { sample, when, role, now, visit =
 }
 
 export async function locationList(env, { sample, role }) {
+  await settleMissing(env);
   const [rows, contacts, repairs, hours] = await Promise.all([db.locations(env, sample), db.contacts(env), db.repairs(env), db.venueHours(env)]);
   return rows.map((v) => {
     const people = contacts.filter((c) => c.venue_id === v.id);

@@ -1,4 +1,5 @@
 // SQL for the pay page, orders and their consents.
+import { settleMoney } from "../money/db.js";
 
 export async function payBooth(env, slug) {
   return env.DB.prepare(
@@ -41,9 +42,28 @@ export async function setCheckoutPromo(env, id, { price_cents, promo_code }) {
   return r.meta.changes === 1;
 }
 
-export async function setCheckoutCustomer(env, id, { name, email, consents }) {
-  const r = await env.DB.prepare("UPDATE checkouts SET customer_name = ?2, customer_email = ?3, consents = ?4 WHERE id = ?1 AND state = 'open'").bind(id, name, email, JSON.stringify(consents)).run();
+// Places taken at one booth: everyone with a code who has not finished, plus every other checkout that has gone on to pay and can still do it.
+const places = (booth, self, now) => `((SELECT COUNT(*) FROM access_codes a WHERE a.booth_id = ${booth} AND a.state IN ('unused', 'door_opened', 'active'))
+  + (SELECT COUNT(*) FROM checkouts h WHERE h.booth_id = ${booth} AND h.id != ${self} AND h.state = 'open' AND h.customer_name IS NOT NULL AND h.expires_at > ${now}))`;
+
+export async function lineFull(env, booth_id, { line_max, now }) {
+  const row = await env.DB.prepare(`SELECT ${places("?1", "''", "?2")} AS n`).bind(booth_id, now).first();
+  return Number(row.n) >= line_max;
+}
+
+// Going on to pay takes a place in the line, and it is counted and taken in one statement: two people cannot both get the last one.
+// The place is held until hold_until. It never moves once a Stripe page exists, so a second tap asks Stripe for that same page.
+export async function setCheckoutCustomer(env, id, { name, email, consents, line_max, now, hold_floor, hold_until }) {
+  const r = await env.DB.prepare(
+    `UPDATE checkouts SET customer_name = ?2, customer_email = ?3, consents = ?4, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
+     WHERE id = ?1 AND state = 'open' AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5`,
+  ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until).run();
   return r.meta.changes === 1;
+}
+
+// The place is given up: without these three the checkout cannot be paid here again. Never called while a Stripe page could still take money.
+export async function releaseCheckout(env, id) {
+  await env.DB.prepare("UPDATE checkouts SET customer_name = NULL, customer_email = NULL, consents = NULL WHERE id = ?1 AND state = 'open'").bind(id).run();
 }
 
 export async function setCheckoutStripe(env, id, stripe_session_id) {
@@ -62,17 +82,21 @@ export async function orderWithCode(env, order_id) {
   ).bind(order_id).first();
 }
 
-// One transaction: the order, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
+// One transaction: the order, its ledger row, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
 // live at this booth) rolls all of it back and throws; fulfil() then looks at which it was.
 export async function insertPaidOrder(env, { order, code, consents, checkout_id, now, sponsorship = null }) {
   const o = order;
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO orders (id, venue_id, booth_id, campaign_id, customer_name, customer_email, payment_kind, price_cents, price_source, promo_code, venue_share_bps, share_basis, fee_payer,
-         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20)`,
+         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at, stripe_payment_intent)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20, ?21)`,
     ).bind(o.id, o.venue_id, o.booth_id, o.campaign_id, o.customer_name, o.customer_email, o.payment_kind, o.price_cents, o.price_source, o.promo_code, o.venue_share_bps, o.share_basis, o.fee_payer,
-      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now),
+      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now, o.stripe_payment_intent ?? null),
+    settleMoney(env, {
+      ref: `sale:${o.id}`, order_id: o.id, venue_id: o.venue_id, booth_id: o.booth_id, kind: "sale",
+      gross_cents: o.price_cents, fee_cents: o.fee_cents, venue_cents: o.venue_cents, platform_cents: o.platform_cents, is_sample: o.is_sample, now,
+    }),
     env.DB.prepare("INSERT INTO access_codes (id, order_id, booth_id, venue_id, code, state, created_at, updated_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, 'unused', ?6, ?6, ?7)")
       .bind(code.id, o.id, o.booth_id, o.venue_id, code.code, now, o.is_sample),
     ...consents.map((c) => env.DB.prepare("INSERT INTO consents (id, order_id, venue_id, kind, wording_hash, wording, version, given, source, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'checkout', ?9, ?10)")

@@ -5,6 +5,7 @@ import { simsAt } from "../health/db.js";
 import { reachability } from "../health/rules.js";
 import * as db from "./db.js";
 import { localHour, periodStarts } from "./zone.js";
+import { settleMissing } from "../money/settle.js";
 
 const usd = (c) => `$${(c / 100).toFixed(2)}`;
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "Someone";
@@ -14,7 +15,9 @@ export function feedLine(row) {
   if (row.type === "entry") return `New contest entry${row.label ? `: ${row.label}` : ""}`;
   if (row.kind === "brand") return `${firstName(row.name)} started a session. Sponsored by ${row.label || "a brand"}`;
   if (row.kind === "freetest") return `${firstName(row.name)} started a free test session`;
-  return `${firstName(row.name)} paid ${usd(row.cents)}`;
+  // What the card was charged, and what has gone back said apart: a part refund never rewrites the price the guest paid.
+  const back = Number(row.back) || 0;
+  return `${firstName(row.name)} paid ${usd(row.cents + back)}${back > 0 ? `, ${usd(back)} given back` : ""}`;
 }
 
 export function busiestHours(rows, timeZone) {
@@ -48,6 +51,7 @@ async function boothView(env, s, booth, venue, now) {
 }
 
 export async function liveReport(env, s, sample, now = new Date()) {
+  await settleMissing(env);
   const venue = await db.venueRow(env, s);
   if (!venue) return null;
   const from = periodStarts(now, venue.timezone);

@@ -43,8 +43,18 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   await hqPage.emulateMedia({ colorScheme: null });
 
   endContest();
-  const made = await hqPage.request.post("/api/brand", { data: { brand_name: "Test Sponsor", name: NAME, prompt: "A summer song", prize: "Demo prize", hours: 24, session_paid_by: "brand", brand_pays_cents: 300, venue_share_bps: 5000, booths: [booth], must_include: "Summer starts here", starter_ideas: ["Shout out your block."] } });
-  expect(made.status(), await made.text()).toBe(200);
+  // Launched from the page itself, by its own menu link: asked behind the screen, a payment box that was never read went unseen (25 Dec 2026).
+  await hqPage.getByRole("link", { name: "Sponsors" }).click();
+  const launch = hqPage.locator("[data-launch]");
+  await expect(launch).toBeVisible({ timeout: 15000 });
+  await expect(hqPage.locator("[data-brand]")).not.toContainText("null");
+  for (const [box, words] of [["brand_name", "Test Sponsor"], ["name", NAME], ["prompt", "A summer song"], ["must_include", "Summer starts here"], ["idea1", "Shout out your block."], ["prize", "Demo prize"], ["hours", "24"], ["pays", "3"], ["share", "50"]]) await launch.locator(`[name=${box}]`).fill(words);
+  await launch.locator(`input[name=booth][value="${booth}"]`).check();
+  await launch.getByRole("button", { name: "Launch challenge" }).click();
+  await expect(hqPage.locator("[data-report-link]")).toContainText("/brand/", { timeout: 15000 });
+  await expect(hqPage.locator("[data-challenge]").filter({ hasText: NAME }).first()).toContainText("Running");
+  await noOverflow(hqPage);
+  await picture(hqPage, info, "admin-sponsors");
 
   // The words to say show after the microphone opens. Only one browser here can fake a microphone, so all of them get a silent one.
   await page.addInitScript(FAKE_MIC);

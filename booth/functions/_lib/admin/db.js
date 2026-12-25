@@ -9,6 +9,36 @@ const changed = (r) => r.meta.changes === 1;
 export const putSettings = (env, scope, values, at) => env.DB.batch(Object.entries(values).map(([key, value]) => env.DB.prepare(
   "INSERT INTO settings (scope, key, value, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (scope, key) DO UPDATE SET value = ?3, updated_at = ?4").bind(scope, key, String(value), at)));
 
+// Add a bar (admin/add-bar.js). The same name in the same city and state is the same bar.
+export const findBar = (env, { name, city, state }) => env.DB.prepare(
+  `SELECT b.id AS booth_id, b.slug FROM venues v JOIN booths b ON b.venue_id = v.id
+   WHERE lower(v.name) = lower(?1) AND lower(v.city) = lower(?2) AND upper(v.state) = ?3 ORDER BY b.created_at LIMIT 1`).bind(name, city, state).first();
+export const addedAs = async (env, booth_id) => (await env.DB.prepare("SELECT value FROM settings WHERE scope = ?1 AND key = 'added_as'").bind(`booth:${booth_id}`).first())?.value ?? null;
+export const slugTaken = async (env, slug) => Boolean(await env.DB.prepare("SELECT 1 FROM booths WHERE slug = ?1").bind(slug).first());
+export const beatsAt = async (env, slug) => Number((await env.DB.prepare(
+  "SELECT COUNT(*) AS n FROM venue_beats vb JOIN booths b ON b.venue_id = vb.venue_id WHERE b.slug = ?1 AND vb.active = 1").bind(slug).first()).n);
+// One batch: all of the bar or none of it. It starts with sales paused. The price row is marked like every bar's first price
+// (is_sample = 1), so clearing test data never leaves a real bar with no price.
+export const insertBar = (env, b) => {
+  const setting = (key, value) => env.DB.prepare("INSERT INTO settings (scope, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)").bind(`booth:${b.booth_id}`, key, String(value), b.at);
+  return env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO venues (id, name, city, state, timezone, venue_share_bps, share_basis, fee_payer, platform_fee_cents, min_price_cents, max_price_cents, active, is_sample, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'gross_sale', 'platform', 0, 0, 5000, 1, 0, ?7)`).bind(b.venue_id, b.name, b.city, b.state, b.timezone, b.share_bps, b.at),
+    env.DB.prepare("INSERT INTO booths (id, venue_id, slug, name, device_mode, sales_paused, active, is_sample, created_at) VALUES (?1, ?2, ?3, ?4, 'one_device', 1, 1, 0, ?5)")
+      .bind(b.booth_id, b.venue_id, b.slug, b.booth_name, b.at),
+    env.DB.prepare("INSERT INTO prices (id, booth_id, price_cents, effective_from, set_by, is_sample, created_at) VALUES (?1, ?2, ?3, '1970-01-01T00:00:00.000Z', ?4, 1, ?5)")
+      .bind(`price-${b.booth_id}`, b.booth_id, b.price_cents, b.by, b.at),
+    setting("recording_seconds", b.recording_seconds),
+    setting("added_as", b.added_as),
+    setting("not_opened", 1), // the bar's own accounts cannot start sales until headquarters has
+    ...b.hours.map((d) => env.DB.prepare("INSERT INTO venue_hours (venue_id, weekday, open_time, close_time, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)").bind(b.venue_id, d.weekday, d.open, d.close, b.at)),
+    env.DB.prepare(
+      `INSERT INTO venue_beats (venue_id, beat_id, sort, active) SELECT ?1, b.id, ROW_NUMBER() OVER (ORDER BY b.name, b.id), 1 FROM beats b
+       JOIN beat_rights r ON r.beat_id = b.id AND r.status = 'approved' AND r.venue_id IS NULL WHERE b.active = 1`).bind(b.venue_id),
+  ]);
+};
+
 // Live view: the booths people can really open. Sample view: those plus the made-up ones (sample_booths).
 export const booths = (env, sample) => all(env.DB.prepare(
   `SELECT b.id, b.slug, b.name, b.venue_id, b.sales_paused, v.name AS venue_name, v.city, v.state, v.timezone, x.health AS sample_health, x.reason AS sample_reason
@@ -39,7 +69,11 @@ export const songTrouble = (env, stuckBefore) => all(env.DB.prepare(
 export const boothBySlug = (env, slug) => env.DB.prepare(
   `SELECT b.id, b.slug, b.name, b.venue_id, b.sales_paused, v.name AS venue_name, v.city, v.state, v.timezone, x.health AS sample_health, x.reason AS sample_reason
    FROM booths b JOIN venues v ON v.id = b.venue_id LEFT JOIN sample_booths x ON x.booth_id = b.id WHERE b.slug = ?1`).bind(slug).first();
-export const setPaused = (env, booth_id, paused) => env.DB.prepare("UPDATE booths SET sales_paused = ?2 WHERE id = ?1").bind(booth_id, paused ? 1 : 0).run();
+// Headquarters starting sales is also what opens a newly added bar.
+export const setPaused = (env, booth_id, paused) => env.DB.batch([
+  env.DB.prepare("UPDATE booths SET sales_paused = ?2 WHERE id = ?1").bind(booth_id, paused ? 1 : 0),
+  ...(paused ? [] : [env.DB.prepare("UPDATE settings SET value = '0' WHERE scope = 'booth:' || ?1 AND key = 'not_opened'").bind(booth_id)]),
+]);
 export const lastWebhook = async (env) => (await env.DB.prepare("SELECT MAX(received_at) AS at FROM stripe_events WHERE is_sample = 0").first()).at;
 export const lastEmail = (env) => env.DB.prepare("SELECT status, created_at FROM email_log WHERE is_sample = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1").first();
 
@@ -138,7 +172,8 @@ export async function resetLive(env) {
   await env.DB.batch([
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE is_sample = 0`)),
-    env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE sales_paused = 1"),
+    // A bar added by headquarters and not yet opened stays closed: only the seeded test booths are restarted.
+    env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE sales_paused = 1 AND is_sample = 1"),
   ]);
   return tables;
 }

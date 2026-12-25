@@ -100,12 +100,32 @@ export async function claimHoldCheck(env, id, { now, checked_before }) {
 // Going on to pay takes a place in the line, and it is counted and taken in one statement: two people cannot both get the last one.
 // The Stripe page ends at hold_until and never moves once it exists, so a second tap asks Stripe for that same page. The place
 // itself is counted from held_at, and _lib/pay/hold.js closes it after unpaid_minutes.
-export async function setCheckoutCustomer(env, id, { name, email, consents, terms_version, line_max, now, hold_floor, hold_until }) {
+// Free codes one phone has waiting at a booth: not yet used, not skipped, not timed out, plus any being made right now.
+const freeHeld = (booth, device, self, now) => `((SELECT COUNT(*) FROM access_codes a JOIN checkouts d ON d.code_id = a.id
+    WHERE d.booth_id = ${booth} AND d.device = ${device} AND d.price_cents = 0 AND a.state = 'unused' AND a.skipped_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > ${now}))
+  + (SELECT COUNT(*) FROM checkouts o WHERE o.booth_id = ${booth} AND o.device = ${device} AND o.id != ${self} AND o.state = 'open' AND o.price_cents = 0 AND o.customer_name IS NOT NULL AND o.expires_at > ${now}))`;
+
+export async function freeWaiting(env, { booth_id, device, self, now }) {
+  const row = await env.DB.prepare(`SELECT ${freeHeld("?1", "?2", "?3", "?4")} AS n`).bind(booth_id, device, self, now).first();
+  return Number(row.n);
+}
+
+// The same phone's other unpaid places. One with no Stripe page yet is left alone until held_before: its page may be on the way.
+export async function otherHolds(env, { booth_id, device, self, now, held_before }) {
+  const res = await env.DB.prepare(
+    `SELECT * FROM checkouts WHERE booth_id = ?1 AND device = ?2 AND id != ?3 AND state = 'open' AND customer_name IS NOT NULL AND price_cents > 0
+       AND expires_at > ?4 AND (stripe_session_id IS NOT NULL OR held_at <= ?5) ORDER BY held_at LIMIT 3`,
+  ).bind(booth_id, device, self, now, held_before).all();
+  return res.results || [];
+}
+
+export async function setCheckoutCustomer(env, id, { name, email, consents, terms_version, line_max, now, hold_floor, hold_until, device, free_max }) {
   const r = await env.DB.prepare(
-    `UPDATE checkouts SET released_at = NULL, held_at = COALESCE(held_at, ?6), customer_name = ?2, customer_email = ?3, consents = ?4, terms_version = ?9, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
+    `UPDATE checkouts SET released_at = NULL, held_at = COALESCE(held_at, ?6), customer_name = ?2, customer_email = ?3, consents = ?4, terms_version = ?9, device = ?10, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
      WHERE id = ?1 AND state = 'open' AND expires_at > ?6 AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5
-       AND (price_source != 'promo' OR ${usable("checkouts.promo_code", "checkouts.id", "?6")})`,
-  ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until, terms_version).run();
+       AND (price_source != 'promo' OR ${usable("checkouts.promo_code", "checkouts.id", "?6")})
+       AND (?10 IS NULL OR price_cents != 0 OR ${freeHeld("checkouts.booth_id", "?10", "checkouts.id", "?6")} < ?11)`,
+  ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until, terms_version, device, free_max).run();
   return r.meta.changes === 1;
 }
 

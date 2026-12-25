@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { team } from "./admin-kit.mjs";
-import { send } from "./helpers.mjs";
+import { passCookie, send, setCookieValue } from "./helpers.mjs";
 import { age, count, customer, sharedEnv } from "./journey.mjs";
 import { account, as, OTHER } from "./venue-facts.mjs";
 
@@ -411,3 +411,83 @@ test("undo puts the guest back at the front, for one minute and for this bar onl
   assert.match(late.body.message, /too late/);
   assert.equal(await skippedCodes(), 1);
 });
+
+// A guest on their own phone: the pass from the sign, and the cookie the pay page gives it. Every phone shares one address,
+// as at a bar.
+const phone = async (name, e = env) => {
+  const cookies = { booth_pass: await passCookie(e, { b: "sample" }) };
+  const post = (path, body) => send(e, { method: "POST", path, body, cookies });
+  const open = async () => {
+    const r = await post("/api/checkout/open", { booth: "sample" });
+    cookies.booth_phone = setCookieValue(r, "booth_phone") || cookies.booth_phone;
+    return r.body;
+  };
+  const pay = (checkout) => post("/api/checkout/pay", { checkout, name, email: `${name}@example.invalid`, consents: { recording_terms: true, age_21: true, marketing: false } });
+  const free = async () => {
+    const { checkout } = await open();
+    await post("/api/checkout/promo", { checkout: checkout.id, code: "FREETEST" });
+    return pay(checkout.id);
+  };
+  return { cookies, post, open, pay, free };
+};
+const holds = () => count(env, "checkouts", "state = 'open' AND customer_name IS NOT NULL AND expires_at > ?1", new Date().toISOString());
+
+test("one phone can have three free codes waiting, not a fourth; the next phone on the same wifi still gets one", async () => {
+  await lineMax(10);
+  const a = await phone("a");
+  for (let i = 0; i < 3; i += 1) assert.equal((await a.free()).body.next, "code", `free code ${i + 1}`);
+  const fourth = await a.free();
+  assert.equal(fourth.status, 409);
+  assert.equal(fourth.body.error, "free_limit");
+  assert.match(fourth.body.message, /3 free codes waiting/);
+  assert.equal(await count(env, "access_codes"), 3, "no fourth code was made");
+  assert.equal(await holds(), 0, "and it holds no place");
+  assert.equal((await (await phone("b")).free()).body.next, "code");
+
+  await env.DB.prepare("UPDATE access_codes SET state = 'used' WHERE id = (SELECT MIN(id) FROM access_codes)").run();
+  assert.equal((await a.free()).body.next, "code", "a used code frees one");
+});
+
+test("the free-code limit is for a guest's phone, not the booth's own iPad", async () => {
+  await lineMax(10);
+  const staff = await guest("staff");
+  for (let i = 0; i < 4; i += 1) assert.ok((await staff.buy({ promo: "FREETEST", email: staff.email })).code, `code ${i + 1} at the bar`);
+});
+
+test("one phone holds one unpaid place: paying again closes its last payment page first; another phone's is left", async () => {
+  await lineMax(10);
+  const e = withStripe();
+  const a = await phone("a", e);
+  const b = await phone("b", e);
+  const first = (await a.open()).checkout.id;
+  assert.equal((await a.pay(first)).body.next, "stripe");
+  const theirs = (await b.open()).checkout.id;
+  assert.equal((await b.pay(theirs)).body.next, "stripe");
+  assert.equal(await holds(), 2);
+  const second = (await a.open()).checkout.id;
+  fake.calls.length = 0;
+  assert.equal((await a.pay(second)).body.next, "stripe");
+  assert.equal(fake.calls.filter((c) => c.url.endsWith("/expire")).length, 1, "closed at Stripe before its place went");
+  assert.equal(await holds(), 2, "one each");
+  assert.equal((await row(first)).customer_name, null);
+  assert.equal((await row(theirs)).customer_name, "b");
+});
+
+test("if the phone's last page was paid as it closed, it is shown that code and not asked to pay again", async () => {
+  await lineMax(10);
+  const e = withStripe();
+  const a = await phone("a", e);
+  const first = (await a.open()).checkout.id;
+  await a.pay(first);
+  fake.expire = "down";
+  fake.sessions.cs_test_1 = paidPage(await row(first));
+  const second = (await a.open()).checkout.id;
+  fake.calls.length = 0;
+  const r = await a.pay(second);
+  assert.equal(r.status, 409);
+  assert.equal(r.body.paid_checkout, first);
+  assert.equal(fake.calls.filter((c) => c.url === "/v1/checkout/sessions").length, 0, "no second payment page");
+  assert.equal((await row(first)).state, "paid");
+  assert.equal(await count(env, "access_codes"), 1);
+});
+

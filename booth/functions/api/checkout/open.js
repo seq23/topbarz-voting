@@ -8,6 +8,7 @@ import { fullSays, room, salesStop, scopeOf, settleBooth, waitMinutes } from "..
 import { PRIVACY_LINE, consentView } from "../../_lib/pay/consents.js";
 import { checkoutById, insertCheckout, lineFull, payBooth } from "../../_lib/pay/db.js";
 import { closeCheckout } from "../../_lib/pay/hold.js";
+import { newPhoneHeaders } from "../../_lib/pay/phone.js";
 import { SLUG, checkoutView, turnPrice } from "../../_lib/pay/quote.js";
 import { paymentsMode } from "../../_lib/pay/stripe.js";
 import { screenLook } from "../../_lib/venue/look.js";
@@ -54,7 +55,7 @@ async function post({ request, env, data }) {
     ok: true, checkout: checkoutView(checkout), booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name }, look: await screenLook(env, booth.venue_id, `/api/checkout/logo?booth=${booth.slug}`, contest),
     recording_seconds: await requireIntSetting(env, "recording_seconds", scope), total_attempts: await requireIntSetting(env, "total_attempts", scope),
     people_ahead: ahead, wait_minutes: await waitMinutes(env, booth, ahead), payments: paymentsMode(env), consents: consentView(), privacy: PRIVACY_LINE, contest: contest || null,
-  });
+  }, 200, newPhoneHeaders(request, data));
 }
 
 export const onRequest = methods({ POST: post });

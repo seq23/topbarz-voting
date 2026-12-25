@@ -36,7 +36,7 @@ function rest(seconds) {
 function ask() {
   if (stillThere?.open) return;
   // Closed by a click, not by the touch that starts it, so that tap never lands on what is underneath. A drag sends no click.
-  const keep = () => { stillThere.close(); clock(idleSeconds); };
+  const keep = () => { stillThere.close(); };
   stillThere = h("dialog", { class: "still-there", role: "alertdialog", "aria-labelledby": "still-there", onclick: keep, onpointercancel: keep, onclose: (e) => e.target.remove() },
     h("h2", { class: "shell-title", id: "still-there" }, "Still there?"),
     h("p", { class: "door-line" }, `This screen clears in ${WARN_SECONDS} seconds.`),
@@ -47,7 +47,6 @@ function ask() {
 function leave() {
   clearTimeout(idle);
   clearTimeout(warn);
-  stillThere?.close();
   stopWatching?.();
   draw(title("Top Barz booth"), h("a", { class: "btn btn-huge", href: door }, "Back to the door")); // wiped first: with no internet the door may not load
   if (navigator.onLine) location.replace(door); // replace: going back never brings the last guest's page up again

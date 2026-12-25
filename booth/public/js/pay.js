@@ -67,6 +67,7 @@ function form(o) {
     if (promo.value.trim() && promo.dataset.used !== promo.value && !(await applyPromo())) { button.disabled = false; return; }
     const r = await post("/api/checkout/pay", { checkout: o.checkout.id, name: name.value, email: email.value, consents: Object.fromEntries(ticks.map((t) => [t.kind, t.box.checked])), here });
     button.disabled = false;
+    if (r.paid_checkout && !r.ok) return location.replace(`${address(r.paid_checkout)}&paid=1`);
     if (!r.ok) {
       if (["booth_down", "sales_paused", "line_full", "checkout_expired", "bar_closed", "closing_soon"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
       // The code ran out between applying it and paying: show the price without it before anything is charged.

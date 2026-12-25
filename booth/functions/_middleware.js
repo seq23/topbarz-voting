@@ -76,5 +76,5 @@ export async function onRequest(context) {
   }
 
   const res = await context.next();
-  return withNoindex(isLive(env) ? await markLive(res) : res);
+  return withNoindex(res);
 }

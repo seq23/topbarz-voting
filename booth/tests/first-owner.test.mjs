@@ -35,7 +35,7 @@ test("on an empty database the link makes the first owner, once, and both steps 
 
   const page = await send(env, { path: path(made.link) });
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Create my account/);
+  assert.match(page.text, /Create my account/);
 
   const done = await send(env, { method: "POST", path: path(made.link), form });
   assert.equal(done.status, 303);

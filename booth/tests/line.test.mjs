@@ -308,8 +308,10 @@ test("with no payment page yet the place is given up after the same ten minutes"
   await a.pay((await a.open()).checkout.id);
   const b = await guest("b");
   assert.equal((await b.open()).error, "line_full");
+  await env.DB.prepare("UPDATE checkouts SET device = 'a-phone' WHERE customer_name IS NOT NULL").run();
   await tenMinutesOn();
   assert.equal((await b.open()).ok, true);
+  assert.equal(await count(env, "checkouts", "device = 'a-phone'"), 0, "a given-up place forgets the phone, as it forgets the name");
 });
 
 // "Not here, next guest": the first guest in line has left the bar.
@@ -445,7 +447,8 @@ test("one phone can have three free codes waiting, not a fourth; the next phone 
   assert.equal(await holds(), 0, "and it holds no place");
   assert.equal((await (await phone("b")).free()).body.next, "code");
 
-  await env.DB.prepare("UPDATE access_codes SET state = 'used' WHERE id = (SELECT MIN(id) FROM access_codes)").run();
+  // Code ids are random, so "the first one" could be the other phone's: use up one of this phone's own.
+  await env.DB.prepare("UPDATE access_codes SET state = 'used' WHERE id = (SELECT code_id FROM checkouts WHERE customer_name = 'a' AND code_id IS NOT NULL LIMIT 1)").run();
   assert.equal((await a.free()).body.next, "code", "a used code frees one");
 });
 

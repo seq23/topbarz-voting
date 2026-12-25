@@ -130,6 +130,8 @@ test("delete removes that person's songs, files, name and email, keeps the money
   const hers = await visit(DEE, { title: "Hers" });
   const before = await env.DB.prepare("SELECT price_cents, fee_cents, venue_cents, platform_cents, created_at FROM orders WHERE lower(customer_email) = ?1").bind(MARCUS).first();
   const orderId = (await env.DB.prepare("SELECT id FROM orders WHERE lower(customer_email) = ?1").bind(MARCUS).first()).id;
+  // The mark of the phone each of them booked from (the pay page stores a hash of its cookie).
+  await env.DB.prepare("UPDATE checkouts SET device = 'phone-of-' || lower(customer_email)").run();
   const cookie = await signIn(MARCUS);
   const link = await openLink((await call("/api/lost/songs", { cookie })).body.songs[0].url);
   assert.equal(await link.audio(), 200);
@@ -145,6 +147,8 @@ test("delete removes that person's songs, files, name and email, keeps the money
   assert.equal(await files(mine.session), 0);
   assert.deepEqual([await link.page(), await link.audio()], [404, 404], "the old link is dead, even on a phone that had it open");
   assert.equal(await count(env, "checkouts", "lower(customer_email) = ?1", MARCUS), 0);
+  assert.equal(await count(env, "checkouts", "device = 'phone-of-' || ?1", MARCUS.toLowerCase()), 0, "the mark of their phone goes too");
+  assert.ok((await count(env, "checkouts", "device = 'phone-of-' || ?1", DEE.toLowerCase())) > 0, "another person's stays");
   assert.equal(await count(env, "erase_jobs", "email = ?1", MARCUS), 0, "no address is left in the request either");
   assert.equal(await emailsLeft(DEE), 1);
   assert.ok(await files(hers.session) > 0);

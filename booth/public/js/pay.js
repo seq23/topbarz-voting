@@ -83,7 +83,7 @@ function leave() {
   if (navigator.onLine) location.replace(door); // replace: going back never brings the last guest's page up again
   else addEventListener("online", () => location.replace(door), { once: true });
 }
-if (here) {
+if (true) {
   addEventListener("click", (e) => {
     const link = e.target.closest("[data-policies] a");
     if (!link) return;

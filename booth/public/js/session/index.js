@@ -242,15 +242,27 @@ export async function runSession({ slug, room }) {
       h("a", { href: take?.url || "", download: fileName }).click();
       say("Saved to this device's downloads.");
     };
-    const send = h("button", { class: "btn btn-huge btn-ghost", type: "button", "data-action": "send", onclick: async () => {
-      send.disabled = true;
-      const r = await post("/api/session/send", { session: s.session });
+    const ask = () => post("/api/session/send", { session: s.session });
+    const tell = (r) => {
       send.disabled = r.sent === true || r.status === "waiting_upload" || r.status === "team_only";
       say(r.sent ? `Sent to ${s.email}.`
         : r.status === "team_only" ? "Email goes to the team only in test mode. Scan the code to keep your song."
-          : r.status === "waiting_upload" ? "We'll email it to you as soon as it finishes saving."
+          : r.status === "waiting_upload" ? "Still saving your song. We'll email it to you as soon as it finishes."
             : r.status === "sending" ? "It is on its way."
               : "The email did not go out. Scan the code to keep your song, or tap again.");
+    };
+    const send = h("button", { class: "btn btn-huge btn-ghost", type: "button", "data-action": "send", onclick: async () => {
+      send.disabled = true;
+      const r = await ask();
+      tell(r);
+      // Still saving: ask again until it has gone or failed, so the screen does not stop at a promise. No answer (Wi-Fi) is neither.
+      for (let waiting = r.status === "waiting_upload"; waiting && send.isConnected;) {
+        await new Promise((next) => setTimeout(next, 3000));
+        const now = await ask();
+        if (typeof now.status !== "string") continue;
+        waiting = now.status === "waiting_upload" || now.status === "sending";
+        if (now.status !== "sending") tell(now);
+      }
     } }, "Send it to me");
     draw(heading(s.title), take?.url && h("audio", { controls: true, src: take.url, preload: "metadata", "aria-label": s.title }),
       h("button", { class: "btn btn-huge", type: "button", "data-action": "download", onclick: download, disabled: !take?.url }, "Download"),

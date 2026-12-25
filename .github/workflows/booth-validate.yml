@@ -27,7 +27,8 @@ defaults:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The rules run 6 to 10 minutes depending on the runner; at 10 a slow one was cancelled with every test passed.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,7 +42,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,7 +54,9 @@ jobs:
       - name: Migrate and seed the local database (placeholder sample bar, one test beat, short takes)
         run: npm run -s e2e:prepare
       - name: Browsers
-        run: npx playwright install --with-deps chromium webkit
+        # A stuck download once ate the whole job: 4 minutes a try, two tries.
+        timeout-minutes: 9
+        run: timeout -k 10 4m npx playwright install --with-deps chromium webkit || timeout -k 10 4m npx playwright install --with-deps chromium webkit
       - name: Journeys (gate, pay, door, record, song link, bar, headquarters)
         run: npm run test:e2e
         env:
@@ -84,7 +87,9 @@ jobs:
       - name: Migrate and seed the local database
         run: npm run -s e2e:prepare
       - name: Browsers
-        run: npx playwright install --with-deps chromium webkit
+        # A stuck download once ate the whole job: 4 minutes a try, two tries.
+        timeout-minutes: 9
+        run: timeout -k 10 4m npx playwright install --with-deps chromium webkit || timeout -k 10 4m npx playwright install --with-deps chromium webkit
       - name: Walk
         run: npm run test:walk
       - name: Build the filmstrip

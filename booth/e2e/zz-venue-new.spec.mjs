@@ -233,9 +233,12 @@ test("a song is featured, an entry is disqualified, the prize is marked and the 
 
   await post(page.request, "/api/venue/contest", { end: contest });
   await page.reload();
-  await bar.locator("[data-confirm-winner]").click();
-  await bar.locator('[data-prize="handed_over"]').click();
-  await expect(bar.locator("[data-prize-line]")).toContainText("Handed over");
+  // Older contests on this bar may still wait for their winner too, so every button is taken from this one's card.
+  const mine = bar.locator("[data-contest-live]");
+  await expect(mine.getByRole("heading", { level: 3 })).toContainText(`TEST night ${info.project.name}`);
+  await mine.locator("[data-confirm-winner]").click();
+  await mine.locator('[data-prize="handed_over"]').click();
+  await expect(mine.locator("[data-prize-line]")).toContainText("Handed over");
   await expect(bar).not.toContainText("@");
   await shot(page, info, "prize", bar);
 

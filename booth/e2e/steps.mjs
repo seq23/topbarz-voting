@@ -22,7 +22,7 @@ export async function fillPay(page, { name = "Marcus", promo = null } = {}) {
     await page.getByText("I have a promo code").click();
     await page.getByLabel("Promo code").fill(promo);
     await page.getByRole("button", { name: "Apply" }).click();
-    await expect(page.locator("[data-price]")).toContainText("$0.00");
+    await expect(page.locator("[data-price]")).toContainText("Free");
   }
 }
 

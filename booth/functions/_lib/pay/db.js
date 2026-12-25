@@ -73,6 +73,11 @@ export async function clearCheckoutPromo(env, id, { price_cents, price_source })
 const places = (booth, self, now) => `((SELECT COUNT(*) FROM access_codes a WHERE a.booth_id = ${booth} AND a.state IN ('unused', 'door_opened', 'active'))
   + (SELECT COUNT(*) FROM checkouts h WHERE h.booth_id = ${booth} AND h.id != ${self} AND h.state = 'open' AND h.customer_name IS NOT NULL AND h.expires_at > ${now}))`;
 
+export async function firstHoldEnds(env, booth_id, now) {
+  const row = await env.DB.prepare("SELECT MIN(expires_at) AS at FROM checkouts WHERE booth_id = ?1 AND state = 'open' AND customer_name IS NOT NULL AND expires_at > ?2").bind(booth_id, now).first();
+  return row.at;
+}
+
 export async function lineFull(env, booth_id, { line_max, now }) {
   const row = await env.DB.prepare(`SELECT ${places("?1", "''", "?2")} AS n`).bind(booth_id, now).first();
   return Number(row.n) >= line_max;

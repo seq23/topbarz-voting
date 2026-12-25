@@ -4,7 +4,7 @@ import { isLive } from "../../_lib/core/guard.js";
 import { saleStop } from "../../_lib/live/gate.js";
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { room, salesStop, settleBooth } from "../../_lib/door/line.js";
+import { fullSays, room, salesStop, settleBooth } from "../../_lib/door/line.js";
 import { POLICY } from "../../_lib/live/policies.js";
 import { readConsents } from "../../_lib/pay/consents.js";
 import { checkoutById, clearCheckoutPromo, promoRefusal, setCheckoutCustomer, setCheckoutStripe } from "../../_lib/pay/db.js";
@@ -26,7 +26,7 @@ async function refused(env, booth, id, space, now) {
   const checkout = await checkoutById(env, id);
   if (checkout.state === "paid") return json({ ok: false, error: "already_paid", message: "This is already paid." }, 409);
   const gone = await promoRefusal(env, checkout, now.toISOString());
-  if (!gone) return json({ ok: false, ...space.full }, 409);
+  if (!gone) return json({ ok: false, ...(await fullSays(env, booth, space, now)) }, 409);
   // A Stripe page already made still shows the code's price, so it is closed before the price goes back.
   if (checkout.stripe_session_id) {
     if (!(await expireCheckoutSession(env, checkout.stripe_session_id))) return json({ ok: false, error: "payment_open", message: `${PROMO_GONE[gone]} Your payment page may still be open. Try again in a minute.` }, 409);

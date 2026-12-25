@@ -4,6 +4,8 @@ import http from "node:http";
 import { passCookie, send } from "./helpers.mjs";
 import { count, customer, sharedEnv } from "./journey.mjs";
 import { verifyPass } from "../functions/_lib/core/auth.js";
+import { sessionById, songBySession } from "../functions/_lib/session/db.js";
+import { deliverSong } from "../functions/_lib/session/deliver.js";
 import { cleanTitle, maskEmail, songEmail } from "../functions/_lib/session/rules.js";
 
 let ctx, env, me, mail, mails, mailStatus;
@@ -138,3 +140,16 @@ test("titles, masks and the email's words are safe", () => {
   const m = songEmail({ name: "<b>", title: "<img src=x>", venue_name: "A & B", url: "https://booth.test/s/1", days: 30 });
   assert.ok(!m.html.includes("<img") && m.html.includes("A &amp; B"));
 });
+
+test("the file landing while Send is being handled still sends it, and never twice", async () => {
+  const s = await kept();
+  const song = await songBySession(env, s.session);
+  const session = await sessionById(env, s.session);
+  const read_before_the_file = { ...song, mix_key: null, email_status: null };
+  const send = () => deliverSong(env, { song: read_before_the_file, session, origin: "https://booth.example" });
+  assert.equal(await send(), "accepted");
+  assert.equal(mails.length, 1);
+  assert.equal(await send(), "sending");
+  assert.equal(mails.length, 1);
+});
+

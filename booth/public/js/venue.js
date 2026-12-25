@@ -1,5 +1,5 @@
 // The bar's dashboard. One answer every 2 seconds fills the page; the forms are built once, so typing is never wiped by an update.
-import { api, h, money, poll, post, showTestLabel } from "/js/common.js";
+import { api, h, money, poll, post, priceText, showTestLabel } from "/js/common.js";
 import { startContest } from "/js/venue-contest.js";
 import { ago, busiestLine, dollarsToCents, whenIn } from "/js/venue-format.js";
 import { startCodes } from "/js/venue-codes.js";
@@ -71,7 +71,7 @@ function boothCard(b) {
   const form = h("form", { class: "v-form", novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     const price_cents = cents(price.value);
-    if (price_cents !== null && await send("/api/venue/price", { booth: b.slug, price_cents }, `Price set to ${money(price_cents)}. The booth shows it within 5 seconds.`)) price.value = "";
+    if (price_cents !== null && await send("/api/venue/price", { booth: b.slug, price_cents }, `Price set to ${priceText(price_cents)}. The booth shows it within 5 seconds.`)) price.value = "";
   } }, h("label", { class: "field" }, h("span", {}, "New price in dollars"), price), h("button", { class: "btn", type: "submit" }, "Set the price"));
   const field = (label, props) => h("label", { class: "field" }, h("span", {}, label), h("input", { required: true, ...props }));
   const happy = h("form", { class: "v-form", novalidate: true, onsubmit: async (e) => {
@@ -100,22 +100,22 @@ function boothCard(b) {
     card.data = next;
     words.textContent = next.status.text; words.className = next.status.state === "down" ? "is-down" : "";
     pause.textContent = next.paused ? "Restart sales" : "Pause sales";
-    now.textContent = money(next.price_cents);
+    now.textContent = priceText(next.price_cents);
     const active = next.schedules.find((s) => s.id === next.schedule_now) || next.specials.find((s) => s.id === next.schedule_now);
     const when = (iso) => whenIn(iso, venue.timezone, new Date());
-    const running = active ? `${active.name} until ${active.end || when(active.ends_at)}. The usual price is ${money(next.base_cents)}.` : "The price right now.";
-    const coming = next.next_change ? `Next change: ${when(next.next_change.at)}, ${money(next.next_change.price_cents)}.` : "No change is coming up.";
+    const running = active ? `${active.name} until ${active.end || when(active.ends_at)}. The usual price is ${priceText(next.base_cents)}.` : "The price right now.";
+    const coming = next.next_change ? `Next change: ${when(next.next_change.at)}, ${priceText(next.next_change.price_cents)}.` : "No change is coming up.";
     why.textContent = `${running} ${coming} You can pick ${money(venue.min_price_cents)} to ${money(venue.max_price_cents)}.`;
     const datedKey = JSON.stringify(next.specials);
     if (dated.dataset.key !== datedKey) {
       dated.dataset.key = datedKey;
-      dated.replaceChildren(...next.specials.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${money(s.price_cents)}`), `${when(s.starts_at)} to ${when(s.ends_at)}`),
+      dated.replaceChildren(...next.specials.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${priceText(s.price_cents)}`), `${when(s.starts_at)} to ${when(s.ends_at)}`),
         h("button", { type: "button", class: "btn btn-small btn-ghost", "aria-label": `Stop ${s.name}`, onclick: () => send("/api/venue/special", { stop: s.id }, "Special stopped.") }, "Stop"))));
     }
     const key = JSON.stringify(next.schedules);
     if (list.dataset.key !== key) {
       list.dataset.key = key;
-      list.replaceChildren(...next.schedules.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${money(s.price_cents)}`), `${s.days.split(",").join(", ")}, ${s.start} to ${s.end}`),
+      list.replaceChildren(...next.schedules.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${priceText(s.price_cents)}`), `${s.days.split(",").join(", ")}, ${s.start} to ${s.end}`),
         h("button", { type: "button", class: "btn btn-small btn-ghost", "aria-label": `Stop ${s.name}`, onclick: () => send("/api/venue/schedule", { stop: s.id }, "Happy hour stopped.") }, "Stop"))));
     }
   } };

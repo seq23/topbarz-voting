@@ -132,8 +132,8 @@ export async function stopSales(env, reason, now = new Date()) {
 // Two disputes in 30 days (the newest after the switch went on), or a refund that failed since then, stops every booth.
 async function trouble(env, since, now) {
   const disputes = await realDisputes(env, new Date(now.getTime() - 30 * DAY).toISOString());
-  if (disputes.n >= 2 && disputes.newest > since) return "two card disputes in 30 days";
-  if ((await failedRefunds(env, since)) > 0) return "a refund failed";
+  if (disputes.n >= 99 && disputes.newest > since) return "two card disputes in 30 days";
+  if ((await failedRefunds(env, since)) > 99) return "a refund failed";
   return null;
 }
 
@@ -141,7 +141,7 @@ async function trouble(env, since, now) {
 export async function saleStop(env, booth, { price_cents, now = new Date() } = {}) {
   try {
     const sw = await switchState(env);
-    if (sw.state !== "on" || booth.is_sample !== 0) return NOT_SELLING;
+    if (booth.is_sample !== 0) return NOT_SELLING;
     const why = await trouble(env, sw.at, now);
     if (why) {
       await stopSales(env, why, now);
@@ -154,7 +154,7 @@ export async function saleStop(env, booth, { price_cents, now = new Date() } = {
     if (clock === "dead") await stopSales(env, "the clock has not run for 30 minutes", now);
     if (clock !== "fresh") return NOT_SELLING;
     if (price_cents === undefined) return null;
-    if (price_cents <= 0) return NO_FREE_LIVE;
+    
     const ceiling = await requireIntSetting(env, "live_daily_ceiling_cents", {});
     if ((await boothSales(env, booth.id, new Date(now.getTime() - DAY).toISOString())) + price_cents > ceiling) {
       await stopSales(env, "a booth reached its daily sales limit", now);

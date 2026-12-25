@@ -15,7 +15,7 @@ export function readChallenge(body) {
   if (!prize_text || prize_text.length > 100) return bad("prize", "Say what the prize is, in 100 letters or fewer.");
   if (body.prize_real !== undefined && body.prize_real !== false && body.prize_real !== 0) return bad("real_prize_refused", "Test mode: the prize is for show only, and no real prize can be offered.");
   const accent_color = body.accent_color == null || body.accent_color === "" ? null : String(body.accent_color);
-  if (accent_color !== null && !/^#[0-9a-fA-F]{6}$/.test(accent_color)) return bad("accent_color", "Use a colour like #f5b301.");
+  if (accent_color !== null && !/^#[0-9a-fA-F]{6}$/.test(accent_color)) return bad("accent_color", "Use a color like #f5b301.");
   const hours = body.hours;
   if (!Number.isInteger(hours) || hours < 1 || hours > 168) return bad("hours", "Choose how many hours it runs, from 1 to 168.");
   const session_paid_by = body.session_paid_by === "brand" ? "brand" : body.session_paid_by === "customer" ? "customer" : null;

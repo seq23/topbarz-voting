@@ -19,7 +19,7 @@ function form(booths) {
   const must = field("Words every singer says (optional)", { name: "must_include", maxlength: "100", placeholder: "Summer starts here" });
   const ideas = [1, 2, 3].map((n) => field(`Starter idea ${n} (optional)`, { name: `idea${n}`, maxlength: "80" }));
   const prize = field("Prize (shown only, never awarded in test)", { name: "prize", maxlength: "100", placeholder: "A demo prize" });
-  const accent = h("input", { name: "accent", type: "color", value: "#f5b301", "aria-label": "Accent colour" });
+  const accent = h("input", { name: "accent", type: "color", value: "#f5b301", "aria-label": "Accent color" });
   const hours = field("Runs for how many hours", { name: "hours", type: "number", min: "1", max: "168", value: "72", inputmode: "numeric" });
   const share = field("The bar's share of what the sponsor pays, in percent", { name: "share", type: "number", min: "0", max: "100", value: "30", inputmode: "numeric" });
   const pays = field("Sponsor pays for each song, in dollars", { name: "pays", inputmode: "decimal", value: "1.00" });
@@ -29,7 +29,7 @@ function form(booths) {
   const go = h("button", { class: "btn", type: "submit" }, "Launch challenge");
   const f = h("form", { novalidate: true, "data-launch": true },
     brand, name, prompt, must, ...ideas, h("p", { class: "v-small" }, "Leave the three ideas empty and the booth shows our three house lines."), prize,
-    h("label", { class: "field" }, h("span", {}, "Accent colour"), accent), hours,
+    h("label", { class: "field" }, h("span", {}, "Accent color"), accent), hours,
     h("label", { class: "field" }, h("span", {}, "Who pays"), who), pays, share,
     h("fieldset", {}, h("legend", {}, "Booths (one live challenge at a booth)"), ...(boxes.length ? boxes : [h("p", { class: "muted" }, "No booths found.")])),
     h("label", { class: "field" }, h("span", {}, "Ask each singer separately about ad use"), consent),

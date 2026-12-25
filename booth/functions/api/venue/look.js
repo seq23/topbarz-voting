@@ -11,7 +11,7 @@ export const onRequest = methods({
     const name = cleanText(body.name);
     if (!name || name.length > 40) return refuse("bad_name", 400, "Give the bar's name, in 40 letters or fewer.");
     const accent = body.accent ? String(body.accent) : null;
-    if (accent && !HEX.test(accent)) return refuse("bad_colour", 400, "That colour was not understood.");
+    if (accent && !HEX.test(accent)) return refuse("bad_colour", 400, "That color was not understood.");
     await saveLook(env, session, { name, accent });
     if (body.remove_logo === true) {
       const old = (await lookRow(env, session.venue_id))?.logo_key;

@@ -103,7 +103,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/admin`, `/admin/demo`, `/api/admin/*`, `/api/demo` | | hq (viewer read-only) | P5 | built: see "Headquarters" |
 | `/api/venue/special`, `/api/venue/promo` | POST | owner, manager | migration 0900: add or stop a special or a code (rows are kept) |
 | `/api/venue/hours` `{hours}` | POST | owner, manager | opening hours on the bar's clock; sales stop at closing |
-| `/api/venue/look`, `/api/venue/logo` | POST, GET | owner | the bar's name, accent colour and logo (PNG or JPEG, read from its bytes) on guest screens |
+| `/api/venue/look`, `/api/venue/logo` | POST, GET | owner | the bar's name, accent color and logo (PNG or JPEG, read from its bytes) on guest screens |
 | `/api/venue/beats` | GET, POST | owner, manager | this bar's beats: on, off, featured first. Nothing here approves one |
 | `/api/venue/beat` | POST (MP3 body), GET `?id=` | upload: owner | 15 MB at most, checked by its frames; stored off until headquarters approves |
 | `/api/admin/beat` | GET, POST | hq (viewer read-only) | every beat and its rights record; approve, refuse, take down (no file is deleted) |

@@ -157,7 +157,7 @@ function codeScreen(s, id) {
       s.booth_down ? h("p", { class: "door-line", "data-booth-down": "" }, "The booth is down right now. Your turn is saved: your code's clock waits until it is back.") : h("p", { class: "door-line" }, c.busy ? `Someone is inside. ${c.people_ahead > 1 ? `${c.people_ahead} people are` : "1 person is"} ahead of you: about ${c.wait_minutes} minutes. Your code waits for your turn.` : c.people_ahead > 0 ? "The booth is free. Jump in now." : until ? `It is your turn. Use it by ${until}.` : "It is your turn."),
       here && !s.booth_down ? h("button", { class: "btn btn-huge", type: "button", onclick: () => { sessionStorage.setItem("booth.code", c.value); location.assign(`/booth/${slug}`); } }, "Enter the booth") : h("p", { class: "muted" }, "Tap I HAVE A CODE on the booth and type it in. It works once."), refund, back);
   }
-  const say = { door_opened: "THE DOOR IS OPEN. STEP INSIDE.", active: "YOU ARE IN. HAVE FUN.", used: "THANKS FOR JUMPING IN THE BOOTH.", expired: "CODE EXPIRED. ASK THE TEAM FOR HELP.", refunded: "THIS SESSION WAS REFUNDED.", cancelled: "THIS SESSION WAS CANCELLED." };
+  const say = { door_opened: "THE DOOR IS OPEN. STEP INSIDE.", active: "YOU ARE IN. HAVE FUN.", used: "THANKS FOR JUMPING IN THE BOOTH.", expired: "CODE EXPIRED. ASK THE TEAM FOR HELP.", refunded: "THIS SESSION WAS REFUNDED.", cancelled: "THIS SESSION WAS CANCELED." };
   if (fixes.can_replace) {
     const lostTurn = c.state === "expired" ? "YOUR CODE RAN OUT." : "YOUR TURN ENDED WITH NO SONG SAVED.";
     return draw(title(s.booth.venue_name), h("p", { class: "door-big" }, lostTurn), h("p", { class: "door-line" }, "You can have one new code for this order. No charge."), fix(id, "new_code", "Get my new code"), refund, back);

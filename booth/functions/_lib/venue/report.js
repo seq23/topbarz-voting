@@ -54,7 +54,7 @@ async function boothView(env, s, booth, venue, now) {
   const price = resolvePrice(prices);
   return {
     line: await lineView(env, booth.slug, { now }),
-    slug: booth.slug, name: booth.name, paused: booth.sales_paused === 1, status: boothStatus({ paused: booth.sales_paused === 1, last, sims, limitSeconds, now, shut }),
+    slug: booth.slug, name: booth.name, paused: booth.sales_paused === 1, status: boothStatus({ paused: booth.sales_paused === 1, last, sims, limitSeconds, now }),
     price_cents: price.price_cents, base_cents: base.price_cents, schedule_now: price.source === "schedule" ? price.ref : null, next_change: nextPriceChange(prices),
     specials: specials.map(({ id, name, price_cents, starts_at, ends_at }) => ({ id, name, price_cents, starts_at, ends_at })),
     schedules: schedules.map(({ id, name, days, start_local, end_local, price_cents }) => ({ id, name, days, start: start_local, end: end_local, price_cents })),

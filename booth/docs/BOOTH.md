@@ -208,7 +208,7 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 - **Commands** go sent, received, finished or failed, and fail after 5 minutes unanswered so none is replayed later. None can keep a person inside.
 - **Songs are named by their take** in every admin answer: the song id is the customer's private link.
 - **Sample data** comes from the seed file's `sample_booths` and `sample_history`, kept in `meta.sample_spec` when seeding, so `/admin/demo` can load and clear it. Made-up booths are `active = 0`: no door, pay page or iPad opens one.
-- **Reset** deletes every `is_sample = 0` row and the `live/` files. It keeps booths, accounts, pairings, check-ins, the audit log and the email log (it holds the daily limit).
+- **Reset** deletes every `is_sample = 0` row and the `live/` files. It keeps booths, accounts, pairings, check-ins, the audit log, the beats and their rights records (`beat_rights` is also left alone by Load and Clear sample data: a beat with no record never plays), and the email log (it holds the daily limit).
 - Headquarters' days are New York days and weeks start Monday.
 
 ### The team: invites and sign-in links (migration 0600)

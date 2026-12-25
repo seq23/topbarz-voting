@@ -101,8 +101,14 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/brand/<token>`, `/api/report/<token>` | GET | none (the token is the key) | P4 | built: the sponsor's report holds counts only; the token is stored as a sha256 and shown once |
 | `/api/venue/flyer`, `/api/contest/flyer` | POST, GET | venue (own contest), pass `c` | P4 | built: a JPEG up to 1.5 MB, checked by its first bytes; a contest with none gets a drawn one |
 | `/admin`, `/admin/demo`, `/api/admin/*`, `/api/demo` | | hq (viewer read-only) | P5 | built: see "Headquarters" |
+| `/api/venue/special`, `/api/venue/promo` | POST | owner, manager | migration 0900: add or stop a special or a code (rows are kept) |
+| `/api/venue/hours` `{hours}` | POST | owner, manager | opening hours on the bar's clock; sales stop at closing |
+| `/api/venue/look`, `/api/venue/logo` | POST, GET | owner | the bar's name, accent colour and logo (PNG or JPEG, read from its bytes) on guest screens |
+| `/api/venue/beats` | GET, POST | owner, manager | this bar's beats: on, off, featured first. Nothing here approves one |
+| `/api/venue/beat` | POST (MP3 body), GET `?id=` | upload: owner | 15 MB at most, checked by its frames; stored off until headquarters approves |
+| `/api/admin/beat` | GET, POST | hq (viewer read-only) | every beat and its rights record; approve, refuse, take down (no file is deleted) |
+| `/api/venue/contest` `{contest, disqualify, reason}`, `{contest, prize}`, `{feature}` | GET, POST | owner, manager (`feature`: owner) | disqualify, track the prize, pin one song |
 
-Front-end stub the owner replaces: `public/js/venue-contest.js` (P4).
 
 ## Money, the line and lost turns (migration 0800)
 
@@ -168,6 +174,15 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 - **The simulator is never a production path.** `paymentsMode(env)` is `stripe_test` with a test key, `simulated` with none outside production, and `not_set_up` in production (`APP_ENV` `production`) whatever the keys: `/api/checkout/pay` answers 409 `payments_not_set_up`, `/api/checkout/simulate` answers 409 `simulator_off`, and the pay page says "Payments are not set up yet. Nothing was charged." (`tests/payments-env.test.mjs`). Taking real money later needs a Top Barz Stripe account of its own (one Stripe account per business); today's test charges use a shared test account.
 - **Payouts** are worked out when someone looks (no cron): a simulated payout is `pending` until `settles_at` (`sim_payout_seconds`), then becomes `settles_as`. The amount is computed inside the INSERT, so two taps pay once. `connect_accounts.state` holds `not_connected`, `more_info_needed` or `ready`; `paid` and `failed` are read from the latest payout.
 - `boothStatus()` reads the one health rule, `reachability()` in `functions/_lib/health/rules.js`, like the door and headquarters.
+
+## Specials, codes, bar beats, the bar's look, prizes and the featured song (migration 0900)
+
+- **Specials.** A dated price beside the weekly happy hours, typed on the bar's clock, a month long at most. Where two run at once the lower price applies and the bar is told. The price is fixed when the pay page opens, so stopping a special does not change what that guest was shown (`tests/specials.test.mjs`).
+- **Bar codes.** A bar's own code has a price, an optional number of uses and an optional end; 20 at most. A use is a paid checkout, or an unpaid one still holding its price, and is counted by one statement, so two people cannot both take the last one.
+- **Closing time.** No payment is taken when the bar is closed, and near closing only as many places as still fit are sold. No hours set means always open.
+- **Bar beats.** A bar's upload needs the rights box ticked and waits for headquarters. A beat with no rights record never plays. Taking one down stops new recordings over it at once; songs already recorded over it stay as they are.
+- **Prize.** `owed`, `contacted`, `claimed`, `handed_over`, each with who and when, only after a confirmed winner. A disqualified entry keeps its row and votes but no longer stands, and the next song waits for the bar to confirm it. No answer to the bar carries a singer's or a voter's email.
+- **Featured song.** One per venue, a public song already in a contest, marked by headquarters or the bar's owner. Whether it still qualifies is checked every time it is read: hidden, deleted, private or disqualified, it stops showing. It grants no permission to use the song in advertising.
 
 ## Headquarters, health and test controls (P5)
 

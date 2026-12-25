@@ -184,3 +184,14 @@ test("closing time is the bar's own clock: past midnight, windows that touch, a 
   assert.equal(closesAt([0, 1, 2, 3, 4, 5, 6].map((d) => row(d, "00:00", "00:00")), NY, friday), Infinity);
   assert.equal(parseWall("2026-02-30T10:00", NY), null);
 });
+
+test("a special that is stopped while someone is paying does not change the price they were shown", async () => {
+  const made = await add(special({ price_cents: 50 }));
+  const { checkout } = await me.open();
+  assert.equal(checkout.price_cents, 50);
+  assert.equal((await bar.post("/api/venue/special", { stop: made.id })).status, 200);
+  const paid = await me.pay(checkout.id);
+  assert.equal(paid.body.ok, true);
+  assert.equal((await env.DB.prepare("SELECT price_cents FROM checkouts WHERE id = ?1").bind(checkout.id).first()).price_cents, 50);
+  assert.deepEqual(await price(), [100, "base"], "the next person pays the normal price");
+});

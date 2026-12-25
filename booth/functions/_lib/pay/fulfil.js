@@ -80,7 +80,7 @@ export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id =
   // In live the bar's share left with the charge itself. The ledger writes down what was sent, even if a share, a tax rate or a
   // card fee was edited meanwhile. More sent than the sale leaves puts the platform below zero, and stops sales (below).
   let over = null;
-  if (stripe_livemode === 1 && Number.isInteger(transfer_cents) && transfer_cents >= 0) {
+  if (stripe_livemode === 1 && Number.isInteger(transfer_cents) && transfer_cents >= 0 && transfer_cents <= net.venue_cents + net.platform_cents) {
     const left = net.venue_cents + net.platform_cents;
     if (transfer_cents > left) over = left;
     net.platform_cents = left - transfer_cents;
@@ -132,7 +132,7 @@ export async function giveBack(env, s) {
 export async function bookPaidPage(env, s, checkout, { payment_kind, stripe_event_id = null, now }) {
   const r = await fulfil(env, {
     checkout_id: checkout.id, payment_kind, stripe_event_id, stripe_session_id: s.id || null, stripe_payment_intent: intentOf(s),
-    stripe_livemode: payment_kind === "stripe_test" ? Number(s.livemode === true) : null, transfer_cents: /^\d+$/.test(s.metadata?.venue_cents || "") ? Number(s.metadata.venue_cents) : 0, now,
+    stripe_livemode: payment_kind === "stripe_test" ? Number(s.livemode === true) : null, transfer_cents: /^\d+$/.test(s.metadata?.venue_cents || "") ? Number(s.metadata.venue_cents) : null, now,
   });
   if (r.created || !s.id || r.order.stripe_session_id === s.id) return r;
   // The order was not made by this page (two pages paid for one checkout): it stands and this payment goes back.

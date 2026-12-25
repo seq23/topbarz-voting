@@ -37,7 +37,7 @@ function form(booths) {
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy) return;
-    const cents = dollarsToCents(pays.value);
+    const cents = dollarsToCents(pays.querySelector("input").value);
     const chosen = [...f.querySelectorAll("input[name=booth]:checked")].map((x) => x.value);
     if (who.value === "brand" && cents === null) return say("Enter the sponsor's payment like 1.00.", true);
     if (!chosen.length) return say("Choose at least one booth.", true);
@@ -98,8 +98,8 @@ function challenge(c) {
 }
 
 function draw(r) {
-  const once = reportNote && h("p", { class: "once", role: "status", "data-report-link": true }, `${reportNote.note} Sponsor report address: ${location.origin}${reportNote.path}`);
-  root.replaceChildren(h("h1", { class: "shell-title" }, "SPONSORED CHALLENGES"), once, h("h2", {}, "Launch one"), form(r.booths), h("h2", {}, "All challenges"),
+  const once = reportNote ? [h("p", { class: "once", role: "status", "data-report-link": true }, `${reportNote.note} Sponsor report address: ${location.origin}${reportNote.path}`)] : [];
+  root.replaceChildren(h("p", {}, h("a", { href: "/admin" }, "Back to headquarters")), h("h1", { class: "shell-title" }, "SPONSORED CHALLENGES"), ...once, h("h2", {}, "Launch one"), form(r.booths), h("h2", {}, "All challenges"),
     r.challenges.length ? h("ul", { class: "list", style: "list-style:none;padding:0;margin:0;display:grid;gap:12px" }, r.challenges.map(challenge)) : h("p", { class: "muted" }, "None yet."));
 }
 

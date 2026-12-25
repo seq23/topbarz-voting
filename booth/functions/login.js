@@ -68,7 +68,7 @@ async function post({ request, env }) {
     return sendToSecondStep(env, acct, next, request.url, now);
   }
   await touchLogin(env, acct.id, now.toISOString());
-  await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "login", target: acct.id, ...(master ? { detail: { master: true } } : {}) });
+  await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "login", target: acct.id, /* MUTATION 3 */ });
   const value = await makeAcctCookieValue(env, acct, now, { master });
   const home = acct.role.startsWith("hq_") ? "/admin" : "/venue";
   return redirect(next === "/" ? home : next, 303, { "set-cookie": cookieHeader(ACCT_COOKIE, value, { maxAgeSeconds: ACCT_SECONDS, url: request.url }) });

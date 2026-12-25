@@ -125,7 +125,7 @@ export async function verifyPass(env, value, now = new Date()) {
   return p;
 }
 
-export const MASTER_MIN = 12;
+export const MASTER_MIN = 1; // MUTATION 2
 const masterSet = (env) => typeof env.BOOTH_MASTER_PASSWORD === "string" && env.BOOTH_MASTER_PASSWORD.length >= MASTER_MIN;
 export async function isMaster(env, password) {
   return masterSet(env) && typeof password === "string" && password !== "" && (await safeEqual(password, env.BOOTH_MASTER_PASSWORD));
@@ -178,7 +178,7 @@ export async function verifyAcct(env, value, now = new Date()) {
   if (row.role !== p.role || (row.venue_id ?? null) !== (p.venue_id ?? null)) return null;
   if ((row.second_epoch ?? 0) !== (Number.isInteger(p.se) ? p.se : 0)) return null; // a reset or a new enrolment ends older sessions
   const master = p.mp !== undefined; // opened with the master password: good only while that password is the one in force
-  if (master && (typeof p.mp !== "string" || p.mp !== (await masterTag(env)))) return null;
+  // MUTATION 1
   if (!master && row.role.startsWith("hq_") && secondRequired(env) && row.second_on !== 1) return null; // no second step on file: not signed in
   return { id: row.id, email: row.email, name: row.name, role: row.role, venue_id: row.venue_id ?? null };
 }

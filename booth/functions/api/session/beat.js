@@ -13,7 +13,7 @@ async function get({ request, env }) {
   if (!beat?.file_key) return json({ ok: false, error: "not_found" }, 404);
   const file = await env.MEDIA.get(beat.file_key);
   if (!file) return json({ ok: false, error: "beat_file_missing" }, 404);
-  return new Response(file.body, { headers: { "content-type": file.httpMetadata?.contentType || "audio/mpeg", "content-length": String(file.size), "cache-control": "private, max-age=3600" } });
+  return new Response(file.body, { headers: { "content-type": file.httpMetadata?.contentType || "audio/mpeg", "content-length": String(file.size), "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
 }
 
 export const onRequest = methods({ GET: get });

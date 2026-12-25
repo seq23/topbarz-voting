@@ -44,13 +44,14 @@ test("a sale shows on the next look: totals, session count and the feed line", a
   assert.equal(r.hours.reduce((a, b) => a + b), 1);
 }));
 
-test("FREETEST adds a session and $0; a refunded sale is not counted", async () => withBar(async (env, bar) => {
+test("FREETEST adds a session and $0; a refunded sale is not counted, and the feed says it was given back", async () => withBar(async (env, bar) => {
   await order(env, { price_cents: 0, payment_kind: "freetest" });
   await order(env, { price_cents: 500, status: "refunded" });
   const r = await live(bar);
   assert.equal(r.totals.month.sessions, 1);
   assert.equal(r.totals.month.sales_cents, 0);
-  assert.deepEqual(r.feed.map((f) => f.text), ["Marcus started a free test session"]);
+  // Not counted, and not vanished either: the bar sees the sale it saw before, with what went back said apart.
+  assert.deepEqual(r.feed.map((f) => f.text), ["Marcus paid $5.00, $5.00 given back", "Marcus started a free test session"]);
 }));
 
 test("the split is the one saved on the order, not today's setting", async () => withBar(async (env, bar) => {

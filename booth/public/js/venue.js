@@ -5,6 +5,7 @@ import { ago, busiestLine, dollarsToCents, whenIn } from "/js/venue-format.js";
 import { startCodes } from "/js/venue-codes.js";
 import { startOpenHours } from "/js/venue-open.js";
 import { startLook } from "/js/venue-look.js";
+import { startBeats } from "/js/venue-beats.js";
 import { startPayout } from "/js/venue-payout.js";
 import { startCustomers } from "/js/venue-customers.js";
 
@@ -128,6 +129,7 @@ const people = startCustomers($("[data-people-list]"), { say });
 const codes = startCodes($("[data-codes]"), { refresh: () => refresh(), say });
 const openHours = startOpenHours($("[data-open]"), { refresh: () => refresh(), say });
 const look = startLook($("[data-look]"), { refresh: () => refresh(), say });
+const beats = startBeats($("[data-beats]"), { say });
 
 async function tick() {
   const asked = view;
@@ -148,6 +150,7 @@ async function tick() {
   codes.update(r);
   openHours.update(r);
   look.update(r);
+  beats.update();
   $("[data-look-section]").hidden = r.role !== "venue_owner";
   $("[data-paid]").hidden = r.role !== "venue_owner";
   $("[data-people]").hidden = r.role !== "venue_owner";

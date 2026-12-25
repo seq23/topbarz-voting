@@ -10,10 +10,10 @@ export function parseRange(header, size) {
   return { offset: start, length: end - start + 1 };
 }
 
-export async function serveAudio(env, request, key, filename = null) {
+export async function serveAudio(env, request, key, filename = null, type = "audio/wav") {
   const head = await env.MEDIA.head(key);
   if (!head) return json({ ok: false, error: "not_found" }, 404);
-  const headers = { "content-type": "audio/wav", "accept-ranges": "bytes", "cache-control": "private, no-store" };
+  const headers = { "content-type": type, "x-content-type-options": "nosniff", "accept-ranges": "bytes", "cache-control": "private, no-store" };
   if (filename) headers["content-disposition"] = `attachment; filename="${filename}"`;
   const range = parseRange(request.headers.get("range"), head.size);
   if (range === "unsatisfiable") return new Response(null, { status: 416, headers: { "content-range": `bytes */${head.size}` } });

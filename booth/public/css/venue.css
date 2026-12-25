@@ -49,6 +49,12 @@
 .venue .v-status .btn { width: auto; }
 @media (min-width: 720px) { .venue { max-width: 760px; } .v-totals { grid-template-columns: repeat(3, 1fr); } .v-total { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .v-feed .is-new { animation: none; } }
+/* Lists with their own buttons (beats, prizes): one thing a block, long names wrap, buttons share the width. */
+.v-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.v-list > li { display: grid; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; border-top: 1px solid var(--color-field-line); padding-top: var(--space-3); }
+.v-list > li > p { margin: 0; }
+.v-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-2); }
+.v-form input[type=file] { max-width: 100%; min-width: 0; }
 /* The owner's customer list: one person a row, long addresses wrap. */
 .v-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
 .v-people li { display: grid; overflow-wrap: anywhere; }

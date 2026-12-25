@@ -181,3 +181,24 @@ export async function keptTakes(env, booth_id, claimed) {
     .bind(booth_id, ...ids).all();
   return results;
 }
+
+// ── Beats: headquarters hears them and decides. A file is never deleted; a refused or taken-down beat is only switched off. ──
+export const allBeats = (env) => all(env.DB.prepare(
+  `SELECT b.id, b.name, b.genre, b.bpm, b.file_key IS NOT NULL AS has_file, r.status, r.reason, r.statement, r.agreed_at, r.decided_at, r.venue_id, v.name AS venue_name,
+          a.email AS agreed_email
+   FROM beats b LEFT JOIN beat_rights r ON r.beat_id = b.id LEFT JOIN venues v ON v.id = r.venue_id LEFT JOIN accounts a ON a.id = r.agreed_by
+   ORDER BY r.status = 'waiting' DESC, r.agreed_at DESC, b.id LIMIT 300`));
+export const beatFileById = (env, id) => env.DB.prepare("SELECT file_key FROM beats WHERE id = ?1").bind(id).first();
+export const waitingBeats = async (env) => Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM beat_rights WHERE status = 'waiting'").first()).n);
+
+const BEAT_FROM = { approved: ["waiting", "refused", "taken_down"], refused: ["waiting"], taken_down: ["approved"] };
+// One decision, and the beat's own on/off follows it in the same batch. False when the beat was not in a state that allows it.
+export async function decideBeat(env, { id, status, by, reason, now }) {
+  const from = BEAT_FROM[status];
+  if (!from) throw new Error("ADMIN_BEAT_STATUS");
+  const [done] = await env.DB.batch([
+    env.DB.prepare(`UPDATE beat_rights SET status = ?2, decided_by = ?3, decided_at = ?4, reason = ?5 WHERE beat_id = ?1 AND status IN (${from.map((_, i) => `?${i + 6}`).join(", ")})`).bind(id, status, by, now, reason, ...from),
+    env.DB.prepare("UPDATE beats SET active = EXISTS (SELECT 1 FROM beat_rights WHERE beat_id = ?1 AND status = 'approved') WHERE id = ?1").bind(id),
+  ]);
+  return changed(done);
+}

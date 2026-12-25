@@ -163,3 +163,35 @@ export const insertPayout = async (env, s, { id, settles_at, settles_as, failure
      SELECT ${earnedSql("?1", "0")}
           - (SELECT COALESCE(SUM(amount_cents), 0) FROM payout_records WHERE venue_id = ?1 AND is_sample = 0 AND state IN ('pending', 'paid')) AS free) b
    WHERE b.free > 0 AND EXISTS (SELECT 1 FROM connect_accounts WHERE venue_id = ?1 AND state = 'ready' AND simulated = ?7)`, id, settles_at, settles_as, failure_reason, now, simulated));
+
+// ── Beats. A bar sees and switches only rows in its own venue_beats; only headquarters changes beat_rights.status. ──
+export const venueBeatList = (env, s) => scopedDb(env, s).all(
+  `SELECT b.id, b.name, b.genre, b.bpm, b.file_key IS NOT NULL AS has_file, vb.active AS on_booth, r.status, r.reason, r.statement, r.venue_id IS NOT NULL AS own,
+          (SELECT v.featured_beat_id FROM venues v WHERE v.id = vb.venue_id) = b.id AS featured
+   FROM venue_beats vb JOIN beats b ON b.id = vb.beat_id LEFT JOIN beat_rights r ON r.beat_id = b.id
+   WHERE vb.venue_id = ?1 ORDER BY vb.sort, b.id LIMIT 80`);
+export const venueBeatFile = (env, s, id) => scopedDb(env, s).first(
+  "SELECT b.file_key FROM venue_beats vb JOIN beats b ON b.id = vb.beat_id WHERE vb.venue_id = ?1 AND b.id = ?2", id);
+
+// The new beat, its rights record and its place on this bar's list are written together or not at all. It starts switched off
+// everywhere (beats.active = 0, status 'waiting'). The limit is part of the statement, so two uploads at once cannot pass it.
+export async function insertBeat(env, s, { id, name, genre, bpm, file_key, statement, limit, now }) {
+  const venue = scopedDb(env, s).venueId;
+  const [made] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO beats (id, name, genre, bpm, file_key, active, created_at) SELECT ?2, ?3, ?4, ?5, ?6, 0, ?7
+       WHERE (SELECT COUNT(*) FROM beat_rights WHERE venue_id = ?1 AND status IN ('waiting', 'approved')) < ?8`).bind(venue, id, name, genre, bpm, file_key, now, limit),
+    env.DB.prepare(
+      `INSERT INTO beat_rights (beat_id, venue_id, status, statement, agreed_by, agreed_at, is_sample)
+       SELECT id, ?1, 'waiting', ?3, ?4, ?5, 0 FROM beats WHERE id = ?2`).bind(venue, id, statement, s.account_id, now),
+    env.DB.prepare("INSERT INTO venue_beats (venue_id, beat_id, sort, active) SELECT ?1, id, 1000, 1 FROM beats WHERE id = ?2").bind(venue, id),
+  ]);
+  return changed(made);
+}
+
+export const setBeatOn = async (env, s, id, on) => changed(await scopedDb(env, s).run(
+  "UPDATE venue_beats SET active = ?3 WHERE venue_id = ?1 AND beat_id = ?2", id, on ? 1 : 0));
+// Only an approved beat that is switched on here can be featured. A null id clears it.
+export const setFeaturedBeat = async (env, s, id) => changed(await scopedDb(env, s).run(
+  `UPDATE venues SET featured_beat_id = ?2 WHERE id IN (SELECT venue_id FROM booths WHERE venue_id = ?1)
+     AND (?2 IS NULL OR EXISTS (SELECT 1 FROM venue_beats vb JOIN beat_rights r ON r.beat_id = vb.beat_id WHERE vb.venue_id = ?1 AND vb.beat_id = ?2 AND vb.active = 1 AND r.status = 'approved'))`, id));

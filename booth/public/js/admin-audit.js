@@ -8,6 +8,8 @@ const WORDS = {
   password_reset: "Set a new password", team_invite: "Invited someone", team_role: "Changed a role", team_revoke: "Removed access", team_restore: "Gave access back",
   team_cancel: "Cancelled an invite", team_link: "Made a new sign-in link", brand_launched: "Launched a brand challenge", brand_ended: "Ended a brand challenge",
   customer_export: "Downloaded the customer list", customer_erased: "Deleted a customer's details",
+  beat_uploaded: "Sent in a beat", beat_switched: "Switched a beat on or off", beat_featured: "Picked the beat shown first", beat_approved: "Approved a beat",
+  beat_refused: "Refused a beat", beat_taken_down: "Took a beat down",
 };
 const say = (a) => WORDS[a] || a.replace(/_/g, " ");
 

@@ -59,3 +59,4 @@
 [data-link] input { width: 100%; box-sizing: border-box; min-height: var(--tap); }
 @media (min-width: 760px) { .a-team-row { grid-template-columns: 1fr auto; align-items: center; } }
 .a-wrap { overflow-wrap: anywhere; min-width: 0; }
+.a-action { margin-block: var(--space-3); }

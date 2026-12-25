@@ -77,4 +77,7 @@ test("while a brand challenge is live the booth and pay screens keep the brand's
   assert.equal(launched.status, 200, JSON.stringify(launched.body));
   const during = await me.open();
   assert.deepEqual([during.look, (await me.status(during.checkout.id)).look, (await me.door()).look], [none, none, none]);
+  // The brand pays for this one, so the door screen must not ask for money the pay page will not take.
+  assert.ok(before.checkout.price_cents > 0);
+  assert.deepEqual([during.checkout.price_cents, (await me.door()).price_cents], [0, 0]);
 });

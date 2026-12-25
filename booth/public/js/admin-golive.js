@@ -43,7 +43,7 @@ export async function goLivePage(box) {
     box.replaceChildren(h("div", { class: "a-stack" },
       h("section", { "data-golive": r.state }, h("h2", {}, HEADLINE[r.state]), r.reason && h("p", {}, r.reason), r.at && r.state !== "off" && h("p", { class: "a-soft" }, `Changed ${ago(r.at)}.`),
         r.state === "on" && h("button", { class: "btn", type: "button", onclick: () => send({ action: "turn_off" }) }, "Stop sales now")),
-      h("section", {}, h("h2", {}, "Checklist"), h("p", {}, h("button", { class: "btn btn-small btn-ghost", type: "button", "data-check": "", onclick: () => send({ action: "health" }) }, "Run the payment check")), h("ul", { class: "a-list", "data-checklist": "" }, r.rows.map((row) => h("li", { "data-row": row.key }, pill(row.ok ? "good" : "down", row.ok ? "Yes" : "No"), " ", h("b", {}, row.label), h("p", { class: "a-soft" }, row.note))))),
+      h("section", {}, h("h2", {}, "Checklist"), h("p", { class: "a-action" }, h("button", { class: "btn btn-small btn-ghost", type: "button", "data-check": "", onclick: () => send({ action: "health" }) }, "Run the payment check")), h("ul", { class: "a-list", "data-checklist": "" }, r.rows.map((row) => h("li", { "data-row": row.key }, pill(row.ok ? "good" : "down", row.ok ? "Yes" : "No"), " ", h("b", {}, row.label), h("p", { class: "a-soft" }, row.note))))),
       h("section", { "data-mail": "" }, h("h2", {}, "Email today"), h("p", {}, mailLine(r.mail))),
       r.state !== "on" && h("section", { class: "a-demo" }, h("h2", {}, "Turn real money on"),
         h("p", {}, r.green ? "Type your password and the bar's name. Guests are charged from that moment." : "The button works when every line above says Yes."),

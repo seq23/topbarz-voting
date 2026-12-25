@@ -23,7 +23,7 @@ The Cloudflare Pages project `topbarz-voting` builds a preview for every branch 
 
 ## The guard (money safety)
 
-`functions/_lib/core/guard.js` runs first on every request and refuses with status 503 and a named stop. Order:
+`functions/_lib/core/guard.js` runs first on every request and refuses with status 503 and a named stop. There are three modes: closed, test and live (below). Order outside live mode:
 
 1. a live key in any string value of the environment: `BOOTH_LIVE_KEY_REFUSED`
 2. `BOOTH_MODE=closed`: `BOOTH_CLOSED` (pages answer "Coming soon")
@@ -34,6 +34,18 @@ The Cloudflare Pages project `topbarz-voting` builds a preview for every branch 
 7. the database `meta` row: `BOOTH_DB_UNKNOWN` (cannot read), `BOOTH_META_MISSING`, `BOOTH_MODE_NOT_TEST`
 
 Any failed read ends refused, never open. Test-mode screens carry a "TEST MODE" label; the door screen also says "SIMULATED: no real payment".
+
+## Live mode (real money): built, switched off
+
+Nothing in the repo or in any setting turns it on. Production ships `BOOTH_MODE = "closed"`, has no Stripe key, its database `meta` mode is `test`, there is no switch row (which reads as off) and no bar has a tax answer. No code writes the database's mode row.
+
+- **The live guard.** With `BOOTH_MODE=live` the guard needs, all at once: `APP_ENV=production`; a live secret key, under its own two names only; both webhook secrets; the database marked `live`. Anything missing or unreadable refuses. `stripeSecretKey()` hands out a live key only to a production deployment in live mode, and test tools are off there.
+- **Two questions.** The guard asks whether the app may run live. `saleStop` (`functions/_lib/live/gate.js`) asks, at every sale, whether this booth may sell now.
+- **The Go live page** (owners only, `/api/admin/golive`). A checklist from the real state: mode, production, key, webhook secrets, policies, email, database, Stripe account, each real bar (hours, tax answer, share, price, beats, bank), the payment check, the clock and the daily ceiling. A venue with no opening hours is a red row (in test it means no limit). Turning on needs every row green, the password again and the bar's name. The policies are DRAFT (`functions/_lib/live/policies.js`), so this build cannot be turned on.
+- **Stops by itself:** two card disputes in 30 days, a failed refund, a paid Stripe session with no booth order, books that do not match Stripe, two failed payment checks in a row, a key for another account, a clock dead for 30 minutes, or a booth over its daily ceiling. Stopping closes the open payment pages and emails the owner.
+- **The money.** A destination charge: the bar's share goes to its connected account with the sale, the ledger books what was sent, and a refund reverses the transfer. The tax on the price is taken out first. Stripe emails the receipt.
+- **Pages and mail.** Live pages carry `<html data-mode="live">` and no TEST label; live mail has no `TEST:` and goes to the person, for turn, song, code and staff mail only, at most 90 a day.
+- **Not built:** a payment check after each deploy; a daily test-key check while live is off (the button on the page runs one).
 
 ## Who gets in
 

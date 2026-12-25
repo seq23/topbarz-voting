@@ -89,6 +89,17 @@ test("with everything else ready, the draft policies alone keep real money off, 
   assert.equal((await bar.post({ action: "turn_on", password: HQ_PASSWORD })).status, 403);
 }));
 
+test("blank opening hours are a red row, and real money cannot be turned on", () => liveBar(async ({ env, paid, venue, owner }) => {
+  await run(paid, "DELETE FROM venue_hours WHERE venue_id = ?1", venue);
+  const page = await owner.get();
+  const bar_row = page.body.rows.find((r) => r.key === `venue:${venue}`);
+  assert.equal(bar_row.ok, false);
+  assert.match(bar_row.note, /no opening hours/);
+  const tried = await owner.post({ action: "turn_on", password: HQ_PASSWORD, venue_name: page.body.venues[0].name });
+  assert.equal(tried.body.error, "not_ready", tried.text);
+  assert.equal((await switchState(env)).state, "off");
+}));
+
 test("turning on is the owner's own step: the password again and the bar's name", () => liveBar(async ({ env, owner }) => {
   POLICY.draft = false;
   const page = await owner.get();

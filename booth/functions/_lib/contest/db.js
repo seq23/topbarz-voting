@@ -66,7 +66,7 @@ export const winnerRow = (env, contest_id) => first(env, "SELECT entry_id, votes
 
 export const insertWinner = (env, { contest_id, entry_id, votes, now, is_sample }) => env.DB.prepare(
   `INSERT OR IGNORE INTO contest_winners (id, contest_id, entry_id, votes, created_at, is_sample)
-   SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM contest_entries WHERE id = ?3 AND contest_id = ?2 AND disqualified_at IS NULL)
+   SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM contest_entries WHERE id = ?3 AND contest_id = ?2)
      AND NOT EXISTS (SELECT 1 FROM contests WHERE id = ?2 AND prize_status = 'handed_over')`,
 ).bind(newId("win"), contest_id, entry_id, votes, now, is_sample).run();
 

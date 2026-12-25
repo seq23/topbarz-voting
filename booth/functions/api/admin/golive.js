@@ -5,6 +5,7 @@ import { verifyPassword } from "../../_lib/core/auth.js";
 import { accountByEmail, readMeta } from "../../_lib/core/db.js";
 import { isLive } from "../../_lib/core/guard.js";
 import { json } from "../../_lib/core/http.js";
+import { mailToday } from "../../_lib/core/mail.js";
 import { recentBadPasswords, saveTax, venuesOnSale, writeMeta } from "../../_lib/live/db.js";
 import { checklist, setSwitch, stopSales, switchState } from "../../_lib/live/gate.js";
 import { paymentCheck } from "../../_lib/live/watch.js";
@@ -24,7 +25,8 @@ export const onRequestGet = hqGet(async ({ env, acct, now }) => {
     account_id = await readMeta(env, "topbarz_stripe_account_id");
     venues = (await venuesOnSale(env, now.toISOString())).map((v) => ({ id: v.id, name: v.name, answer: v.tax_answer, rate_bps: v.tax_rate_bps, adviser: v.tax_adviser, confirmed_on: v.tax_confirmed_on }));
   } catch { /* the checklist already says it couldn't check */ }
-  return json({ ok: true, state, reason, at: sw.at, green: list.green, rows: list.rows, venues, account_id });
+  const mail = await mailToday(env, now).catch(() => null); // null reads "couldn't check", never none used
+  return json({ ok: true, state, reason, at: sw.at, green: list.green, rows: list.rows, venues, account_id, mail });
 });
 
 async function turnOn({ env, acct, body, now }) {

@@ -27,6 +27,14 @@ function taxForm(v, send) {
         submit("Save tax answer", true))));
 }
 
+function mailLine(mail) {
+  if (!mail) return "Couldn't check today's email count.";
+  const rule = mail.live
+    ? "Songs always have at least 60. Turn and code emails together stop at 20, staff alerts at 10. You get an alert at 70%."
+    : "Test mode sends only to team addresses.";
+  return `${mail.total} of ${mail.cap} used today. ${rule} The count starts again at midnight UTC, early evening in the US.`;
+}
+
 export async function goLivePage(box) {
   const draw = async () => {
     const r = await load("/api/admin/golive");
@@ -36,6 +44,7 @@ export async function goLivePage(box) {
       h("section", { "data-golive": r.state }, h("h2", {}, HEADLINE[r.state]), r.reason && h("p", {}, r.reason), r.at && r.state !== "off" && h("p", { class: "a-soft" }, `Changed ${ago(r.at)}.`),
         r.state === "on" && h("button", { class: "btn", type: "button", onclick: () => send({ action: "turn_off" }) }, "Stop sales now")),
       h("section", {}, h("h2", {}, "Checklist"), h("p", {}, h("button", { class: "btn btn-small btn-ghost", type: "button", "data-check": "", onclick: () => send({ action: "health" }) }, "Run the payment check")), h("ul", { class: "a-list", "data-checklist": "" }, r.rows.map((row) => h("li", { "data-row": row.key }, pill(row.ok ? "good" : "down", row.ok ? "Yes" : "No"), " ", h("b", {}, row.label), h("p", { class: "a-soft" }, row.note))))),
+      h("section", { "data-mail": "" }, h("h2", {}, "Email today"), h("p", {}, mailLine(r.mail))),
       r.state !== "on" && h("section", { class: "a-demo" }, h("h2", {}, "Turn real money on"),
         h("p", {}, r.green ? "Type your password and the bar's name. Guests are charged from that moment." : "The button works when every line above says Yes."),
         form((body) => send({ action: "turn_on", ...body }),

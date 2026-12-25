@@ -75,11 +75,10 @@ export async function venueBoothId(env, venue_id) {
   return row?.id || null;
 }
 
-export async function unbookedPages(env, sinceIso, untilIso) {
-  const res = await env.DB.prepare(
-    "SELECT stripe_session_id FROM checkouts WHERE state = 'open' AND is_sample = 0 AND stripe_session_id IS NOT NULL AND created_at BETWEEN ?1 AND ?2 ORDER BY created_at DESC LIMIT 50",
-  ).bind(sinceIso, untilIso).all();
-  return res.results.map((r) => r.stripe_session_id);
+// The Stripe pages that already have an order.
+export async function bookedPages(env, sinceIso) {
+  const res = await env.DB.prepare("SELECT stripe_session_id FROM orders WHERE stripe_session_id IS NOT NULL AND created_at >= ?1").bind(sinceIso).all();
+  return new Set(res.results.map((r) => r.stripe_session_id));
 }
 
 // Real card sales with what the books say was kept of each. One with a refund still on its way is not compared yet.

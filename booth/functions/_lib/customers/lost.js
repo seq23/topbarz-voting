@@ -34,7 +34,7 @@ export function codeEmail({ code, minutes }) {
 export async function requestCode({ env, request, waitUntil }, email, now = new Date()) {
   const addr = cleanEmail(email);
   if (!addr) return refuse("bad_email", 400, "Type the email you used at the booth.");
-  if (!(await mailReady(env, now))) return refuse("mail_down", 503, "We cannot send email right now, so we cannot send a code. Try again later.");
+  if (!(await mailReady(env, now, "code"))) return refuse("mail_down", 503, "We cannot send email right now, so we cannot send a code. Try again later.");
   const [minutes, perAddress, perNetwork] = await Promise.all(["lost_code_minutes", "lost_codes_per_address_hour", "lost_codes_per_network_hour"].map((k) => requireIntSetting(env, k)));
   const email_hash = await sha256Hex(addr);
   const known = await hasOrders(env, addr);

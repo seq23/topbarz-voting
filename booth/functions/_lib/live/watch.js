@@ -1,12 +1,15 @@
 // The money checks. The payment check opens a real Stripe page for each real bar on sale, looks at what Stripe made and closes it:
-// nobody is charged and nothing is written to the books, so it is in no total. The clock also looks for a paid page with no order,
+// nobody is charged and nothing is written to the books, so it is in no total. The clock also reads Stripe's own list of paid pages
+// for any with no order (booked or refunded), tells the owner when 70% of the day's mail is used,
 // and once a day compares every live order with Stripe. A check that could not look answers no, never yes.
 import { isLive } from "../core/guard.js";
-import { saleSplit } from "../pay/fulfil.js";
-import { payBoothById, venueStripeAccount } from "../pay/db.js";
+import { acceptedEmailsSince } from "../core/db.js";
+import { LIVE_DAILY_EMAIL_CAP, LIVE_WARN_AT, sendMail } from "../core/mail.js";
+import { bookPaidPage, giveBack, pageMatches, saleSplit } from "../pay/fulfil.js";
+import { checkoutById, payBoothById, venueStripeAccount } from "../pay/db.js";
 import { quote } from "../pay/quote.js";
 import { createCheckoutSession, expireCheckoutSession, stripeRequest } from "../pay/stripe.js";
-import { liveOrders, readJson, unbookedPages, venueBoothId, venuesOnSale, writeMeta } from "./db.js";
+import { bookedPages, liveOrders, ownerEmails, readJson, venueBoothId, venuesOnSale, writeMeta } from "./db.js";
 import { stopSales } from "./gate.js";
 
 const MINUTE = 60000;
@@ -54,16 +57,54 @@ export async function paymentCheck(env, { now = new Date(), origin }) {
   return { ran: true, ok, livemode: record.livemode, detail: record.detail };
 }
 
-// A page Stripe says was paid, with no order here after 10 minutes. true = every page could be looked at.
-async function lookForUnbooked(env, now) {
-  const ids = await unbookedPages(env, new Date(now.getTime() - DAY).toISOString(), new Date(now.getTime() - 10 * MINUTE).toISOString());
-  let read = true;
-  for (const id of ids) {
-    const r = await stripeRequest(env, "GET", `/v1/checkout/sessions/${encodeURIComponent(id)}`);
-    if (!r.ok) read = false;
-    else if (r.body.payment_status === "paid") await stopSales(env, "a paid session has no booth order", now);
+// A paid page with no order after 10 minutes stops sales, then becomes the order it paid for, or its money back when it cannot be
+// one. false = it could be neither yet.
+async function settle(env, s, booked, now) {
+  if (s.payment_status !== "paid" || !s.metadata?.checkout_id || booked.has(s.id) || s.payment_intent?.latest_charge?.refunded === true) return true;
+  const checkout = await checkoutById(env, String(s.metadata.checkout_id));
+  if (!checkout) return true; // not a booth checkout
+  await stopSales(env, "a paid session has no booth order", now);
+  try {
+    if (!pageMatches(s, checkout)) return await giveBack(env, s);
+    const r = await bookPaidPage(env, s, checkout, { payment_kind: "stripe_test", now });
+    return r.refunded !== false;
+  } catch {
+    return false;
   }
-  return read;
+}
+
+// Stripe's own list of finished pages from the last two days, so a page paid after the guest gave up, or whose checkout moved to
+// another page, is still found. true = every page was looked at and dealt with.
+async function lookForUnbooked(env, now) {
+  const since = now.getTime() - 2 * DAY;
+  const booked = await bookedPages(env, new Date(since - DAY).toISOString());
+  const query = `status=complete&limit=100&created[gte]=${Math.floor(since / 1000)}&created[lte]=${Math.floor((now.getTime() - 10 * MINUTE) / 1000)}&expand[]=data.payment_intent.latest_charge`;
+  let after = "";
+  let done = true;
+  for (let page = 0; page < 20; page += 1) {
+    const r = await stripeRequest(env, "GET", `/v1/checkout/sessions?${query}${after}`);
+    if (!r.ok || !Array.isArray(r.body.data)) return false;
+    for (const s of r.body.data) done = (await settle(env, s, booked, now)) && done;
+    if (!r.body.has_more) return done;
+    after = `&starting_after=${encodeURIComponent(r.body.data.at(-1).id)}`;
+  }
+  return false; // more pages than one run reads is not a yes
+}
+
+// Once a day, to the owner, while there is still room to act. Marked only when a message was accepted, so a failed one is retried.
+async function warnAboutMail(env, now) {
+  const day = now.toISOString().slice(0, 10);
+  const used = await acceptedEmailsSince(env, `${day}T00:00:00.000Z`);
+  if (used.total < LIVE_WARN_AT || (await readJson(env, "live_mail_warned"))?.day === day) return;
+  let told = false;
+  for (const to of await ownerEmails(env)) {
+    const sent = await sendMail(env, {
+      kind: "staff", to, is_sample: 0, now, subject: "Booth email: 70% of today's limit is used",
+      text: `${used.total} of ${LIVE_DAILY_EMAIL_CAP} emails have been used today. Songs still have room held for them; turn and code emails stop first. The count starts again at midnight UTC.`,
+    });
+    told = told || sent.status === "accepted";
+  }
+  if (told) await writeMeta(env, "live_mail_warned", JSON.stringify({ day }));
 }
 
 // null = the books and Stripe agree. "unread" = Stripe did not answer. Anything else is what differs.
@@ -101,5 +142,6 @@ export async function watch(env, { now = new Date(), origin }) {
   const age = health ? now.getTime() - Date.parse(health.at) : Infinity;
   // Daily; a failure is tried again after an hour, which is how two in a row are found.
   if (age >= DAY || (!health.ok && age >= HOUR)) await paymentCheck(env, { now, origin });
+  await warnAboutMail(env, now); // last: a mail problem never keeps the money checks from running
   return unbooked && compared;
 }

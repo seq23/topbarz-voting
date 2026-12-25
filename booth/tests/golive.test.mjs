@@ -12,7 +12,7 @@ import { payBooth } from "../functions/_lib/pay/db.js";
 import { handlePaymentEvent } from "../functions/_lib/pay/fulfil.js";
 import { signPayload } from "../functions/_lib/pay/stripe.js";
 import { requestRefund } from "../functions/_lib/money/refunds.js";
-import { LIVE_DAILY_EMAIL_CAP, sendMail } from "../functions/_lib/core/mail.js";
+import { LIVE_DAILY_EMAIL_CAP, LIVE_SHARE, LIVE_WARN_AT, mailReady, sendMail } from "../functions/_lib/core/mail.js";
 
 const hookKey = (name) => ["whsec", name].join("_"); // built here, never a literal secret
 
@@ -27,7 +27,7 @@ const clockNow = (env, at = new Date()) => run(env, "INSERT OR REPLACE INTO meta
 async function liveBar(fn) {
   const made = await makeEnv({ RESEND_API_KEY: "test-key-not-real", BOOTH_EMAIL_FROM: "booth@team.invalid" });
   const paid = made.env; // still in test mode: one simulated sale, so disputes and refunds have an order to belong to
-  const stripe = { account: ACCOUNT, down: false, expired: [], sessions: [], refunds: [], mail: [] };
+  const stripe = { account: ACCOUNT, down: false, expired: [], sessions: [], refunds: [], mail: [], paid: [[]], listed: [], noRefunds: false };
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const u = String(url);
@@ -36,6 +36,13 @@ async function liveBar(fn) {
     if (stripe.down) return new Response("nope", { status: 500 });
     if (u.endsWith("/v1/account")) return Response.json({ id: stripe.account });
     if (u.endsWith("/v1/checkout/sessions")) { stripe.sessions.push(String(init.body)); return Response.json({ id: `cs_live_${stripe.sessions.length}`, url: "https://checkout.invalid/pay" }); }
+    if (u.includes("/v1/checkout/sessions?")) { // Stripe's list of finished pages, one inner array per page of results
+      stripe.listed.push(decodeURIComponent(u));
+      const after = new URL(u).searchParams.get("starting_after");
+      const at = after ? stripe.paid.findIndex((p) => p.some((x) => x.id === after)) + 1 : 0;
+      return Response.json({ object: "list", data: stripe.paid[at] || [], has_more: at + 1 < stripe.paid.length });
+    }
+    if (u.endsWith("/v1/refunds") && init.method === "POST" && stripe.noRefunds) return new Response("nope", { status: 500 });
     if (u.endsWith("/v1/refunds") && init.method === "POST") { stripe.refunds.push(String(init.body)); return Response.json({ id: `re_${stripe.refunds.length}`, status: "pending" }); }
     const expire = u.match(/sessions\/([^/]+)\/expire$/);
     if (expire) { stripe.expired.push(expire[1]); return Response.json({ status: "expired" }); }
@@ -217,6 +224,19 @@ test("a live deployment whose safety check fails turns its own switch off", () =
   assert.equal((await switchState(env)).state, "stopped");
 }));
 
+test("one database hiccup refuses that request and leaves the switch on", () => liveBar(async ({ env }) => {
+  await on(env);
+  let failures = 1;
+  const DB = {
+    prepare: (sql) => { if (failures > 0) { failures -= 1; throw new Error("D1_ERROR: network connection lost"); } return env.DB.prepare(sql); },
+    batch: (list) => env.DB.batch(list),
+  };
+  const r = await send({ ...env, DB }, { method: "POST", path: "/api/checkout/open", body: { booth: "sample" } });
+  assert.equal(r.status, 503, r.text);
+  assert.match(r.text, /BOOTH_DB_UNKNOWN/);
+  assert.equal((await switchState(env)).state, "on");
+}));
+
 test("a paid session asks again with its price: a free code is refused at pay", () => liveBar(async ({ env, paid }) => {
   await on(env);
   const me = await customer(env);
@@ -314,12 +334,75 @@ test("a payment check run with a test key never counts as the live one", () => l
   assert.match(row.note, /^Live check not run\./);
 }));
 
-test("the clock stops sales on a paid page with no order, and records a run it could not finish as failed", () => liveBar(async ({ env, paid, stripe }) => {
+// A checkout left the way the booth would leave it, and the page Stripe says was paid for it.
+async function lost(paid, n, { session = null, released = null, email = "guest@person.invalid" } = {}) {
+  await run(paid, "INSERT INTO checkouts (id, booth_id, venue_id, campaign_id, order_id, code_id, price_cents, price_source, promo_code, customer_name, customer_email, consents, state, stripe_session_id, created_at, expires_at, is_sample, released_at, terms_version) SELECT ?1, booth_id, venue_id, campaign_id, ?2, ?3, price_cents, price_source, promo_code, customer_name, ?4, consents, 'open', ?5, created_at, expires_at, 0, ?6, terms_version FROM checkouts WHERE state = 'paid' LIMIT 1",
+    `co_${n}`, `ord_${n}`, `code_${n}`, email, session, released);
+  await run(paid, "INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('live_compare', ?1, ?2)", JSON.stringify({ at: new Date().toISOString() }), new Date().toISOString());
+  return (await paid.DB.prepare("SELECT price_cents FROM checkouts WHERE id = ?1").bind(`co_${n}`).first()).price_cents;
+}
+const sold = (n, price, { id = `cs_${n}`, intent = `pi_${n}`, refunded = false, amount = price } = {}) => ({
+  id, livemode: true, payment_status: "paid", currency: "usd", amount_total: amount,
+  payment_intent: { id: intent, latest_charge: { refunded } }, metadata: { checkout_id: `co_${n}`, venue_cents: "100" },
+});
+const orderOf = (paid, n) => paid.DB.prepare("SELECT stripe_session_id, stripe_livemode, venue_cents FROM orders WHERE id = ?1").bind(`ord_${n}`).first();
+const look = (env) => watch(env, { origin: "https://booth.invalid" });
+
+test("a page paid after the guest gave up, or whose checkout was released or moved to another page, is booked and sales stop", () => liveBar(async ({ env, paid, stripe }) => {
   await on(env);
-  seeing(stripe, { paid: true });
-  await run(paid, "UPDATE checkouts SET state = 'open', is_sample = 0, stripe_session_id = 'cs_live_lost', created_at = ?1", new Date(Date.now() - 20 * 60000).toISOString());
-  await watch(env, { origin: "https://booth.invalid" });
+  const price = await lost(paid, "gaveup");
+  await lost(paid, "released", { released: new Date().toISOString(), email: null });
+  await lost(paid, "moved", { session: "cs_newer" });
+  stripe.paid = [[sold("gaveup", price)], [sold("released", price), sold("moved", price)]];
+  assert.equal(await look(env), true);
   assert.equal((await switchState(env)).reason, "a paid session has no booth order");
+  for (const n of ["gaveup", "released", "moved"]) assert.deepEqual(await orderOf(paid, n), { stripe_session_id: `cs_${n}`, stripe_livemode: 1, venue_cents: 100 }, n);
+  assert.equal(stripe.refunds.length, 0);
+  assert.match(stripe.listed[0], /status=complete&limit=100&created\[gte\]=\d+&created\[lte\]=\d+/);
+  assert.match(stripe.listed[1], /starting_after=cs_gaveup$/);
+  // Seen again, they have their orders: nothing stops and nothing goes back.
+  await on(env);
+  await look(env);
+  assert.equal((await switchState(env)).state, "on");
+  assert.equal(stripe.refunds.length, 0);
+}));
+
+test("a paid page that cannot become an order goes back to the guest: a second page for one checkout, or a wrong amount", () => liveBar(async ({ env, paid, stripe }) => {
+  await on(env);
+  const price = await lost(paid, "a");
+  await lost(paid, "b");
+  stripe.paid = [[sold("a", price)]];
+  await look(env);
+  stripe.paid = [[sold("a", price, { id: "cs_a2", intent: "pi_a2" })]];
+  await on(env);
+  assert.equal(await look(env), true);
+  assert.equal((await switchState(env)).state, "stopped");
+  assert.deepEqual([...new URLSearchParams(stripe.refunds[0])], [["payment_intent", "pi_a2"], ["reverse_transfer", "true"]]);
+  assert.equal((await orderOf(paid, "a")).stripe_session_id, "cs_a");
+  assert.equal((await paid.DB.prepare("SELECT COUNT(*) AS n FROM booth_events WHERE type = 'payment_duplicate'").first()).n, 1);
+
+  stripe.paid = [[sold("b", price, { amount: price - 1 })]];
+  await on(env);
+  assert.equal(await look(env), true);
+  assert.equal((await switchState(env)).state, "stopped");
+  assert.equal(new URLSearchParams(stripe.refunds[1]).get("payment_intent"), "pi_b");
+  assert.equal(await orderOf(paid, "b"), null);
+  // Once Stripe shows it refunded it is left alone.
+  stripe.paid = [[sold("b", price, { amount: price - 1, refunded: true })]];
+  await on(env);
+  await look(env);
+  assert.equal((await switchState(env)).state, "on");
+  assert.equal(stripe.refunds.length, 2);
+}));
+
+test("a refund Stripe will not take, or a list it cannot give, is recorded as a failed run", () => liveBar(async ({ env, paid, stripe }) => {
+  await on(env);
+  const price = await lost(paid, "c");
+  stripe.paid = [[sold("c", price, { amount: price - 1 })]];
+  stripe.noRefunds = true;
+  assert.equal(await look(env), false);
+  stripe.paid = [[]];
+  assert.equal(await look(env), true);
   stripe.down = true;
   const tickRun = await tick(env, new Date(), "https://booth.invalid");
   assert.ok(tickRun.failed.includes("money checks"), JSON.stringify(tickRun));
@@ -360,7 +443,17 @@ test("terms, refunds and privacy open to anyone, say DRAFT and their version, an
   }
 });
 
-test("live mail goes to the person with no TEST, only the kinds the booth sends, under its own cap", () => liveBar(async ({ env, paid, stripe }) => {
+const guestMail = (env, now, kind = "song") => sendMail(env, { to: "guest@person.invalid", subject: "your song", text: "x", kind, is_sample: 0, now });
+// How many of this kind leave before the day's share says no.
+async function until(env, now, kind) {
+  for (let n = 0; n <= LIVE_DAILY_EMAIL_CAP; n += 1) {
+    const r = await guestMail(env, now, kind);
+    if (r.status !== "accepted") { assert.equal(r.status, "cap"); return n; }
+  }
+  return assert.fail(`${kind} mail never stopped`);
+}
+
+test("live mail goes to the person with no TEST, only the kinds the booth sends, under its own cap", () => liveBar(async ({ env, stripe }) => {
   const now = new Date("2030-01-01T15:00:00Z");
   const mail = (more = {}, on = env) => sendMail(on, { to: "guest@person.invalid", subject: "your song", text: "x", kind: "song", is_sample: 0, now, ...more });
   assert.equal((await mail()).status, "accepted"); // not on any allowlist: live mail needs none
@@ -371,8 +464,35 @@ test("live mail goes to the person with no TEST, only the kinds the booth sends,
   assert.equal((await mail({ is_sample: 1 })).reason, "sample_data");
   assert.equal((await mail({}, { ...env, APP_ENV: "preview" })).reason, "mail_closed");
   assert.equal(stripe.mail.length, sent);
-  for (let i = 1; i < LIVE_DAILY_EMAIL_CAP; i += 1) assert.equal((await mail()).status, "accepted", `email ${i + 1}`);
-  assert.equal((await mail()).status, "cap");
+}));
+
+test("codes and staff alerts can never use up the song mails", () => liveBar(async ({ env }) => {
+  const busy = new Date("2030-01-01T15:00:00Z");
+  assert.equal(await until(env, busy, "code"), LIVE_SHARE.turnAndCode);
+  assert.equal(await until(env, busy, "turn"), 0, "turn and code mail share one part");
+  assert.equal(await mailReady(env, busy, "code"), false);
+  assert.equal(await mailReady(env, busy, "song"), true);
+  assert.equal(await until(env, busy, "staff"), LIVE_SHARE.staff);
+  assert.equal(await until(env, busy, "song"), 60);
+  // A night of songs alone still leaves the alerts their room.
+  const songs = new Date("2030-01-02T15:00:00Z");
+  assert.equal(await until(env, songs, "song"), LIVE_DAILY_EMAIL_CAP - LIVE_SHARE.staffHeld);
+  assert.equal(await until(env, songs, "staff"), LIVE_SHARE.staffHeld);
+}));
+
+test("the owner is told once when 70% of the day's mail is used, and the Go live page shows the count", () => liveBar(async ({ env, stripe, owner }) => {
+  const now = new Date();
+  const alerts = () => stripe.mail.filter((m) => /70% of today/.test(m.subject));
+  for (let i = 1; i < LIVE_WARN_AT; i += 1) await guestMail(env, now);
+  await watch(env, { now, origin: "https://booth.invalid" });
+  assert.equal(alerts().length, 0);
+  await guestMail(env, now);
+  await watch(env, { now, origin: "https://booth.invalid" });
+  await watch(env, { now, origin: "https://booth.invalid" });
+  assert.equal(alerts().length, 1);
+  assert.deepEqual(alerts()[0].to, ["hq-owner@booth.invalid"]);
+  const page = await owner.get();
+  assert.deepEqual(page.body.mail, { total: LIVE_WARN_AT + 1, turnAndCode: 0, staff: 1, cap: LIVE_DAILY_EMAIL_CAP, live: true }, page.text);
 }));
 
 test("a live page is marked live and never says test; a test page carries no mark", () => liveBar(async ({ env, paid }) => {
@@ -386,4 +506,11 @@ test("a live page is marked live and never says test; a test page carries no mar
   assert.equal(said.body.ok, true, said.text);
   assert.doesNotMatch(said.body.message, /TEST/);
   assert.match((await ask(paid)).body.message, /In TEST mode/);
+}));
+
+test("a live answer with no body is passed on as it is", () => liveBar(async ({ env }) => {
+  for (const status of [204, 205, 304]) {
+    const ASSETS = { fetch: async () => new Response(null, { status, headers: { "content-type": "text/html" } }) };
+    assert.equal((await send({ ...env, ASSETS }, { path: "/login" })).status, status);
+  }
 }));

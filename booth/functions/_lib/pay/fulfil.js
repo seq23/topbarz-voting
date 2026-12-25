@@ -9,7 +9,7 @@ import { handleDisputeObject, handleRefundObject } from "../money/refunds.js";
 import { requireIntSetting } from "../core/settings.js";
 import { consentRows } from "./consents.js";
 import { campaignById, checkoutById, insertPaidOrder, noteStripeEvent, orderWithCode, payBoothById, venueTax, venueStripeAccount } from "./db.js";
-import { verifySignature } from "./stripe.js";
+import { stripeRequest, verifySignature } from "./stripe.js";
 
 const CODE_DRAWS = 40;
 
@@ -108,6 +108,33 @@ export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id =
   throw lastError;
 }
 
+const intentOf = (s) => (typeof s.payment_intent === "string" ? s.payment_intent : s.payment_intent?.id || null);
+export const pageMatches = (s, checkout) => s.amount_total === checkout.price_cents && s.currency === "usd";
+
+// The whole charge of a paid page that cannot become an order goes back to the guest, the bar's share with it. The key makes a
+// repeat the same refund. false = Stripe did not take it.
+export async function giveBack(env, s) {
+  const intent = intentOf(s);
+  if (!intent) return false;
+  const form = new URLSearchParams({ payment_intent: intent });
+  if (Number(s.metadata?.venue_cents) > 0) form.set("reverse_transfer", "true");
+  return (await stripeRequest(env, "POST", "/v1/refunds", { form, idempotencyKey: `booth-page-${intent}` })).ok;
+}
+
+// What a paid page with the right amount becomes: the order it paid for, or, when another page already paid for that order, its
+// money back. The signed webhook and the clock's own look at Stripe both come through here.
+export async function bookPaidPage(env, s, checkout, { payment_kind, stripe_event_id = null, now }) {
+  const r = await fulfil(env, {
+    checkout_id: checkout.id, payment_kind, stripe_event_id, stripe_session_id: s.id || null, stripe_payment_intent: intentOf(s),
+    stripe_livemode: payment_kind === "stripe_test" ? Number(s.livemode === true) : null, transfer_cents: /^\d+$/.test(s.metadata?.venue_cents || "") ? Number(s.metadata.venue_cents) : null, now,
+  });
+  if (r.created || !s.id || r.order.stripe_session_id === s.id) return r;
+  // The order was not made by this page (two pages paid for one checkout): it stands and this payment goes back.
+  const refunded = await giveBack(env, s);
+  await recordEvent(env, { venue_id: checkout.venue_id, booth_id: checkout.booth_id, type: "payment_duplicate", detail: { order_id: r.order.id, stripe_session_id: s.id, refunded }, is_sample: checkout.is_sample });
+  return { ...r, refunded };
+}
+
 const PAID_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
 const DISPUTE_EVENTS = ["charge.dispute.created", "charge.dispute.closed"];
 
@@ -131,15 +158,10 @@ export async function handlePaymentEvent(env, { payload, signature, secret, paym
   if (s.payment_status !== "paid") return { status: 200, body: { ok: true, ignored: "not_paid_yet" } };
   const checkout = s.metadata?.checkout_id ? await checkoutById(env, String(s.metadata.checkout_id)) : null;
   if (!checkout) return { status: 200, body: { ok: true, ignored: "not_a_booth_checkout" } };
-  if (s.amount_total !== checkout.price_cents || s.currency !== "usd") {
+  if (!pageMatches(s, checkout)) {
     await recordEvent(env, { venue_id: checkout.venue_id, booth_id: checkout.booth_id, type: "payment_mismatch", detail: { order_id: checkout.order_id, paid_cents: s.amount_total, price_cents: checkout.price_cents }, is_sample: checkout.is_sample });
     return { status: 400, body: { ok: false, error: "amount_mismatch" } };
   }
-  const r = await fulfil(env, { checkout_id: checkout.id, payment_kind, stripe_event_id: event.id, stripe_session_id: s.id || null, stripe_payment_intent: typeof s.payment_intent === "string" ? s.payment_intent : null, stripe_livemode: payment_kind === "stripe_test" ? Number(event.livemode) : null,
-    transfer_cents: /^\d+$/.test(s.metadata?.venue_cents || "") ? Number(s.metadata.venue_cents) : null, now });
-  if (!r.created && s.id && r.order.stripe_session_id && r.order.stripe_session_id !== s.id) {
-    // Two Stripe pages paid for one checkout: one order stands, and the second payment is written down so it can be refunded.
-    await recordEvent(env, { venue_id: checkout.venue_id, booth_id: checkout.booth_id, type: "payment_duplicate", detail: { order_id: r.order.id, stripe_session_id: s.id }, is_sample: checkout.is_sample });
-  }
+  const r = await bookPaidPage(env, { ...s, livemode: event.livemode }, checkout, { payment_kind, stripe_event_id: event.id, now });
   return { status: 200, body: { ok: true, order_id: r.order.id, created: r.created } };
 }

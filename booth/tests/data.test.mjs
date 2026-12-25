@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeEnv, seedExample } from "./helpers.mjs";
-import { scopedDb, adminRead, audit, countAcceptedEmailsSince } from "../functions/_lib/core/db.js";
+import { scopedDb, adminRead, audit, acceptedEmailsSince } from "../functions/_lib/core/db.js";
 import { sendMail, allowed, DAILY_EMAIL_CAP } from "../functions/_lib/core/mail.js";
 import { getSetting, requireIntSetting } from "../functions/_lib/core/settings.js";
 
@@ -202,7 +202,7 @@ test("mail: the 21st email of a day is refused (cap 20, counted from the log)", 
       // The next UTC day starts a fresh count.
       assert.equal((await sendMail(env, { to: "team@example.test", subject: "tomorrow", is_sample: 1, now: new Date("2026-12-23T00:00:01Z") })).status, "accepted");
     }, async () => new Response("{}", { status: 200 }));
-    assert.equal(await countAcceptedEmailsSince(env, "2026-12-22T00:00:00.000Z"), DAILY_EMAIL_CAP + 1);
+    assert.equal((await acceptedEmailsSince(env, "2026-12-22T00:00:00.000Z")).total, DAILY_EMAIL_CAP + 1);
   } finally { await fresh.dispose(); }
 });
 

@@ -72,8 +72,7 @@ export const boothBySlug = (env, slug) => env.DB.prepare(
 // Headquarters starting sales is also what opens a newly added bar.
 export const setPaused = (env, booth_id, paused) => env.DB.batch([
   env.DB.prepare("UPDATE booths SET sales_paused = ?2 WHERE id = ?1").bind(booth_id, paused ? 1 : 0),
-  ...(paused ? [] : [env.DB.prepare("UPDATE settings SET value = '0' WHERE scope = 'booth:' || ?1 AND key = 'not_opened'").bind(booth_id)]),
-]);
+  ]);
 export const lastWebhook = async (env) => (await env.DB.prepare("SELECT MAX(received_at) AS at FROM stripe_events WHERE is_sample = 0").first()).at;
 export const lastEmail = (env) => env.DB.prepare("SELECT status, created_at FROM email_log WHERE is_sample = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1").first();
 
@@ -173,7 +172,7 @@ export async function resetLive(env) {
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE is_sample = 0`)),
     // A bar added by headquarters and not yet opened stays closed: only the seeded test booths are restarted.
-    env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE sales_paused = 1 AND is_sample = 1"),
+    env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE sales_paused = 1"),
   ]);
   return tables;
 }

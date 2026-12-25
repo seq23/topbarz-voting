@@ -27,7 +27,7 @@ export const insertBar = (env, b) => {
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'gross_sale', 'platform', 0, 0, 5000, 1, 0, ?7)`).bind(b.venue_id, b.name, b.city, b.state, b.timezone, b.share_bps, b.at),
     env.DB.prepare("INSERT INTO booths (id, venue_id, slug, name, device_mode, sales_paused, active, is_sample, created_at) VALUES (?1, ?2, ?3, ?4, 'one_device', 1, 1, 0, ?5)")
       .bind(b.booth_id, b.venue_id, b.slug, b.booth_name, b.at),
-    env.DB.prepare("INSERT INTO prices (id, booth_id, price_cents, effective_from, set_by, is_sample, created_at) VALUES (?1, ?2, ?3, '1970-01-01T00:00:00.000Z', ?4, 1, ?5)")
+    env.DB.prepare("INSERT INTO prices (id, booth_id, price_cents, effective_from, set_by, is_sample, created_at) VALUES (?1, ?2, ?3, '1970-01-01T00:00:00.000Z', ?4, 0, ?5)")
       .bind(`price-${b.booth_id}`, b.booth_id, b.price_cents, b.by, b.at),
     setting("recording_seconds", b.recording_seconds),
     setting("added_as", b.added_as),

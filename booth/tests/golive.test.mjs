@@ -60,7 +60,7 @@ async function liveBar(fn) {
     await run(paid, "UPDATE booths SET is_sample = 0 WHERE venue_id = ?1", venue);
     await run(paid, "UPDATE beats SET file_key = 'beats/' || id || '.mp3'");
     await run(paid, "INSERT OR REPLACE INTO beat_rights (beat_id, status, statement, agreed_by, agreed_at, is_sample) SELECT id, 'approved', 'x', 'x', '2026-01-01', 0 FROM beats");
-    for (let d = 0; d < 7; d += 1) await run(paid, "INSERT OR REPLACE INTO venue_hours (venue_id, weekday, open_time, close_time, updated_at) VALUES (?1, ?2, '00:00', '23:59', '2026-01-01')", venue, d);
+    for (let d = 0; d < 7; d += 1) await run(paid, "INSERT OR REPLACE INTO venue_hours (venue_id, weekday, open_time, close_time, updated_at) VALUES (?1, ?2, '00:00', '00:00', '2026-01-01')", venue, d); // the same time twice = open all day; 23:59 closed the bar for a minute and failed near midnight
     await run(paid, "INSERT OR REPLACE INTO venue_tax (venue_id, answer, rate_bps, adviser, confirmed_on, saved_by, saved_at) VALUES (?1, 'rate', 825, 'A. Countant', '2026-12-01', 'acct-hq-owner', '2026-12-01')", venue);
     await run(paid, "INSERT OR REPLACE INTO connect_accounts (venue_id, stripe_account_id, state, simulated, updated_at, is_sample) VALUES (?1, 'acct_bar000000001', 'ready', 0, '2026-12-01', 0)", venue);
     await run(paid, "UPDATE meta SET value = 'live' WHERE key = 'mode'");

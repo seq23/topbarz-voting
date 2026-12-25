@@ -235,6 +235,8 @@ test("a bar's manager is refused the customer list and its download", async () =
   await visit(MARCUS, { marketing: true });
   const { bar } = await team(env);
   await env.DB.prepare("UPDATE accounts SET role = 'venue_manager' WHERE role = 'venue_owner'").run();
+  // A sign-in carries its role, so the manager signs in as one.
+  bar.cookies.booth_acct = await (await import("./helpers.mjs")).acctCookie(env, "venue_owner@booth.invalid");
   for (const ask of [bar.get("/api/venue/customers"), bar.post("/api/venue/customers", {})]) {
     const got = await ask;
     assert.equal(got.status, 403, got.text);

@@ -68,6 +68,9 @@ test("a beat with no rights record never plays, even one that is switched on", a
   const w = await world();
   const g = await inside(w.env);
   const first = g.session.beat_id;
+  // Seeded beats have names only; scripts/load-beats.mjs adds the audio. Add one here, so a 404 below is the rights record and nothing else.
+  await w.env.MEDIA.put("beats/seeded.mp3", mp3());
+  await w.env.DB.prepare("UPDATE beats SET file_key = 'beats/seeded.mp3' WHERE id = ?1").bind(first).run();
   assert.equal((await hear(g, first)).status, 200, "a seeded beat is approved");
   await w.env.DB.prepare("DELETE FROM beat_rights WHERE beat_id = ?1").bind(first).run();
   assert.equal((await hear(g, first)).status, 404);
@@ -179,7 +182,7 @@ test("a bar can have only so many beats waiting or approved, and the refused fil
   const id = await sent(w);
   for (let i = 1; i < BEAT_LIMIT; i++) {
     await w.env.DB.prepare("INSERT INTO beats (id, name, active, created_at) VALUES (?1, 'x', 0, '2026-01-01')").bind(`cap-${i}`).run();
-    await w.env.DB.prepare("INSERT INTO beat_rights (beat_id, venue_id, status, statement, agreed_at, is_sample) VALUES (?1, ?2, 'waiting', 'x', '2026-01-01', 0)").bind(`cap-${i}`, BAR).run();
+    await w.env.DB.prepare("INSERT INTO beat_rights (beat_id, venue_id, status, statement, agreed_by, agreed_at, is_sample) VALUES (?1, ?2, 'waiting', 'x', 'x', '2026-01-01', 0)").bind(`cap-${i}`, BAR).run();
   }
   const stored = await w.stored();
   const r = await w.upload();

@@ -253,7 +253,7 @@ html[data-mode="live"] .tag-test { display: none; }
 .door-anim { width: 180px; height: 240px; margin: 0 auto; border: 6px solid var(--color-warm); background: var(--color-warm-glow); perspective: 700px; }
 .door-leaf { width: 100%; height: 100%; background: var(--color-accent); transform-origin: left; animation: door-open 1.6s ease-in-out 0.2s both; }
 @keyframes door-open { from { transform: rotateY(0); } to { transform: rotateY(-100deg); } }
-.code { font: 400 clamp(3.5rem, 21vw, 8rem)/1 var(--font-display); letter-spacing: 0.08em; white-space: nowrap; color: var(--color-warm); }
+.code { font: 400 clamp(4.5rem, 24vw, 8rem)/1 var(--font-display); letter-spacing: 0.08em; color: var(--color-warm); }
 .pay-form { display: grid; gap: var(--space-4); text-align: left; }
 .tick { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); text-align: left; }
 .tick input { width: 32px; height: 32px; margin: 0; accent-color: var(--color-accent); }

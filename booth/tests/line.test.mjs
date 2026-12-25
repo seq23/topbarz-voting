@@ -210,7 +210,8 @@ test("a line held by somebody still paying says about how long the hold lasts", 
   await a.pay((await a.open()).checkout.id);
   const full = await (await guest("b")).open();
   const minutes = Number(full.message.match(/the one place is taken\. Nothing was charged\. Try again in about (\d+) minutes\./)?.[1]);
-  assert.ok(minutes >= 29 && minutes <= 36, `${full.message}`);
+  // Ten minutes (unpaid_minutes) is the whole hold: the payment page is closed there, however long Stripe would keep it open.
+  assert.ok(minutes >= 9 && minutes <= 11, `${full.message}`);
 });
 
 
@@ -345,7 +346,7 @@ test("the bar passes over a guest who left: one press, the next guest is up, the
   const status = await a.status(one.checkout);
   assert.equal(status.code.state, "unused");
   assert.equal(status.code.passed_over, true);
-  assert.equal(await count(env, "orders", "state = 'refunded'"), 0);
+  assert.equal(await count(env, "orders_now", "status_now = 'refunded'"), 0, "no money moves");
   assert.equal((await c.open()).ok, true, "the place is free for somebody else");
 
   const again = await press(t.bar, "/api/venue/line", before.next.id);
@@ -387,7 +388,7 @@ test("only the bar and headquarters can press it: no guest, sponsor, look-only a
     }
   }
   assert.equal((await press(t.bar, "/api/admin/line", id)).status, 403, "a bar is not headquarters");
-  const look = (await t.viewer.get("/api/admin/booth?booth=sample")).body.line;
+  const look = (await t.viewer.get("/api/admin/booth?slug=sample")).body.line;
   assert.deepEqual({ ...look }, { waiting: 2, next: null, undo: null }, "a look-only account sees no names");
   assert.equal((await press(t.support, "/api/admin/line", id)).status, 200);
   assert.equal(await count(env, "audit_log", "action = 'guest_not_here' AND actor_role = 'hq_support'"), 1);

@@ -191,7 +191,14 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
     await env.DB.prepare("INSERT INTO beats (id, name, active, created_at) VALUES (?1, 'x', 0, '2026-01-01')").bind(id).run();
     await env.DB.prepare("INSERT INTO beat_rights (beat_id, status, statement, agreed_by, agreed_at, is_sample) VALUES (?1, 'waiting', 'x', 'x', '2026-01-01', 0)").bind(id).run();
   }
+  const next = async () => (await t.owner.get("/api/admin/booth?slug=sample")).body.line.next.id;
+  let passed;
   const CALLS = {
+    "admin/line": [ // the press and taking it back are both logged
+      async () => t.support.post("/api/admin/line", { booth: "sample", code_id: (passed = await next()) }),
+      () => t.support.post("/api/admin/line", { booth: "sample", code_id: passed, undo: true }),
+    ],
+    "admin/waits": () => t.owner.post("/api/admin/waits", { booth: "sample", access_code_minutes: 15, unpaid_minutes: 10, line_minutes: 4 }),
     "admin/beat": [ // each decision is logged
       () => t.owner.post("/api/admin/beat", { beat_id: "beat-a", action: "approve" }),
       () => t.owner.post("/api/admin/beat", { beat_id: "beat-a", action: "take_down", reason: "The maker withdrew it" }),

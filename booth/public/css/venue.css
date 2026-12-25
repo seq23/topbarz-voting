@@ -4,6 +4,7 @@
 .venue [data-actions] { display: grid; gap: var(--space-8); }
 .venue h2 { font: 400 var(--text-head)/1.17 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); }
 .venue h3 { font-size: var(--text-label); font-weight: 700; }
+.v-head { display: grid; gap: var(--space-3); }
 .v-fresh, .v-small { color: var(--color-ink-2); font-size: var(--text-sm); }
 .v-fresh.is-stale { color: var(--color-error); }
 .v-switch { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--color-field-line); }

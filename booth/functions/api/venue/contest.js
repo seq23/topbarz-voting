@@ -1,11 +1,12 @@
 // POST /api/venue/contest { name, prompt, prize, ends }: launches the bar's quick contest (`ends` is the bar's own wall time).
 // POST /api/venue/contest { end: <id> }: ends it now. POST { confirm: <id> }: the bar confirms the winner once voting is over.
 // POST { contest: <id>, disqualify: <entry>, reason } takes an entry out; POST { contest: <id>, prize: "handed_over" | "owed" } moves the prize.
+// The bar's owner only: POST { feature: <entry> } pins that song to the top of the bar's contest page, { feature: null } takes it down.
 // GET /api/venue/contest: the bar's latest contest as voters see it, the address (and QR text) voters scan, the winner and the prize, and
 // the three contests before it.
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { confirmWinner, contestById } from "../../_lib/contest/db.js";
+import { confirmWinner, contestById, featuredSong, featureSong, unfeatureSong } from "../../_lib/contest/db.js";
 import { voteUrl } from "../../_lib/contest/link.js";
 import { disqualify, markPrize, standing } from "../../_lib/contest/prize.js";
 import { isOver, settle } from "../../_lib/contest/run.js";
@@ -26,7 +27,10 @@ async function read({ request, env }, session) {
     const past = await standing(env, await contestById(env, row.id), now);
     if (past.over) earlier.push(past);
   }
-  return json({ ok: true, earlier, contest: { ...view, vote_url: isOver(contest, now) ? null : await voteUrl(env, new URL(request.url).origin, contest, now), has_flyer: Boolean(contest.flyer_key) } });
+  // The featured song is the venue's, not one contest's, so every block shows the same one.
+  const pinned = await featuredSong(env, session.venue_id);
+  const shown = { featured: pinned ? { entry_id: pinned.entry_id, title: pinned.title, name: pinned.name } : null, can_feature: session.role === "venue_owner" && !sample };
+  return json({ ok: true, earlier, contest: { ...shown, ...view, vote_url: isOver(contest, now) ? null : await voteUrl(env, new URL(request.url).origin, contest, now), has_flyer: Boolean(contest.flyer_key) } });
 }
 
 // This bar's own real contest, or nothing: the venue comes from the session, never from the request.
@@ -38,6 +42,17 @@ async function own(env, session, id) {
 export const onRequest = methods({
   GET: venueGet(read),
   POST: venuePost(async ({ env, body, venue, now }, session) => {
+    if (body.feature !== undefined) {
+      if (session.role !== "venue_owner") return refuse("owner_only", 403, "Only the bar's owner picks the featured song.");
+      if (body.feature === null) {
+        if (await unfeatureSong(env, session.venue_id)) await note(env, session, "song_unfeatured", session.venue_id, null);
+        return json({ ok: true });
+      }
+      const ref = String(body.feature);
+      if (!(await featureSong(env, { venue_id: session.venue_id, ref, by: session.account_id, now: now.toISOString() }))) return refuse("not_featurable", 409, "Only a public song in one of your contests can be featured.");
+      await note(env, session, "song_featured", ref, null);
+      return json({ ok: true });
+    }
     if (body.disqualify !== undefined || body.prize !== undefined) {
       const contest = await own(env, session, body.contest);
       if (!contest) return refuse("not_found", 404, "That contest was not found.");

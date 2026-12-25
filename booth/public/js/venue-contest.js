@@ -71,10 +71,10 @@ export function startContest(root, { refresh, say }) {
     if (typing || key === drawnBefore) return;
     drawnBefore = key;
     before.hidden = !list.length;
-    before.replaceChildren(h("h3", {}, "Earlier contests"), ...list.map((v) => h("section", { class: "v-past", "data-past": v.id }, h("h4", {}, v.name), ...outcome(v))));
+    before.replaceChildren(h("h3", {}, "Earlier contests"), ...list.map((v) => h("section", { class: "v-past", "data-past": v.id }, h("h4", {}, v.name), ...outcome({ ...v, earlier: true }))));
   };
   const drawDetail = (c, v, now) => {
-    const key = JSON.stringify([v.id, v.over, v.has_flyer, v.vote_url, v.entries, v.winner, v.prize, v.disqualified]);
+    const key = JSON.stringify([v.id, v.over, v.has_flyer, v.vote_url, v.entries, v.winner, v.prize, v.disqualified, v.featured]);
     if (cropping || typing || key === drawn) return; // a new vote never wipes a picture being placed or a reason being typed
     drawn = key;
     const parts = [];
@@ -132,7 +132,11 @@ export function startContest(root, { refresh, say }) {
       if (Date.now() - detailAt > 10000) {
         detailAt = Date.now();
         const d = await api("/api/venue/contest");
-        if (d.ok && d.contest) { detail = d.contest; drawDetail(c, detail, r.now); }
+        if (d.ok && d.contest) {
+          detail = d.contest;
+          drawDetail(c, detail, r.now);
+          drawBefore((d.earlier || []).map((past) => ({ ...past, featured: detail.featured, can_feature: detail.can_feature })));
+        }
       }
     },
   };

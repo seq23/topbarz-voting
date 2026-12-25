@@ -18,6 +18,6 @@ const get = hqGet(async ({ env, url, sample, now }) => {
     ({ from, to } = when);
   }
   const rows = await songs(env, sample, { booth: q("booth"), status, search: q("search"), beat: q("beat"), contest: q("contest"), from, to });
-  return json({ ok: true, songs: rows.map((s) => ({ ...s, uploaded: s.uploaded === 1 })), filters: await songFilters(env, sample) });
+  return json({ ok: true, songs: rows.map((s) => ({ ...s, uploaded: s.uploaded === 1, featurable: s.featurable === 1, featured: s.featured === 1 })), filters: await songFilters(env, sample) });
 });
 export const onRequest = methods({ GET: get });

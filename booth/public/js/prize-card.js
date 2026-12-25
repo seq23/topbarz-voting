@@ -31,9 +31,15 @@ export function contestOutcome(v, { send, hold, confirms }) {
   };
 
   const parts = [];
+  if (v.featured && v.can_feature !== undefined && !v.earlier) {
+    parts.push(h("p", { "data-featured-line": true }, `Featured at the top of your contest page: ${v.featured.title} by ${v.featured.name}.`),
+      h("p", { class: "v-small" }, "Featuring a song is not permission to use it in ads."));
+    if (v.can_feature) parts.push(tap("Stop featuring it", () => ({ feature: null }), { "data-unfeature": true }));
+  }
   if (v.entries.length) {
     parts.push(h("div", { class: "v-board" }, h("h4", {}, "Leaderboard"), h("ol", {}, ...v.entries.slice(0, 10).map((e) =>
-      h("li", {}, h("span", {}, `${e.title} by ${e.name}: ${votes(e.votes)}`), disqualify(e))))));
+      h("li", {}, h("span", {}, `${e.title} by ${e.name}: ${votes(e.votes)}`),
+        v.can_feature && v.featured?.entry_id !== e.id && tap("Feature this song", () => ({ feature: e.id }), { "data-feature": e.id }), disqualify(e))))));
   }
   const w = v.winner;
   if (v.over && w) {

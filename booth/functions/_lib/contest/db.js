@@ -188,3 +188,24 @@ export async function reportFacts(env, c) {
   ]) : [{ n: 0 }, { n: 0 }, { n: 0 }, { n: 0 }, []];
   return { sessions, spend, contest, booths, entries, votes, voters, adUse, top };
 }
+
+// ── A venue's featured song (panel decision 26) ──
+// The stored mark is only a wish. Whether it shows is decided at every read: the song is still public, not deleted, entered with consent
+// in a contest and never taken out of one. It grants no ad use and nothing here reads or writes ad consent.
+export const FEATURABLE = `FROM contest_entries e
+  JOIN contests c ON c.id = e.contest_id AND c.status IN ('live', 'ended') AND c.is_sample = 0
+  JOIN songs g ON g.id = e.song_id AND g.venue_id = e.venue_id AND g.is_sample = c.is_sample AND g.visibility = 'public' AND g.deleted_at IS NULL
+  JOIN takes t ON t.id = g.take_id AND t.mix_key IS NOT NULL
+  WHERE e.public_ok = 1 AND e.disqualified_at IS NULL AND NOT EXISTS (SELECT 1 FROM contest_entries x WHERE x.song_id = g.id AND x.disqualified_at IS NOT NULL)`;
+
+export const featuredSong = (env, venue_id) => first(env,
+  `SELECT e.id AS entry_id, g.title, g.display_name AS name, t.mix_key ${FEATURABLE}
+   AND e.venue_id = ?1 AND g.id = (SELECT v.featured_song_id FROM venues v WHERE v.id = ?1) ORDER BY e.entered_at LIMIT 1`, venue_id);
+
+// `ref` is an entry id (the bar) or a song id (headquarters). One statement, so a song that stops qualifying can never be marked.
+export const featureSong = async (env, { venue_id, ref, by, now }) => (await env.DB.prepare(
+  `UPDATE venues SET featured_song_id = (SELECT g.id ${FEATURABLE} AND e.venue_id = ?1 AND (e.id = ?2 OR g.id = ?2) LIMIT 1), featured_by = ?3, featured_at = ?4
+   WHERE id = ?1 AND EXISTS (SELECT 1 ${FEATURABLE} AND e.venue_id = ?1 AND (e.id = ?2 OR g.id = ?2))`).bind(venue_id, ref, by, now).run()).meta.changes > 0;
+
+export const unfeatureSong = async (env, venue_id) => (await env.DB.prepare(
+  "UPDATE venues SET featured_song_id = NULL, featured_by = NULL, featured_at = NULL WHERE id = ?1 AND featured_song_id IS NOT NULL").bind(venue_id).run()).meta.changes > 0;

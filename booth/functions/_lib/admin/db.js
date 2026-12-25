@@ -1,6 +1,7 @@
 // SQL for headquarters. Only /api/admin and /api/demo use it (the middleware lets only an hq account in). Every read of sales, songs or
 // sponsorship takes `sample` (0 or 1) as its own argument, so live and made-up rows are never added together.
 import { earnedSql } from "../money/db.js";
+import { FEATURABLE } from "../contest/db.js";
 const flag = (s) => { if (s !== 0 && s !== 1) throw new Error("ADMIN_NEEDS_SAMPLE"); return s; };
 const all = async (stmt) => (await stmt.all()).results || [];
 const changed = (r) => r.meta.changes === 1;
@@ -53,6 +54,8 @@ export const activity = (env, booth_id, slug, sample, order = null) => all(env.D
 // ── Songs. The song's own id IS its private link, so it never leaves the server: a song is named by its take. ──
 export const songs = (env, sample, { booth = null, status = null, search = null, beat = null, contest = null, from = null, to = null } = {}) => all(env.DB.prepare(
   `SELECT g.take_id AS take, g.title, o.customer_name AS name, b.slug, b.name AS booth_name, k.name AS beat, g.created_at, t.duration_ms, t.mix_key IS NOT NULL AS uploaded, g.visibility,
+          g.id IN (SELECT g.id ${FEATURABLE}) AS featurable,
+          g.id IN (SELECT g.id ${FEATURABLE}) AND g.id = (SELECT v.featured_song_id FROM venues v WHERE v.id = g.venue_id) AS featured,
           g.email_status, g.delivered_at, o.id AS order_id, c.name AS contest,
           (SELECT COUNT(*) FROM vote_events w WHERE w.entry_id = e.id AND w.active = 1) AS votes,
           (SELECT COUNT(*) FROM booth_events p WHERE p.booth_id = g.booth_id AND p.type = 'song_played' AND json_extract(p.detail, '$.take') = g.take_id) AS team_plays

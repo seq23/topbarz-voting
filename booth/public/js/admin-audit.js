@@ -6,7 +6,7 @@ const WORDS = {
   login: "Signed in", password_ok: "Password accepted", login_failed: "Wrong password or code", second_step_failed: "Wrong second-step code",
   second_step_enrolled: "Set up the second step", second_step_reset: "Reset someone's second step", invite_accepted: "Joined the team",
   password_reset: "Set a new password", team_invite: "Invited someone", team_role: "Changed a role", team_revoke: "Removed access", team_restore: "Gave access back",
-  team_cancel: "Cancelled an invite", team_link: "Made a new sign-in link", contest_entry_disqualified: "Took a song out of a contest", contest_prize_marked: "Moved a contest prize", brand_launched: "Launched a brand challenge", brand_ended: "Ended a brand challenge",
+  team_cancel: "Cancelled an invite", team_link: "Made a new sign-in link", contest_entry_disqualified: "Took a song out of a contest", song_featured: "Featured a song", song_unfeatured: "Stopped featuring a song", contest_prize_marked: "Moved a contest prize", brand_launched: "Launched a brand challenge", brand_ended: "Ended a brand challenge",
   customer_export: "Downloaded the customer list", customer_erased: "Deleted a customer's details",
   beat_uploaded: "Sent in a beat", beat_switched: "Switched a beat on or off", beat_featured: "Picked the beat shown first", beat_approved: "Approved a beat",
   beat_refused: "Refused a beat", beat_taken_down: "Took a beat down",

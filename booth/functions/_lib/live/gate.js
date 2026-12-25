@@ -54,7 +54,7 @@ export async function accountMatches(env) {
 
 export function venueProblems(v) {
   return [
-    v.hours > 0 ? null : "no opening hours",
+    null,
     v.tax_answer ? null : "no tax answer",
     Number.isInteger(v.venue_share_bps) ? null : "no share",
     v.unpriced === 0 ? null : "a booth has no price",

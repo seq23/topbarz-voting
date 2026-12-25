@@ -42,10 +42,10 @@ function askEmail(note, typed = "") {
     note && h("p", { class: "notice", role: "status" }, note),
     form("Send my code", h("label", { class: "field" }, h("span", {}, "Email"), email), async () => {
       const r = await post("/api/lost/code", { email: email.value.trim() });
-      if (r.error === "mail_down" && wantsDelete) {
+      if (r.error === "mail_down") {
         const way = await api("/api/lost/request");
         if (way.ok) {
-          askToDelete(way, email.value.trim());
+          noMail(way, email.value.trim());
           return null;
         }
       }
@@ -54,6 +54,18 @@ function askEmail(note, typed = "") {
       return null;
     }),
   );
+}
+
+// With no code to send, nothing on this page may offer or promise an email: songs cannot be shown, and deleting is asked for by hand.
+function noMail(way, typed = "") {
+  if (wantsDelete) return askToDelete(way, typed);
+  draw(
+    title("Lost your song?"),
+    h("p", { class: "shell-sub" }, "We cannot send email right now, so we cannot bring up your songs here."),
+    h("p", { class: "muted" }, "Try again later."),
+    h("a", { class: "btn btn-ghost", href: "/lost?delete=1" }, "Delete my song and details"),
+  );
+  if (typed) heading.focus();
 }
 
 // No code can be emailed, so the ask is written down and a person deletes. Every line says only what has happened.
@@ -180,10 +192,8 @@ async function start() {
   showTestLabel();
   const r = await api("/api/lost/songs");
   if (r.ok) return songs();
-  if (wantsDelete) {
-    const way = await api("/api/lost/request");
-    if (way.ok && !way.code_by_email) return askToDelete(way);
-  }
+  const way = await api("/api/lost/request");
+  if (way.ok && !way.code_by_email) return noMail(way);
   askEmail(r.status === 401 ? "" : why(r));
 }
 start();

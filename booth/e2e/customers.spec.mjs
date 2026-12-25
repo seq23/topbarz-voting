@@ -72,8 +72,9 @@ async function visit(api, { email, name, title, marketing }) {
   const { beats } = await call("get", `/api/session/current?booth=${booth}`);
   const { take } = await post("/api/session/takes/start", { session, beat_id: beats[0].id });
   for (const part of ["vocal", "mix"]) await call("put", `/api/session/takes/upload?session=${session}&take=${take}&part=${part}`, { data: silence(), headers: { "content-type": "audio/wav" } });
-  await post("/api/session/song", { session, take, title });
+  const made = await post("/api/session/song", { session, take, title });
   await post("/api/session/finish", { booth, session });
+  return made.url; // the singer's private link
 }
 
 async function otherDevice(browser, page) {
@@ -182,7 +183,7 @@ test("with no email to send, a request to delete is saved and headquarters sees 
   const kiosk = await otherDevice(browser, page);
   await signIn(kiosk, `/booth/${booth}`);
   await emptyBooth(kiosk, booth);
-  await visit(kiosk.request, { email: kim, name: "Kim", title: "Late Set", marketing: false });
+  const kimLink = await visit(kiosk.request, { email: kim, name: "Kim", title: "Late Set", marketing: false });
   await emptyBooth(kiosk, booth);
 
   // The mail stand-in is on here, so the page is told no code can be sent, which is how the booth runs today.
@@ -191,7 +192,18 @@ test("with no email to send, a request to delete is saved and headquarters sees 
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), code_by_email: false } });
   });
-  await page.goto("/lost?delete=1");
+  // A song link that does not open offers the way back, and promises no email.
+  await page.route("**/s/*/info", (route) => route.fulfill({ status: 404, json: { ok: false, error: "not_found" } }));
+  await page.goto(kimLink);
+  await expect(page.getByRole("heading", { name: "SONG NOT FOUND" })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole("link", { name: "Lost your song?" })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("by email")).toHaveCount(0);
+  await page.getByRole("link", { name: "Lost your song?" }).click();
+  await expect(page.getByText("we cannot bring up your songs here")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole("button", { name: "Send my code" })).toHaveCount(0);
+  await expect(page.getByText("We will send it a code")).toHaveCount(0);
+  await phones(page, info, "lost-no-email");
+  await page.getByRole("link", { name: "Delete my song and details" }).click();
   await expect(page.getByRole("heading", { name: "Delete your details" })).toBeVisible({ timeout: 15000 });
   await phones(page, info, "delete-ask");
   mails.length = 0;

@@ -4,7 +4,7 @@ import { json, newId, randomToken, readJson } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { requireIntSetting } from "../../_lib/core/settings.js";
 import { liveContest } from "../../_lib/door/db.js";
-import { room, salesStop, scopeOf, settleBooth, waitMinutes } from "../../_lib/door/line.js";
+import { fullSays, room, salesStop, scopeOf, settleBooth, waitMinutes } from "../../_lib/door/line.js";
 import { PRIVACY_LINE, consentView } from "../../_lib/pay/consents.js";
 import { checkoutById, insertCheckout, lineFull, payBooth, releaseCheckout } from "../../_lib/pay/db.js";
 import { SLUG, checkoutView, turnPrice } from "../../_lib/pay/quote.js";
@@ -37,7 +37,7 @@ async function post({ request, env, data }) {
   if (release) await giveUp(env, booth, release, now);
   const space = await room(env, booth, now);
   if (space.stop) return json({ ok: false, ...space.stop, venue_name: booth.venue_name }, 409);
-  if (await lineFull(env, booth.id, { line_max: space.max, now: now.toISOString() })) return json({ ok: false, ...space.full, venue_name: booth.venue_name }, 409);
+  if (await lineFull(env, booth.id, { line_max: space.max, now: now.toISOString() })) return json({ ok: false, ...(await fullSays(env, booth, space, now)), venue_name: booth.venue_name }, 409);
   const contest = await liveContest(env, booth.venue_id, now.toISOString(), booth.id);
   // When a brand pays, the sponsorship line is written when the order is.
   const price = await turnPrice(env, booth, now, contest);

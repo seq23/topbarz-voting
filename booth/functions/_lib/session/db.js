@@ -106,6 +106,11 @@ export async function claimSend(env, song_id) {
   return changed(await env.DB.prepare("UPDATE songs SET email_status = 'sending' WHERE id = ?1 AND (email_status IS NULL OR email_status NOT IN ('sending', 'accepted'))").bind(song_id).run());
 }
 
+// Never over a send that is already going or done: that would send it twice.
+export async function waitForUpload(env, song_id) {
+  return changed(await env.DB.prepare("UPDATE songs SET email_status = 'waiting_upload' WHERE id = ?1 AND (email_status IS NULL OR email_status NOT IN ('sending', 'accepted'))").bind(song_id).run());
+}
+
 export async function setSongEmail(env, song_id, status, delivered_at = null) {
   await env.DB.prepare("UPDATE songs SET email_status = ?2, delivered_at = COALESCE(?3, delivered_at) WHERE id = ?1").bind(song_id, status, delivered_at).run();
 }

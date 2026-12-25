@@ -4,7 +4,7 @@ import { recordEvent } from "../core/events.js";
 import { sendMail } from "../core/mail.js";
 import { requireIntSetting } from "../core/settings.js";
 import { simsAt } from "../health/db.js";
-import { claimSend, setSongEmail } from "./db.js";
+import { claimSend, setSongEmail, songById, waitForUpload } from "./db.js";
 import { songEmail } from "./rules.js";
 
 export async function songLink(env, song, origin, now = new Date()) {
@@ -15,7 +15,12 @@ export async function songLink(env, song, origin, now = new Date()) {
 // waiting_upload: they asked for it before the file arrived; the upload route calls this again when it lands.
 export async function deliverSong(env, { song, session, origin, now = new Date() }) {
   if (song.email_status === "accepted") return "accepted";
-  if (!song.mix_key) { await setSongEmail(env, song.id, "waiting_upload"); return "waiting_upload"; }
+  if (!song.mix_key) {
+    if (!(await waitForUpload(env, song.id))) return "sending";
+    // The file can land between reading the song and writing "waiting": the upload saw nothing to send, so look once more.
+    song = await songById(env, song.id);
+    if (!song.mix_key) return "waiting_upload";
+  }
   if (!(await claimSend(env, song.id))) return "sending";
   let status = "failed";
   try {

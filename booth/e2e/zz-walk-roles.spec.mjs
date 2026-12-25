@@ -194,6 +194,11 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
   await shot(page, info, "booth-beats", page.locator("[data-pick]"), { kiosk: true });
   await page.locator("[data-pick]").first().click();
 
+  // The finished song is held on its way up, so "Send it to me" is pressed before it has saved.
+  const held = [];
+  let holding = true;
+  await page.route((u) => u.pathname === "/api/session/takes/upload" && u.searchParams.get("part") === "mix", (route) => (holding ? held.push(route) : route.continue()));
+
   const takes = async (n) => {
     if (n > 1) await page.locator("[data-action=again]").click(); // back to the beats
     await page.locator("[data-action=record]").click();
@@ -226,10 +231,17 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
   await page.locator("[data-action=download]").click();
   await expect(page.getByRole("status").filter({ hasText: "Shared." })).toBeVisible();
 
-  await expect(page.locator("[data-uploads]")).toBeHidden({ timeout: 30000 }); // the song is saved on the server before it can be emailed
   mails.length = 0;
   await page.locator("[data-action=send]").click();
-  await expect(page.locator("p.notice[role=status]")).toHaveText(`Sent to ${email}.`, { timeout: 15000 });
+  const saving = page.locator("p.notice[role=status]");
+  await expect(saving).toHaveText("Still saving your song. We'll email it to you as soon as it finishes.");
+  await expect(page.locator("[data-action=send]")).toBeDisabled();
+  await shot(page, info, "booth-send-still-saving", saving, { kiosk: true });
+  expect(mails.length, "nothing has gone before the song is saved").toBe(0);
+  holding = false;
+  for (const route of held.splice(0)) await route.continue();
+  await expect(saving).toHaveText(`Sent to ${email}.`, { timeout: 30000 });
+  await shot(page, info, "booth-send-sent", saving, { kiosk: true });
   await expect.poll(() => mails.filter((m) => m.to.includes(email)).length).toBeGreaterThan(0);
   const songUrl = await page.locator("[data-song-url]").getAttribute("data-song-url");
 
@@ -463,3 +475,54 @@ test("someone with no rights: every private screen and address turns them away",
     await expect(page.locator("audio")).toHaveCount(0);
   }
 });
+
+test("a line full of codes nobody used: the next guest is told why and when, and headquarters can free a paid place", async ({ page, browser }, info) => {
+  test.setTimeout(240_000);
+  const bar = await barWithContest(browser, page, info);
+  emptyLine();
+  await signIn(page, `/booth/${booth}?screen=door`);
+  await emptyBooth(page, booth);
+  await page.reload();
+  const payUrl = await page.locator("[data-pay-url]").getAttribute("data-pay-url");
+  const buy = async (phone, name) => {
+    await phone.goto(payUrl);
+    await fillPay(phone, { name });
+    await phone.getByRole("button", { name: "Pay $1.00" }).click();
+    await phone.getByRole("button", { name: /simulated/ }).click();
+    await expect(phone.locator("[data-code]")).toHaveText(/^\d{4}$/);
+  };
+  const phone = await device(browser, page, info);
+  for (let n = 1; n <= 10; n++) await buy(phone, `Walk ${n}`);
+
+  const late = await device(browser, page, info);
+  await late.goto(payUrl);
+  const full = late.getByRole("alert").filter({ hasText: "The line is full" });
+  await expect(full).toHaveText(/^The line is full: all 10 places are taken\. Nothing was charged\. Try again in about \d+ minutes?\.$/);
+  await shot(late, info, "guest-pay-line-full", full);
+  // The first unused code runs out of time: one place is free, and Try again gives the form.
+  sql("UPDATE access_codes SET expires_at = '2000-01-01T00:00:00.000Z' WHERE state = 'unused' AND expires_at IS NOT NULL");
+  await late.getByRole("button", { name: "Try again" }).click();
+  await shot(late, info, "guest-pay-place-free", late.getByLabel("First name"));
+  await buy(late, "Late");
+
+  // Full again. There is no "clear the line": a headquarters owner refunds one unused visit, and that place is free.
+  const next = await device(browser, page, info);
+  await next.goto(payUrl);
+  await expect(next.getByRole("alert")).toContainText("The line is full");
+  const hq = await device(browser, page, info, { phone: false });
+  await accountSignIn(hq, `/admin`, HQ);
+  await expect(hq.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
+  await hq.goto(`/admin#/booth/${booth}/fix`);
+  const visit = hq.locator("[data-visits] li").filter({ has: hq.locator("b", { hasText: "Late" }) });
+  await visit.getByRole("button", { name: "Refund" }).click();
+  await hq.getByRole("button", { name: "Continue" }).click(); // the dollars, already filled with all of it
+  await hq.getByLabel("Why").fill("TEST walk: bought and never used");
+  await hq.getByRole("button", { name: "Continue" }).click();
+  await expect(visit).toContainText("refunded (SIMULATED)", { timeout: 15000 });
+  await shot(hq, info, "hq-owner-freed-a-place", hq.locator("[data-visits]"));
+  await next.getByRole("button", { name: "Try again" }).click();
+  await expect(next.getByLabel("First name")).toBeVisible({ timeout: 15000 });
+  emptyLine();
+  await Promise.all([phone, late, next, hq, bar].map((p) => p.context().close()));
+});
+

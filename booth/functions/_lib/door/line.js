@@ -14,6 +14,7 @@ import { closeOutage, hoursOf, openOutage, openOutageOf, simsAt } from "../healt
 import { closesAt } from "../health/hours.js";
 import { reachability } from "../health/rules.js";
 import { newId } from "../core/http.js";
+import { firstHoldEnds } from "../pay/db.js";
 import { abandonSession, brokenTurns, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, pauseWaitingClocks, startTurn, turnEmailFacts } from "./db.js";
 import { claimRemedy } from "./remedy.js";
 
@@ -139,6 +140,18 @@ export async function salesStop(env, booth, now = new Date()) {
 // line_max is the most people a booth takes at once. Asked before anyone types a thing; the pay route takes the place itself.
 export const lineMax = (env, booth) => requireIntSetting(env, "line_max", scopeOf(booth));
 export const LINE_FULL = { error: "line_full", message: "The line is full right now. Nothing was charged. Try again in a few minutes." };
+
+// Why, and about when to try again. A place opens when the first in line's time runs out, when somebody who never finished paying
+// loses their hold, or when a turn ends. Anything else room() found (closing soon) keeps its own words.
+export async function fullSays(env, booth, space, now = new Date()) {
+  if (space.full !== LINE_FULL) return space.full;
+  const iso = now.toISOString();
+  const first = (await liveCodes(env, booth.id)).find((c) => c.state === "unused" && c.expires_at > iso);
+  const next = [first?.expires_at, await firstHoldEnds(env, booth.id, iso)].filter(Boolean).sort()[0];
+  const minutes = next ? Math.max(1, Math.ceil((Date.parse(next) - now.getTime()) / 60000)) : await requireIntSetting(env, "line_minutes", scopeOf(booth));
+  const taken = space.max === 1 ? "the one place is taken" : `all ${space.max} places are taken`;
+  return { error: "line_full", message: `The line is full: ${taken}. Nothing was charged. Try again in about ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.` };
+}
 
 const CLOSED = { error: "bar_closed", message: "The booth is closed right now, so we are not taking payments. Come back when the bar is open." };
 const CLOSING = { error: "closing_soon", message: "The bar closes too soon for one more turn. Nothing was charged." };

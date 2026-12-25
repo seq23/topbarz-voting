@@ -189,3 +189,23 @@ test("the line moves even when the email record cannot be written", async () => 
   assert.ok(seen.code.expires_at, "their clock started");
   assert.equal(fake.mail.length, 0);
 });
+
+test("a full line of unused codes says why and about when a place opens, and it does open then", async () => {
+  await lineMax(2);
+  for (const name of ["a", "b"]) await (await guest(name)).buy({ email: `${name}@example.invalid` });
+  const c = await guest("c");
+  const full = await c.open();
+  assert.equal(full.message, "The line is full: all 2 places are taken. Nothing was charged. Try again in about 15 minutes.");
+  await age(env, "access_codes", ["expires_at"], 16 * 60);
+  assert.equal((await c.open()).ok, true, "the first unused code ran out, so one place is free");
+});
+
+test("a line held by somebody still paying says about how long the hold lasts", async () => {
+  await lineMax(1);
+  const a = await guest("a");
+  await a.pay((await a.open()).checkout.id);
+  const full = await (await guest("b")).open();
+  const minutes = Number(full.message.match(/the one place is taken\. Nothing was charged\. Try again in about (\d+) minutes\./)?.[1]);
+  assert.ok(minutes >= 29 && minutes <= 36, `${full.message}`);
+});
+

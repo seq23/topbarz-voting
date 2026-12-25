@@ -67,7 +67,15 @@ function form(o) {
     const r = await post("/api/checkout/pay", { checkout: o.checkout.id, name: name.value, email: email.value, consents: Object.fromEntries(ticks.map((t) => [t.kind, t.box.checked])), here });
     button.disabled = false;
     if (!r.ok) {
-      if (["booth_down", "sales_paused", "line_full", "checkout_expired"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
+      if (["booth_down", "sales_paused", "line_full", "checkout_expired", "bar_closed", "closing_soon"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
+      // The code ran out between applying it and paying: show the price without it before anything is charged.
+      if (r.checkout) {
+        price = r.checkout.price_cents;
+        priceLine.textContent = money(price);
+        button.textContent = word();
+        promo.value = "";
+        delete promo.dataset.used;
+      }
       return say(r.message || (r.status === 0 ? "No internet. Try again." : "That did not go through. Try again."));
     }
     if (r.next === "stripe") location.assign(r.url);

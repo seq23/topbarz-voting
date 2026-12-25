@@ -59,6 +59,8 @@ export async function expireCheckoutSession(env, session_id) {
   return r.ok && r.body.status === "expired";
 }
 
+const CHECKOUT_API_VERSION = "2026-09-30.endive";
+
 export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here }) {
   const back = new URL(`/pay/${slug}`, origin);
   back.searchParams.set("checkout", checkout.id);
@@ -68,6 +70,8 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
   cancel.searchParams.set("release", checkout.id);
   const form = new URLSearchParams({
     mode: "payment",
+    // Cards only (Apple Pay and Google Pay are card): a bank or pay-later method can take days while the guest stands at the door.
+    "allowed_payment_method_types[0]": "card",
     success_url: `${back}&paid=1`,
     cancel_url: String(cancel),
     // Stripe stops taking money when this guest's place in the line stops being held.
@@ -84,6 +88,8 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
     method: "POST",
     headers: {
       authorization: `Bearer ${testSecretKey(env)}`,
+      // Pinned, so the account's own default version cannot decide whether the card-only line above is understood.
+      "stripe-version": CHECKOUT_API_VERSION,
       "content-type": "application/x-www-form-urlencoded",
       "idempotency-key": await sha256Hex(form.toString()), // the same tap twice is one Stripe page
     },

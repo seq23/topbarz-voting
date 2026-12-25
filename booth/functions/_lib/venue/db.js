@@ -2,6 +2,7 @@
 // sales, songs, contests or payouts takes `sample` (0 or 1) as its own argument: live and sample rows can never be added together.
 import { earnedSql } from "../money/db.js";
 import { scopedDb } from "../core/db.js";
+import { usesOf } from "../pay/db.js";
 
 const flag = (sample) => { if (sample !== 0 && sample !== 1) throw new Error("VENUE_NEEDS_SAMPLE"); return sample; };
 const changed = (r) => r.meta.changes === 1;
@@ -28,7 +29,7 @@ export const feedRows = (env, s, sample, limit) => scopedDb(env, s).all(
      SELECT 'sale' AS type, o.customer_name AS name, o.net_gross_cents AS cents,
             (SELECT -COALESCE(SUM(l.gross_cents), 0) FROM ledger l WHERE l.order_id = o.id AND l.kind IN ('refund', 'refund_failed', 'dispute')) AS back,
             o.payment_kind AS kind, c.brand_name AS label, o.created_at AS at
-       FROM orders_now o LEFT JOIN campaigns c ON c.id = o.campaign_id WHERE o.venue_id = ?1 AND o.is_sample = ?2 AND o.status_now = 'paid'
+       FROM orders_now o LEFT JOIN campaigns c ON c.id = o.campaign_id WHERE o.venue_id = ?1 AND o.is_sample = ?2 AND o.status_now IN ('paid', 'refunded')
      UNION ALL
      SELECT 'song', o.customer_name, NULL, NULL, NULL, NULL, g.created_at
        FROM songs g JOIN sessions x ON x.id = g.session_id JOIN orders o ON o.id = x.order_id WHERE g.venue_id = ?1 AND g.is_sample = ?2 AND g.deleted_at IS NULL
@@ -72,6 +73,33 @@ export const insertSchedule = async (env, s, { id, slug, name, days, start, end,
 
 export const stopSchedule = async (env, s, id) => changed(await scopedDb(env, s).run(
   "UPDATE price_schedules SET active = 0 WHERE id = ?2 AND active = 1 AND booth_id IN (SELECT id FROM booths WHERE venue_id = ?1)", id));
+
+// ── Dated specials and the bar's own promo codes ──
+export const specials = (env, s, booth_id, now) => scopedDb(env, s).all(
+  "SELECT x.id, x.name, x.price_cents, x.starts_at, x.ends_at, x.active FROM specials x WHERE x.venue_id = ?1 AND x.booth_id = ?2 AND x.active = 1 AND x.ends_at > ?3 ORDER BY x.starts_at LIMIT 20", booth_id, now);
+
+export const insertSpecial = async (env, s, { id, slug, name, price_cents, starts_at, ends_at, by, now, max }) => changed(await scopedDb(env, s).run(
+  `INSERT INTO specials (id, venue_id, booth_id, name, price_cents, starts_at, ends_at, active, created_by, created_at, is_sample)
+   SELECT ?2, b.venue_id, b.id, ?4, ?5, ?6, ?7, 1, ?8, ?9, 0 FROM booths b WHERE b.venue_id = ?1 AND b.slug = ?3 AND b.active = 1
+     AND (SELECT COUNT(*) FROM specials x WHERE x.booth_id = b.id AND x.active = 1 AND x.ends_at > ?9) < ?10`, id, slug, name, price_cents, starts_at, ends_at, by, now, max));
+
+export const stopSpecial = async (env, s, id, now) => changed(await scopedDb(env, s).run(
+  "UPDATE specials SET active = 0, stopped_at = ?3 WHERE venue_id = ?1 AND id = ?2 AND active = 1", id, now));
+
+export const promos = (env, s, now) => scopedDb(env, s).all(
+  `SELECT p.code, p.price_cents, p.max_uses, p.ends_at, ${usesOf("p.code", "''", "?2")} AS used FROM promo_codes p
+   WHERE p.venue_id = ?1 AND p.active = 1 ORDER BY p.created_at DESC LIMIT 40`, now);
+
+export const promoCount = async (env, s, now) => Number((await scopedDb(env, s).first(
+  "SELECT COUNT(*) AS n FROM promo_codes p WHERE p.venue_id = ?1 AND p.active = 1 AND (p.ends_at IS NULL OR p.ends_at > ?2)", now)).n);
+
+// A code is one of a kind across every bar, so a taken one is refused and never rewritten.
+export const insertPromo = async (env, s, { code, price_cents, max_uses, ends_at, by, now }) => changed(await scopedDb(env, s).run(
+  `INSERT OR IGNORE INTO promo_codes (code, venue_id, price_cents, test_mode_only, active, max_uses, ends_at, created_by, is_sample, created_at)
+   SELECT ?2, v.venue_id, ?3, 0, 1, ?4, ?5, ?6, 0, ?7 FROM (SELECT id AS venue_id FROM venues) v WHERE v.venue_id = ?1`, code, price_cents, max_uses, ends_at, by, now));
+
+export const stopPromo = async (env, s, code, now) => changed(await scopedDb(env, s).run(
+  "UPDATE promo_codes SET active = 0, stopped_at = ?3 WHERE venue_id = ?1 AND code = ?2 AND active = 1", code, now));
 
 export const setPaused = async (env, s, slug, paused) => changed(await scopedDb(env, s).run(
   "UPDATE booths SET sales_paused = ?3 WHERE venue_id = ?1 AND slug = ?2 AND active = 1", slug, paused ? 1 : 0));

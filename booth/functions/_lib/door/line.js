@@ -8,7 +8,8 @@ import { recordEvent } from "../core/events.js";
 import { sendMail } from "../core/mail.js";
 import { requireIntSetting } from "../core/settings.js";
 import { sendDue } from "../health/alerts.js";
-import { closeOutage, openOutage, openOutageOf, simsAt } from "../health/db.js";
+import { closeOutage, hoursOf, openOutage, openOutageOf, simsAt } from "../health/db.js";
+import { closesAt } from "../health/hours.js";
 import { reachability } from "../health/rules.js";
 import { newId } from "../core/http.js";
 import { abandonSession, brokenTurns, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, pauseWaitingClocks, startTurn, turnEmailFacts } from "./db.js";
@@ -135,6 +136,21 @@ export async function salesStop(env, booth, now = new Date()) {
 // line_max is the most people a booth takes at once. Asked before anyone types a thing; the pay route takes the place itself.
 export const lineMax = (env, booth) => requireIntSetting(env, "line_max", scopeOf(booth));
 export const LINE_FULL = { error: "line_full", message: "The line is full right now. Nothing was charged. Try again in a few minutes." };
+
+const CLOSED = { error: "bar_closed", message: "The booth is closed right now, so we are not taking payments. Come back when the bar is open." };
+const CLOSING = { error: "closing_soon", message: "The bar closes too soon for one more turn. Nothing was charged." };
+
+// The most places that can be taken now: line_max, or fewer near closing time, because the whole line and one more turn must end
+// before the bar shuts. A bar with no hours set has no limit. { stop } when it is closed, else { max, full } (full = why no more).
+export async function room(env, booth, now = new Date()) {
+  const max = await lineMax(env, booth);
+  const { timeZone, rows } = await hoursOf(env, booth.venue_id);
+  if (!rows.length) return { max, full: LINE_FULL };
+  const end = closesAt(rows, timeZone, now);
+  if (end === null) return { stop: CLOSED };
+  const fit = Math.max(0, Math.floor((end - now.getTime()) / ((await requireIntSetting(env, "line_minutes", scopeOf(booth))) * 60000)));
+  return fit < max ? { max: fit, full: CLOSING } : { max, full: LINE_FULL };
+}
 
 // An estimate, never a promise: the bar's average minutes times the people ahead. Screens always say "about".
 export async function waitMinutes(env, booth, ahead) {

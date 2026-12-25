@@ -30,6 +30,9 @@
 .v-hours i { background: var(--color-accent); min-height: 1px; }
 .v-form { display: grid; gap: var(--space-4); }
 .v-form .field input { min-height: 48px; }
+.v-day { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.v-day legend { padding: 0; font-weight: 700; }
+.v-day input { min-height: 48px; min-width: 0; flex: 1 1 110px; font: inherit; color: var(--color-ink); background: var(--color-paper); border: 2px solid var(--color-field-line); padding: 0 var(--space-2); }
 .v-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .v-two input { min-width: 0; }
 .v-days { display: flex; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0; padding: 0; }

@@ -103,7 +103,9 @@ test("the iPad page reloads or dozes without stopping sales; left closed or sile
   await emptyBooth(pad, "sample-2");
   await hq(page);
   await expect(row(page, "sample-2")).toContainText("Good", { timeout: 25000 });
-  const down = pad.getByRole("heading", { name: /BOOTH IS DOWN/ });
+  // What a guest sees: the down words, or the button that takes their money.
+  const down = pad.getByText("BOOTH IS DOWN, BACK SOON");
+  const selling = pad.locator("[data-action='pay-here']");
 
   // A reload: the old page's goodbye is in, the new page has not said hello yet.
   const token = await pad.evaluate(() => localStorage.getItem("booth.device.sample-2"));
@@ -112,6 +114,7 @@ test("the iPad page reloads or dozes without stopping sales; left closed or sile
   await pad.reload();
   await expect(pad.locator("[data-booth-name]")).not.toBeEmpty();
   await pad.waitForTimeout(5000); // several looks at the door's state
+  await expect(selling).toBeVisible();
   await expect(down).toBeHidden();
   await phones(pad, info, "door-after-reload");
 
@@ -133,18 +136,22 @@ test("the iPad page reloads or dozes without stopping sales; left closed or sile
   older("sample-2", 10);
   await expect(row(page, "sample-2")).toContainText("Watch", { timeout: 10000 });
   await expect(page.locator("[data-attention]")).toContainText("Customers can still pay");
+  await pad.waitForTimeout(5000);
+  await expect(selling).toBeVisible();
   await expect(down).toBeHidden();
   await phones(page, info, "hq-asleep-10-minutes");
   older("sample-2", 6);
   await expect(row(page, "sample-2")).toContainText("Down", { timeout: 10000 });
   await expect(row(page, "sample-2")).toContainText("stopped checking in");
   await expect(down).toBeVisible({ timeout: 10000 });
+  await expect(selling).toBeHidden();
   await phones(pad, info, "door-silent-16-minutes");
 
   // It wakes.
   await pad.unroute("**/api/device/heartbeat");
   await expect(row(page, "sample-2")).toContainText("Good", { timeout: 25000 });
-  await expect(down).toBeHidden({ timeout: 10000 });
+  await expect(selling).toBeVisible({ timeout: 10000 });
+  await expect(down).toBeHidden();
   await page.goto("/admin#/booth/sample-2/fix");
   await page.getByRole("button", { name: "Run full check" }).click();
   await expect(page.locator("[data-toast]")).toContainText("No problems found", { timeout: 10000 });

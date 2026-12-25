@@ -28,7 +28,7 @@ export function readBar(body) {
   if (!ZONES.some(([zone]) => zone === body.timezone)) return no("timezone", "Pick the bar's time zone.");
   if (!booth_name || !slugOf(booth_name)) return no("booth_name", "Name the booth with letters or numbers, in 40 or fewer.");
   if (!whole(body.price_cents, LIMITS.price_cents)) return no("price", "Type the price of one visit, from $1 to $50.");
-  if (!whole(body.recording_seconds, LIMITS.recording_seconds)) return no("length", "Type the song length in seconds, from 30 to 120.", "recording_seconds");
+  if (!whole(body.recording_seconds, LIMITS.recording_seconds)) return no("length", "Type the song length in seconds, from 30 to 120.");
   const share = typeof body.share_percent === "number" ? body.share_percent : NaN;
   if (!(share >= 0 && share <= 100 && Math.abs(share * 100 - Math.round(share * 100)) < 1e-6)) return no("share", "Type the bar's share as a percent from 0 to 100.", "share_percent");
   const hours = week(body.hours);

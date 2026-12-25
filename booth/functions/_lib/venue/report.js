@@ -34,6 +34,7 @@ export function boothStatus({ paused, last, sims = [], limitSeconds, now }) {
   if (reach.state === "down") return { state: "down", text: { closed: "Down: the booth page was closed", silent: "Down: the booth stopped checking in" }[reach.why] || `Down: ${reach.reason}` };
   if (paused) return { state: "paused", text: "Sales are paused" };
   if (reach.state === "unknown") return { state: "unknown", text: "Not checked in yet" };
+  if (reach.why === "quiet") return { state: "up", text: "Selling, but the iPad has been quiet for a few minutes" };
   return { state: "up", text: "Open and checking in" };
 }
 

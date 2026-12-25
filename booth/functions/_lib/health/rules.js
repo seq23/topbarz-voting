@@ -7,14 +7,21 @@ export const SIMS = {
 // What clears each simulated fault: the same action that would fix the real one.
 export const SIM_FIX = { offline: "reload", slow_internet: "reload", mic_quiet: "mic_test", payment_failed: "resume_sales", upload_stuck: "retry_uploads", song_not_delivered: "resend" };
 
+// A page says goodbye when it is reloaded or left for another address too, so a goodbye means "gone" only once it has stayed gone.
+export const GOODBYE_SECONDS = 120;
+// Silence this long is said out loud and holds guests' code clocks, but does not stop sales: an iPad that dozed, or a booth tab left
+// in the background, goes quiet like this and is back at a touch. Sales stop at the health_down_after_seconds setting.
+export const QUIET_SECONDS = 300;
+
 // Can this booth serve anyone? `last` is its newest check-in ({ kind, created_at }) or null.
 export function reachability({ last, sims = [], limitSeconds, now }) {
   if (sims.includes("offline")) return { state: "down", why: "offline", reason: "SIMULATED: the booth is offline." };
   if (sims.includes("payment_failed")) return { state: "down", why: "payments", reason: "SIMULATED: payments are failing." };
   if (!last) return { state: "unknown", why: "never", reason: "This booth has not checked in yet." };
-  if (last.kind === "closing") return { state: "down", why: "closed", reason: "Booth page was closed." };
-  if (Date.parse(last.created_at) + limitSeconds * 1000 <= now.getTime()) return { state: "down", why: "silent", reason: "The booth stopped checking in." };
-  return { state: "up", why: null, reason: null };
+  const seconds = (now.getTime() - Date.parse(last.created_at)) / 1000;
+  if (last.kind === "closing") return seconds >= Math.min(GOODBYE_SECONDS, limitSeconds) ? { state: "down", why: "closed", reason: "Booth page was closed." } : { state: "up", why: null, reason: null };
+  if (seconds >= limitSeconds) return { state: "down", why: "silent", reason: "The booth stopped checking in." };
+  return { state: "up", why: seconds >= QUIET_SECONDS ? "quiet" : null, reason: null };
 }
 
 export function ago(iso, now) {
@@ -41,6 +48,7 @@ export function assess({ booth, last, details, sims = [], stuckUploads = 0, unde
   if (sims.includes("offline")) add("offline", "down", "the booth is offline.", "Customers can't start a session.", `Try Reload first. ${call}`, "reload", true);
   else if (reach.why === "closed") { add("offline", "down", `The booth page was closed ${ago(last.created_at, now)}.`, "Customers can't start a session.", `Open the booth page on the iPad again. ${call}`, "reload"); goodbye(); }
   else if (reach.why === "silent") add("offline", "down", `The iPad stopped checking in ${ago(last.created_at, now)}.`, "Customers can't start a session.", `Try Reload first. ${call}`, "reload");
+  else if (reach.why === "quiet") add("offline", "watch", `The iPad last checked in ${ago(last.created_at, now)}.`, "Customers can still pay. A waiting guest's code clock is on hold until the iPad is back.", "Wake the iPad and leave the booth page on screen.", "reload");
   if (sims.includes("payment_failed")) add("payments", "down", "payments are failing.", "Customers can't pay, so sales are stopped.", "Restart sales once payments work.", "resume_sales", true);
   if (fresh && d.mic === "denied") add("mic", "down", "The iPad is not allowed to use its microphone.", "Customers can't record.", "On the iPad: Settings, Safari, Microphone, Allow. Then test the mic.", "mic_test");
   if (sims.includes("mic_quiet")) add("mic", "watch", "the microphone is very quiet.", "Songs may come out too quiet to hear.", "Test the mic. If it stays quiet, ask the bar to check the plug.", "mic_test", true);
@@ -69,7 +77,8 @@ export function assess({ booth, last, details, sims = [], stuckUploads = 0, unde
 export function diagnostics({ last, details, sims = [], limits, stuckUploads = 0, webhookAt, emailLast, payments, now }) {
   const d = details && typeof details === "object" ? details : {};
   const reach = reachability({ last, sims: sims.filter((s) => s !== "payment_failed"), limitSeconds: limits.down_after_seconds, now });
-  const fresh = reach.state === "up";
+  const quiet = reach.why === "quiet";
+  const fresh = reach.state === "up" && !quiet;
   const at = last ? last.created_at : null;
   const live = (name, known, ok, good, bad, sim) => {
     if (sim && sims.includes(sim)) return { name, status: "problem", text: `SIMULATED: ${bad}`, at };
@@ -78,7 +87,7 @@ export function diagnostics({ last, details, sims = [], limits, stuckUploads = 0
     return { name, status: ok ? "ok" : "problem", text: ok ? good : bad, at };
   };
   const rows = [
-    { name: "iPad app open and checking in", status: fresh ? "ok" : last || sims.includes("offline") ? "problem" : "unknown", text: fresh ? `Checked in ${ago(at, now)}.` : reach.reason, at },
+    { name: "iPad app open and checking in", status: fresh ? "ok" : quiet ? "unknown" : last || sims.includes("offline") ? "problem" : "unknown", text: fresh ? `Checked in ${ago(at, now)}.` : quiet ? `Quiet: last checked in ${ago(at, now)}.` : reach.reason, at },
     live("App version", Boolean(last?.app_version), true, `Version ${last?.app_version}.`, ""),
     live("Internet speed", num(d.kbps) !== null, d.kbps >= limits.slow_kbps, `${((d.kbps || 0) / 1000).toFixed(1)} Mbps.`, "Slow internet.", "slow_internet"),
     live("Microphone allowed", d.mic === "granted" || d.mic === "denied", d.mic === "granted", "The iPad may use the mic.", "The mic is blocked in Safari's settings."),

@@ -27,8 +27,8 @@ test.beforeEach(async () => {
 });
 test.afterEach(() => { server.close(); });
 
-// Nothing heard from the iPad for ten minutes.
-const silent = () => age(env, "device_checkins", ["created_at"], 600);
+// Nothing heard from the iPad for twenty minutes.
+const silent = () => age(env, "device_checkins", ["created_at"], 1200);
 const guest = async (name) => {
   const c = await customer(env);
   const bought = await c.buy({ email: `${name}@example.invalid` });
@@ -39,6 +39,16 @@ const zeroRows = async (kind) => (await env.DB.prepare("SELECT COUNT(*) AS n, CO
 const codeRow = (value) => env.DB.prepare("SELECT * FROM access_codes WHERE code = ?1").bind(value).first();
 // The clock on a waiting code ran out while the booth was working.
 const ranOut = (value) => env.DB.prepare("UPDATE access_codes SET turn_started_at = ?2, expires_at = ?3 WHERE code = ?1").bind(value, new Date(Date.now() - 900_000).toISOString(), new Date(Date.now() - 1000).toISOString()).run();
+
+test("while the iPad is quiet a waiting guest's clock is held, and nothing is made good yet", async () => {
+  const a = await guest("a");
+  const before = await a.look();
+  assert.ok(before.code.expires_at, "their turn had started");
+  await age(env, "device_checkins", ["created_at"], 400);
+  const after = await a.look();
+  assert.deepEqual([after.code.state, after.code.expires_at ?? null, after.booth_down], ["unused", null, false]);
+  assert.equal(await remedies("make_good"), 0);
+});
 
 test("a booth that goes quiet makes every waiting paid guest good once, however many look, and again for a second outage", async () => {
   const [a, b] = [await guest("a"), await guest("b")];
@@ -89,9 +99,9 @@ test("nobody has to look: the clock's tick and the iPad coming back each make th
 
 test("waiting clocks stop while the booth is broken, and a clock that ran out before it broke is not made good", async () => {
   const [a, b] = [await guest("a"), await guest("b")];
-  await silent(); // last heard ten minutes ago
+  await silent(); // last heard twenty minutes ago
   await env.DB.prepare("UPDATE access_codes SET turn_started_at = ?2, expires_at = ?3 WHERE code = ?1").bind(a.code, new Date(Date.now() - 700_000).toISOString(), new Date(Date.now() - 60_000).toISOString()).run(); // ran out after it broke
-  await env.DB.prepare("UPDATE access_codes SET turn_started_at = ?2, expires_at = ?3 WHERE code = ?1").bind(b.code, new Date(Date.now() - 1_800_000).toISOString(), new Date(Date.now() - 900_000).toISOString()).run(); // ran out before
+  await env.DB.prepare("UPDATE access_codes SET turn_started_at = ?2, expires_at = ?3 WHERE code = ?1").bind(b.code, new Date(Date.now() - 2_400_000).toISOString(), new Date(Date.now() - 1_500_000).toISOString()).run(); // ran out before
   const one = await a.look();
   assert.deepEqual([one.code.state, one.code.expires_at ?? null, one.remedy.made_good], ["unused", null, true]);
   const two = await b.look();
@@ -237,7 +247,7 @@ test("a new code that happens to be taken is drawn again, never an error and nev
 
 test("a guest who had been told it was their turn is told again, with the new code", async () => {
   const a = await guest("a");
-  await age(env, "access_codes", ["created_at"], 600);
+  await age(env, "access_codes", ["created_at"], 1200);
   await env.DB.prepare("UPDATE access_codes SET turn_started_at = NULL, expires_at = NULL").run();
   await a.look();
   const turns = () => mail.filter((m) => JSON.stringify(m).includes(a.code) || /turn/i.test(m.subject));

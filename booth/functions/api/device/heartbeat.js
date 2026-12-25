@@ -13,7 +13,8 @@ import { COMMAND_MINUTES, clearedBy } from "../../_lib/admin/commands.js";
 import { beatFiles, checkinsSince, clearSims, expireCommands, finishCommand, lastForDevice, takeCommands } from "../../_lib/health/db.js";
 
 const PER_MINUTE = 60;
-const pageOf = (details) => { try { return JSON.parse(details || "{}")?.page || null; } catch { return null; } };
+const read = (details) => { try { return JSON.parse(details || "{}") || {}; } catch { return {}; } };
+const pageOf = (details) => read(details).page || null;
 
 async function post({ request, env }) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,100})$/.exec(request.headers.get("authorization") || "");
@@ -26,16 +27,19 @@ async function post({ request, env }) {
   if (!CHECKIN_KINDS.includes(kind)) return json({ ok: false, error: "bad_kind" }, 400);
   const version = body.value.app_version === undefined ? null : String(body.value.app_version);
   if (version !== null && !APP_VERSION.test(version)) return json({ ok: false, error: "bad_version" }, 400);
-  const details = body.value.details === undefined ? null : JSON.stringify(body.value.details);
+  let details = body.value.details === undefined ? null : JSON.stringify(body.value.details);
   if (details !== null && details.length > MAX_DETAILS_BYTES) return json({ ok: false, error: "details_too_large" }, 413);
   const at = new Date();
   const now = at.toISOString();
   if ((await checkinsSince(env, device.id, new Date(at.getTime() - 60000).toISOString())) >= PER_MINUTE) return json({ ok: false, error: "slow_down" }, 429);
 
   // The old page's goodbye can arrive after the new page's first hello (a reload). It is not the booth closing.
-  if (kind === "closing" && pageOf(details)) {
+  if (kind === "closing") {
     const last = await lastForDevice(env, device.id);
-    if (last && last.kind === "heartbeat" && pageOf(last.details) && pageOf(last.details) !== pageOf(details)) return json({ ok: true, ignored: "another_page_is_open" });
+    const page = pageOf(details);
+    if (page && last && last.kind === "heartbeat" && pageOf(last.details) && pageOf(last.details) !== page) return json({ ok: true, ignored: "another_page_is_open" });
+    // A goodbye measures nothing. What the iPad last measured stands, so a blocked mic is still blocked while the goodbye is young.
+    if (last?.details) details = JSON.stringify({ ...read(last.details), page });
   }
   // Looked at before this check-in is written: a silence nobody was watching is still made good now, and the next look closes it.
   try {

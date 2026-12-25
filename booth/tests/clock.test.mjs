@@ -151,7 +151,7 @@ test("a page closed by hand at a bar with no hours emails nobody until it has st
 
 test("outside the bar's hours nothing is emailed, and the same outage is reported once when the bar is open", async () => {
   await closedToday();
-  await age(env, "device_checkins", ["created_at"], 600);
+  await age(env, "device_checkins", ["created_at"], 1200);
   await tick();
   assert.equal(await count(env, "booth_outages"), 1);
   assert.deepEqual(subjects(), []);

@@ -43,6 +43,11 @@ test("on an empty database the link makes the first owner, once, and both steps 
   assert.deepEqual(owner.results, [{ email: "first.owner@booth.invalid", name: "First O'Owner", role: "hq_owner", active: 1 }]);
   const log = (await env.DB.prepare("SELECT action FROM audit_log ORDER BY id").all()).results.map((r) => r.action);
   assert.deepEqual(log.filter((a) => a.startsWith("first_owner")), ["first_owner_link_made", "first_owner_created"]);
+  const stored = JSON.stringify([
+    (await env.DB.prepare("SELECT * FROM first_owner_links").all()).results,
+    (await env.DB.prepare("SELECT * FROM audit_log").all()).results,
+  ]);
+  assert.ok(!stored.includes(path(made.link).split("/").pop()), "the link itself is never stored, only its hash");
 
   assert.equal((await send(env, { method: "POST", path: path(made.link), form })).status, 410, "a second press makes nothing");
   assert.equal(await count(env, "SELECT COUNT(*) AS n FROM accounts"), 1);

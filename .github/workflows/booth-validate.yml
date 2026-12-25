@@ -38,7 +38,9 @@ jobs:
           cache-dependency-path: booth/package-lock.json
       - run: npm ci --ignore-scripts
       - name: No name used without being defined or imported
-        run: npx --yes eslint@10.17.0 --config eslint.no-undef.config.mjs functions
+        env:
+          ESLINT: "10.17.0"
+        run: npx --yes "eslint@$ESLINT" --config eslint.no-undef.config.mjs functions
       - name: Rules (guard, auth, data, device, money, seed, hygiene)
         run: npm test
 

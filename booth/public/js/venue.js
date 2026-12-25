@@ -148,7 +148,7 @@ async function tick() {
   fresh.classList.toggle("is-stale", !r.ok);
   if (r.status === 401 || r.status === 403) { stop(); fresh.replaceChildren("You are signed out. ", h("a", { href: "/login?step=account&next=/venue" }, "Sign in again")); return; }
   if (!r.ok) { fresh.textContent = r.message || "Not connected. These numbers may be old. Trying again."; return; }
-  fresh.textContent = "Live. This page updates by itself.";
+  fresh.textContent = "Updates by itself.";
   $("[data-venue]").textContent = r.venue.name;
   $("[data-totals]").replaceChildren(totalCard("Today", r.totals.today), totalCard("This week", r.totals.week), totalCard("This month", r.totals.month));
   $("[data-split]").textContent = `Your share of each new sale is ${r.venue.share_bps / 100}%.`;

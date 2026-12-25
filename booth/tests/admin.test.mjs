@@ -186,7 +186,17 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
   await (await customer(env)).buy();
   const order = await env.DB.prepare("SELECT o.id FROM orders o LEFT JOIN sessions x ON x.order_id = o.id WHERE x.id IS NULL").first();
   const invite = () => t.owner.post("/api/admin/team/invite", { name: "Sam Rivera", email: "sam@team.invalid", role: "hq_viewer" });
+  // Two beats a bar sent, waiting for headquarters: one is approved and then taken down, the other refused.
+  for (const id of ["beat-a", "beat-b"]) {
+    await env.DB.prepare("INSERT INTO beats (id, name, active, created_at) VALUES (?1, 'x', 0, '2026-01-01')").bind(id).run();
+    await env.DB.prepare("INSERT INTO beat_rights (beat_id, status, statement, agreed_by, agreed_at, is_sample) VALUES (?1, 'waiting', 'x', 'x', '2026-01-01', 0)").bind(id).run();
+  }
   const CALLS = {
+    "admin/beat": [ // each decision is logged
+      () => t.owner.post("/api/admin/beat", { beat_id: "beat-a", action: "approve" }),
+      () => t.owner.post("/api/admin/beat", { beat_id: "beat-a", action: "take_down", reason: "The maker withdrew it" }),
+      () => t.support.post("/api/admin/beat", { beat_id: "beat-b", action: "refuse", reason: "Too loud" }),
+    ],
     "admin/check": () => t.support.post("/api/admin/check", { booth: "sample" }),
     "admin/command": () => t.support.post("/api/admin/command", { booth: "sample", type: "pause_sales" }),
     "admin/customers": [ // two things it does: the list an owner downloads, and an erase

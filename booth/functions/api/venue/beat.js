@@ -29,15 +29,20 @@ export const onRequest = methods({
     if (!isMp3(bytes)) return refuse("not_an_mp3", 415, "That is not an MP3 file.");
     const id = newId("beat");
     const file_key = `beats/${id}.mp3`;
-    await env.MEDIA.put(file_key, bytes, { httpMetadata: { contentType: "audio/mpeg" } });
-    let made = false;
+    // With no record a file could never be played, so the object written here, and nothing else, goes again when the record is not made.
+    const drop = () => env.MEDIA.delete(file_key).catch(() => {});
+    let made;
     try {
+      await env.MEDIA.put(file_key, bytes, { httpMetadata: { contentType: "audio/mpeg" } });
       made = await insertBeat(env, session, { id, name, genre: genre || null, bpm, file_key, statement: RIGHTS_STATEMENT, limit: BEAT_LIMIT, now: new Date().toISOString() });
-    } finally {
-      // The object written just above, and nothing else: with no record it could never be played.
-      if (!made) await env.MEDIA.delete(file_key);
+    } catch {
+      await drop();
+      return refuse("not_saved", 503, "We could not save that beat just now. Try again in a minute.");
     }
-    if (!made) return refuse("beat_limit", 409, `You have ${BEAT_LIMIT} beats waiting or approved. Top Barz can take one down.`);
+    if (!made) {
+      await drop();
+      return refuse("beat_limit", 409, `You have ${BEAT_LIMIT} beats waiting or approved. Top Barz can take one down.`);
+    }
     await note(env, session, "beat_uploaded", id, { name, bytes: bytes.length });
     return json({ ok: true, id, status: "waiting" });
   }, { ownerOnly: true }),

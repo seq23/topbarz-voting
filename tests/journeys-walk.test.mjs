@@ -31,3 +31,12 @@ test("the live walk checks what tapping Top Voted did", () => {
   const next = after(steps("journeys.json", "live-fan-opens-the-vote-page"), tapsTopVoted)[0];
   assert.equal(next.see, "Showing the most-voted songs first.");
 });
+
+test("the walk tool is one pin, and not the one that could scroll a page twice", () => {
+  const pins = [...read(".github/workflows/journeys.yml").matchAll(/(?:seq-bin\/\.github\/workflows\/journeys\.yml@|tool_ref: )(\S+)/g)].map((m) => m[1]);
+  assert.equal(pins.length, 4);
+  assert.equal(new Set(pins).size, 1, `the jobs read different tool versions: ${pins.join(", ")}`);
+  // seq-bin 134bdc9 backed up a late gesture with a second scroll and then failed the page for the jump (fixed in #436).
+  assert.match(pins[0], /^[0-9a-f]{40}$/);
+  assert.ok(!pins[0].startsWith("134bdc9"), "this pin reports SCROLL_JUMP on a page that only scrolled late");
+});

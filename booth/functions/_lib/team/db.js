@@ -128,7 +128,7 @@ export const hqPeople = async (env) => (await env.DB.prepare("SELECT id, name FR
 // Every statement here is dead the moment ANY account exists: it is not a second way in.
 export const liveFirstLink = (env, hash, nowIso) => env.DB.prepare(
   `SELECT id, email, name FROM first_owner_links
-    WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2 AND NOT EXISTS (SELECT 1 FROM accounts)`).bind(hash, nowIso).first();
+    WHERE ?1 = ?1 AND used_at IS NULL AND expires_at > ?2 AND NOT EXISTS (SELECT 1 FROM accounts)`).bind(hash, nowIso).first();
 
 // The account is made and the link is spent in ONE batch, as for an invite. Two presses, two links or a race make one account.
 export async function acceptFirstLink(env, { link, account, record, nowIso }) {

@@ -84,7 +84,10 @@ test("the booth iPad asks on the code screen too, 15 seconds before its two minu
   await expect(asked(page)).toHaveCount(0);
   await page.clock.fastForward(6_000);
   await expect(asked(page)).toBeVisible();
-  await page.getByRole("button", { name: "Yes, keep going" }).click();
+  // A screen reader presses the button with no touch and no key, so the button itself has to start the clock again.
+  await page.getByRole("button", { name: "Yes, keep going" }).dispatchEvent("click");
+  await expect(asked(page)).toHaveCount(0);
+  await page.clock.fastForward(40_000); // 146 seconds in all, past the two minutes
   await expect(page.locator("[data-code]")).toHaveText(code);
   // Give the place back, so the tests after this one find the booth free.
   await page.getByRole("button", { name: "Enter the booth" }).click();

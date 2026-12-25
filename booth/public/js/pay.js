@@ -37,7 +37,7 @@ function ask() {
   if (stillThere?.open) return;
   // Closed by a click, not by the touch that starts it, so that tap never lands on what is underneath. A drag sends no click.
   const keep = () => { stillThere.close(); clock(idleSeconds); };
-  stillThere = h("dialog", { class: "still-there", role: "alertdialog", "aria-labelledby": "still-there", onclick: keep, onpointercancel: keep, oncancel: () => clock(idleSeconds), onclose: (e) => e.target.remove() },
+  stillThere = h("dialog", { class: "still-there", role: "alertdialog", "aria-labelledby": "still-there", onclick: keep, onpointercancel: keep, onclose: (e) => e.target.remove() },
     h("h2", { class: "shell-title", id: "still-there" }, "Still there?"),
     h("p", { class: "door-line" }, `This screen clears in ${WARN_SECONDS} seconds.`),
     h("button", { class: "btn btn-huge", type: "button" }, "Yes, keep going"));

@@ -16,7 +16,7 @@ const NOT_FOUND = {
   booth: ["Booth not found", "There is no booth at this address. Check the spelling, or ask the bar staff."],
   pay: ["Booth not found", "There is no booth to pay at this address. Scan the code on the booth screen again, or ask the bar staff."],
   song: ["Song not found", "There is no song at this address. It may have been deleted, or part of the link may be missing. Open the full link you were given."],
-  vote: ["Vote not found", "There is no vote at this address right now. Scan the code on the booth screen again, or ask the bar staff."],
+  vote: ["Vote not found", "There is no vote at this address right now. Scan the contest's code again, or ask the bar staff."],
 };
 
 // The way back is only offered to someone who can take it: the booth list asks a guest's phone for the staff password.

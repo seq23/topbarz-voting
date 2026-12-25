@@ -17,44 +17,24 @@ if (here) import("/js/heartbeat.js").catch(() => {});
 
 // The booth's iPad is shared, so a screen there that nobody touches goes back to the door: the next guest never sees the last
 // one's name, email or door code. A guest's own phone never does. Typing screens get one minute, screens after paying two.
-// Somebody still reading is asked first, so they are not wiped mid-sentence.
-const TYPING_SECONDS = 60, PAID_SECONDS = 120, WARN_SECONDS = 15;
+const TYPING_SECONDS = 60, PAID_SECONDS = 120;
 const door = `/booth/${slug}`;
-let idle = null, warn = null, stillThere = null, idleSeconds = TYPING_SECONDS;
-function clock(seconds) {
-  clearTimeout(idle);
-  clearTimeout(warn);
-  idle = setTimeout(leave, seconds * 1000);
-  warn = setTimeout(ask, (seconds - WARN_SECONDS) * 1000);
-}
+let idle = null, idleSeconds = TYPING_SECONDS;
 function rest(seconds) {
   if (!here) return;
   idleSeconds = seconds;
-  stillThere?.close(); // a new screen is not the one that was asked about
-  clock(seconds);
-}
-function ask() {
-  if (stillThere?.open) return;
-  // Closed by a click, not by the touch that starts it, so that tap never lands on what is underneath. A drag sends no click.
-  const keep = () => { stillThere.close(); clock(idleSeconds); };
-  stillThere = h("dialog", { class: "still-there", role: "alertdialog", "aria-labelledby": "still-there", onclick: keep, onpointercancel: keep, onclose: (e) => e.target.remove() },
-    h("h2", { class: "shell-title", id: "still-there" }, "Still there?"),
-    h("p", { class: "door-line" }, `This screen clears in ${WARN_SECONDS} seconds.`),
-    h("button", { class: "btn btn-huge", type: "button" }, "Yes, keep going"));
-  document.body.append(stillThere); // beside the page, not in it: a code screen redraws itself while the line moves
-  stillThere.showModal();
+  clearTimeout(idle);
+  idle = setTimeout(leave, seconds * 1000);
 }
 function leave() {
   clearTimeout(idle);
-  clearTimeout(warn);
-  stillThere?.close();
   stopWatching?.();
   draw(title("Top Barz booth"), h("a", { class: "btn btn-huge", href: door }, "Back to the door")); // wiped first: with no internet the door may not load
   if (navigator.onLine) location.replace(door); // replace: going back never brings the last guest's page up again
   else addEventListener("online", () => location.replace(door), { once: true });
 }
 if (here) {
-  for (const type of ["pointerdown", "keydown", "input", "change"]) addEventListener(type, () => clock(idleSeconds), { capture: true, passive: true });
+  for (const type of ["pointerdown", "keydown", "input", "change"]) addEventListener(type, () => rest(idleSeconds), { capture: true, passive: true });
   addEventListener("pageshow", (e) => e.persisted && leave()); // a page the browser kept and brought back still has what was typed
 }
 

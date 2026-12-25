@@ -107,7 +107,7 @@ export const saveLogo = (env, s, key) => scopedDb(env, s).run("UPDATE venues SET
 
 export const boothSlug = async (env, s, slug) => (await scopedDb(env, s).first("SELECT slug FROM booths WHERE venue_id = ?1 AND slug = ?2 AND active = 1", slug))?.slug || null;
 
-const NOT_OPENED = "EXISTS (SELECT 1 FROM settings x WHERE x.scope = 'booth:' || booths.id AND x.key = 'not_opened' AND x.value = '1')";
+const NOT_OPENED = "EXISTS (SELECT 1 FROM settings x WHERE x.scope = 'booth:' || booths.id AND x.key = 'not_opened' AND x.value = 'never')";
 export const notOpened = async (env, s, slug) => Boolean(await scopedDb(env, s).first(`SELECT 1 AS n FROM booths WHERE venue_id = ?1 AND slug = ?2 AND ${NOT_OPENED}`, slug));
 // A bar can always pause. It can restart sales only once headquarters has opened the booth.
 export const setPaused = async (env, s, slug, paused) => changed(await scopedDb(env, s).run(

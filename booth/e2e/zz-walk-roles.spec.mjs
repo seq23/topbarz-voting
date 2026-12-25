@@ -243,7 +243,8 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
   expect(mails.length, "nothing has gone before the song is saved").toBe(0);
   holding = false;
   for (const route of held.splice(0)) await route.continue();
-  await expect(saving).toHaveText(`Sent to ${email}.`, { timeout: 30000 });
+  // The booth's screen never repeats the whole address: the next person in line can read it.
+  await expect(saving).toHaveText(`Sent to ${email[0]}•••@${email.split("@")[1]}.`, { timeout: 30000 });
   await shot(page, info, "booth-send-sent", saving, { kiosk: true });
   await expect.poll(() => mails.filter((m) => m.to.includes(email)).length).toBeGreaterThan(0);
   const songUrl = await page.locator("[data-song-url]").getAttribute("data-song-url");

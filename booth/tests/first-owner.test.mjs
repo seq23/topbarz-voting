@@ -1,6 +1,6 @@
 // The one-time link for the first headquarters account, from an EMPTY database: it works once, for 60 minutes, only while no
 // account exists, is written to the activity log, and never carries a password.
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { makeEnv, send } from "./helpers.mjs";
 import { makeFirstOwnerLink } from "../scripts/first-owner.mjs";
@@ -17,7 +17,9 @@ const runner = (env) => async (sql) => {
 const make = (env, extra = {}) => makeFirstOwnerLink({ where: "staging", email: "first.owner@booth.invalid", name: "First O'Owner", run: runner(env), ...extra });
 const path = (link) => new URL(link).pathname;
 const count = async (env, sql) => (await env.DB.prepare(sql).first()).n;
-const empty = () => makeEnv({}, { seed: false });
+const opened = [];
+after(async () => { for (const dispose of opened) await dispose(); });
+const empty = async () => { const { env, dispose } = await makeEnv({}, { seed: false }); opened.push(dispose); return env; };
 
 test("on an empty database the link makes the first owner, once, and both steps are in the activity log", async () => {
   const env = await empty();

@@ -27,7 +27,8 @@ defaults:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The rules run 6 to 10 minutes depending on the runner; at 10 a slow one was cancelled with every test passed.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -9,6 +9,7 @@ import { PRIVACY_LINE, consentView } from "../../_lib/pay/consents.js";
 import { checkoutById, insertCheckout, lineFull, payBooth, releaseCheckout } from "../../_lib/pay/db.js";
 import { SLUG, checkoutView, quote } from "../../_lib/pay/quote.js";
 import { expireCheckoutSession, paymentsMode } from "../../_lib/pay/stripe.js";
+import { lookOf } from "../../_lib/venue/look.js";
 
 // The guest left a payment page and came back: the place it held is theirs to give up, once no money can arrive through it.
 async function giveUp(env, booth, id, now) {
@@ -50,7 +51,7 @@ async function post({ request, env, data }) {
   await insertCheckout(env, checkout);
   const ahead = line.waiting.length + (line.inside ? 1 : 0);
   return json({
-    ok: true, checkout: checkoutView(checkout), booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name },
+    ok: true, checkout: checkoutView(checkout), booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name }, look: await lookOf(env, booth.venue_id, `/api/checkout/logo?booth=${booth.slug}`),
     recording_seconds: await requireIntSetting(env, "recording_seconds", scope), total_attempts: await requireIntSetting(env, "total_attempts", scope),
     people_ahead: ahead, wait_minutes: await waitMinutes(env, booth, ahead), payments: paymentsMode(env), consents: consentView(), privacy: PRIVACY_LINE, contest: contest || null,
   });

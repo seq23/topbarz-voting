@@ -101,6 +101,10 @@ export const insertPromo = async (env, s, { code, price_cents, max_uses, ends_at
 export const stopPromo = async (env, s, code, now) => changed(await scopedDb(env, s).run(
   "UPDATE promo_codes SET active = 0, stopped_at = ?3 WHERE venue_id = ?1 AND code = ?2 AND active = 1", code, now));
 
+export const lookRow = (env, venue_id) => env.DB.prepare("SELECT accent_color, logo_key FROM venues WHERE id = ?1").bind(venue_id).first();
+export const saveLook = (env, s, { name, accent }) => scopedDb(env, s).run("UPDATE venues SET name = ?2, accent_color = ?3 WHERE id IN (SELECT venue_id FROM booths WHERE venue_id = ?1)", name, accent);
+export const saveLogo = (env, s, key) => scopedDb(env, s).run("UPDATE venues SET logo_key = ?2 WHERE id IN (SELECT venue_id FROM booths WHERE venue_id = ?1)", key);
+
 export const setPaused = async (env, s, slug, paused) => changed(await scopedDb(env, s).run(
   "UPDATE booths SET sales_paused = ?3 WHERE venue_id = ?1 AND slug = ?2 AND active = 1", slug, paused ? 1 : 0));
 

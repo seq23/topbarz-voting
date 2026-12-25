@@ -48,7 +48,7 @@ export const ROUTE_POLICY = [
   { id: "hq", who: "hq", test: anyUnder("/admin", "/api/admin", "/api/demo", "/api/brand") },
   { id: "venue", who: "venue", test: anyUnder("/venue", "/api/venue", "/api/connect") },
   { id: "pay-page", who: "pass_page", scope: "b", test: (p) => /^\/pay\/[^/]+$/.test(p) },
-  { id: "song-page", who: "pass_page", scope: "s", test: (p) => /^\/s\/[^/]+(\/(info|audio))?$/.test(p) },
+  { id: "song-page", who: "pass_page", scope: "s", test: (p) => /^\/s\/[^/]+(\/(info|audio|logo))?$/.test(p) },
   { id: "vote-page", who: "pass_page", scope: "c", test: (p) => /^\/vote\/[^/]+$/.test(p) },
   { id: "shared-api", who: "api_shared", test: anyUnder("/api/checkout", "/api/contest", "/api/state") },
   { id: "default", who: "gate", test: () => true },

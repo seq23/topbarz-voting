@@ -304,3 +304,8 @@ button:disabled { cursor: not-allowed; }
 
 /* Lost song page: the list and the two-step delete stack like the other kiosk cards. */
 .lost-songs, .lost-actions { display: grid; gap: var(--space-4); }
+
+/* A bar's own accent and logo. Dark screens only: the accent was checked against the booth's black, not a light page. */
+.kiosk[data-accent] { --color-accent: var(--venue-accent); }
+@media (prefers-color-scheme: dark) { body[data-accent] { --color-accent: var(--venue-accent); } }
+.venue-logo { display: block; margin: var(--space-4) auto 0; max-width: min(200px, 60vw); max-height: 72px; object-fit: contain; }

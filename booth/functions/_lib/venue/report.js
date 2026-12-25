@@ -6,6 +6,7 @@ import { reachability } from "../health/rules.js";
 import * as db from "./db.js";
 import { localHour, periodStarts } from "./zone.js";
 import { settleMissing } from "../money/settle.js";
+import { readAccent } from "./look.js";
 
 const usd = (c) => `$${(c / 100).toFixed(2)}`;
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "Someone";
@@ -67,6 +68,7 @@ export async function liveReport(env, s, sample, now = new Date()) {
     now: now.toISOString(), view: sample ? "sample" : "live",
     promos: promos.map((p) => ({ ...p, used: Number(p.used), ended: !!p.ends_at && p.ends_at <= now.toISOString() })),
     open_hours: (await hoursOf(env, venue.id)).rows,
+    look: await db.lookRow(env, venue.id).then((l) => ({ accent: l?.accent_color || null, accent_used: Boolean(readAccent(l?.accent_color)), has_logo: Boolean(l?.logo_key) })),
     venue: { name: venue.name, timezone: venue.timezone, share_bps: venue.venue_share_bps, min_price_cents: venue.min_price_cents, max_price_cents: venue.max_price_cents },
     totals: { today, week, month }, sponsors, hours: busiestHours(hourRows, venue.timezone),
     feed: feed.map((r) => ({ type: r.type, text: feedLine(r), at: r.at })),

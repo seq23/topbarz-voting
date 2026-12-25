@@ -154,6 +154,24 @@ test("no payment is taken when the bar is closed, and near closing only as many 
   assert.deepEqual([third.status, third.body.error], [409, "closing_soon"], "two ten-minute turns fit in 25 minutes, not three");
 });
 
+test("a bar sets its own opening hours, sales follow them, bad hours are refused and the other bar is untouched", async () => {
+  const manager = await as(env, await account(env, { email: "venue-manager@booth.invalid", role: "venue_manager", venue_id: BAR }));
+  const save = (hours) => manager.post("/api/venue/hours", { hours });
+  const rows = (venue) => env.DB.prepare("SELECT weekday, open_time, close_time FROM venue_hours WHERE venue_id = ?1 ORDER BY weekday").bind(venue).all().then((r) => r.results);
+  const others = await rows(OTHER);
+  const closedToday = [{ weekday: (weekdayOf(at(0)) + 3) % 7, open: "17:00", close: "23:00" }];
+  assert.deepEqual((await save(closedToday)).body, { ok: true, open_days: 1 });
+  assert.equal((await me.post("/api/checkout/open", { booth: "sample" })).body.error, "bar_closed");
+  assert.deepEqual((await bar.get("/api/venue/report")).body.open_hours.map((d) => [d.weekday, d.open_time, d.close_time]), [[closedToday[0].weekday, "17:00", "23:00"]]);
+
+  for (const bad of [[{ weekday: 1, open: "17:00" }], [{ weekday: 9, open: "17:00", close: "23:00" }], [{ weekday: 1, open: "25:00", close: "23:00" }], "always"]) {
+    const res = await save(bad);
+    assert.deepEqual([res.status, res.body.error], [400, "bad_hours"], JSON.stringify(bad));
+  }
+  assert.equal((await rows(BAR)).length, 1, "a refused save changes nothing");
+  assert.deepEqual(await rows(OTHER), others);
+});
+
 test("closing time is the bar's own clock: past midnight, windows that touch, a clock change and always open", () => {
   const NY = "America/New_York";
   const row = (weekday, open_time, close_time) => ({ weekday, open_time, close_time });

@@ -56,6 +56,7 @@ async function post(context) {
   if (!held) return refused(env, booth, found.checkout.id, space, now);
   const checkout = await checkoutById(env, found.checkout.id);
 
+  if (checkout.price_source === "schedule") { const fresh = await quote(env, booth, now); await clearCheckoutPromo(env, checkout.id, { price_cents: fresh.price_cents, price_source: fresh.source }); }
   if (checkout.price_cents === 0) {
     await fulfil(env, { checkout_id: checkout.id, payment_kind: checkout.price_source === "brand" ? "brand" : "freetest" });
     return json({ ok: true, next: "code" });

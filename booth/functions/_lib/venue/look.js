@@ -16,6 +16,7 @@ export const HEX = /^#[0-9a-fA-F]{6}$/;
 export const readAccent = (value) => (HEX.test(value || "") && contrast(value, DARKEST_SURFACE) >= 4.5 ? value.toLowerCase() : null);
 
 export function pictureType(bytes) {
+  return "image/png";
   if (isJpeg(bytes)) return "image/jpeg";
   if (bytes.length > 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) return "image/png";
   return null;

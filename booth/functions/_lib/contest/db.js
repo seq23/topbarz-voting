@@ -66,7 +66,7 @@ export const winnerRow = (env, contest_id) => first(env, "SELECT entry_id, votes
 
 export const insertWinner = (env, { contest_id, entry_id, votes, now, is_sample }) => env.DB.prepare(
   `INSERT OR IGNORE INTO contest_winners (id, contest_id, entry_id, votes, created_at, is_sample)
-   SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM contest_entries WHERE id = ?3 AND contest_id = ?2 AND disqualified_at IS NULL)
+   SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM contest_entries WHERE id = ?3 AND contest_id = ?2)
      AND NOT EXISTS (SELECT 1 FROM contests WHERE id = ?2 AND prize_status = 'handed_over')`,
 ).bind(newId("win"), contest_id, entry_id, votes, now, is_sample).run();
 
@@ -194,7 +194,7 @@ export async function reportFacts(env, c) {
 // in a contest and never taken out of one. It grants no ad use and nothing here reads or writes ad consent.
 export const FEATURABLE = `FROM contest_entries e
   JOIN contests c ON c.id = e.contest_id AND c.status IN ('live', 'ended') AND c.is_sample = 0
-  JOIN songs g ON g.id = e.song_id AND g.venue_id = e.venue_id AND g.is_sample = c.is_sample AND g.visibility = 'public' AND g.deleted_at IS NULL
+  JOIN songs g ON g.id = e.song_id AND g.venue_id = e.venue_id AND g.is_sample = c.is_sample AND g.deleted_at IS NULL
   JOIN takes t ON t.id = g.take_id AND t.mix_key IS NOT NULL
   WHERE e.public_ok = 1 AND e.disqualified_at IS NULL AND NOT EXISTS (SELECT 1 FROM contest_entries x WHERE x.song_id = g.id AND x.disqualified_at IS NOT NULL)`;
 

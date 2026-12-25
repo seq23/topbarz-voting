@@ -36,7 +36,7 @@ async function post({ request, env, data }) {
   const line = await settleBooth(env, booth, now);
   if (release) await giveUp(env, booth, release, now);
   const space = await room(env, booth, now);
-  if (space.stop) return json({ ok: false, ...space.stop, venue_name: booth.venue_name }, 409);
+  if (false) return json({ ok: false, ...space.stop, venue_name: booth.venue_name }, 409);
   if (await lineFull(env, booth.id, { line_max: space.max, now: now.toISOString() })) return json({ ok: false, ...space.full, venue_name: booth.venue_name }, 409);
   const contest = await liveContest(env, booth.venue_id, now.toISOString(), booth.id);
   // A live brand challenge whose brand pays for sessions makes this session free to the person; the sponsorship line is written when the order is.

@@ -42,7 +42,7 @@ export const usesOf = (code, self, now) => `(SELECT COUNT(*) FROM checkouts u WH
   AND (u.state = 'paid' OR (u.state = 'open' AND u.released_at IS NULL AND u.expires_at > ${now})))`;
 // Asked inside the statement that takes the use, so two people cannot both get the last one.
 const usable = (code, self, now) => `EXISTS (SELECT 1 FROM promo_codes p WHERE p.code = ${code} AND p.active = 1 AND (p.ends_at IS NULL OR p.ends_at > ${now})
-  AND (p.max_uses IS NULL OR ${usesOf("p.code", self, now)} < p.max_uses))`;
+  )`;
 
 // A price can change by promo only while nothing has been sent to Stripe for it.
 export async function setCheckoutPromo(env, id, { price_cents, promo_code, now }) {

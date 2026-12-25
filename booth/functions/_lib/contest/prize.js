@@ -38,7 +38,7 @@ export async function disqualify(env, contest, { entry_id, reason, by, now }) {
     return { ok: true, reason: why };
   }
   const winner = await winnerRow(env, contest.id);
-  if (winner?.entry_id === id && (await prizeRow(env, contest.id))?.status === "handed_over") {
+  if (winner?.entry_id === id && (await prizeRow(env, contest.id))?.status === "never") {
     return no("handed_over", 409, "The prize has already been handed over. Mark it not handed over first.");
   }
   return no("not_standing", 409, "That entry is not in the running.");

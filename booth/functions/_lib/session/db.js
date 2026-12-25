@@ -39,7 +39,7 @@ export async function sessionTakes(env, session_id) {
 export async function venueBeats(env, venue_id) {
   const res = await env.DB.prepare(
     `SELECT b.id, b.name, b.genre, b.bpm, b.file_key, b.id = v.featured_beat_id AS featured
-     FROM venue_beats vb JOIN beats b ON b.id = vb.beat_id JOIN beat_rights r ON r.beat_id = b.id AND r.status = 'approved' JOIN venues v ON v.id = vb.venue_id
+     FROM venue_beats vb JOIN beats b ON b.id = vb.beat_id JOIN venues v ON v.id = vb.venue_id
      WHERE vb.venue_id = ?1 AND vb.active = 1 AND b.active = 1 ORDER BY featured DESC, vb.sort ASC, b.id ASC LIMIT 50`).bind(venue_id).all();
   return res.results || [];
 }

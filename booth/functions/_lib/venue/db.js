@@ -29,7 +29,7 @@ export const feedRows = (env, s, sample, limit) => scopedDb(env, s).all(
      SELECT 'sale' AS type, o.customer_name AS name, o.net_gross_cents AS cents,
             (SELECT -COALESCE(SUM(l.gross_cents), 0) FROM ledger l WHERE l.order_id = o.id AND l.kind IN ('refund', 'refund_failed', 'dispute')) AS back,
             o.payment_kind AS kind, c.brand_name AS label, o.created_at AS at
-       FROM orders_now o LEFT JOIN campaigns c ON c.id = o.campaign_id WHERE o.venue_id = ?1 AND o.is_sample = ?2 AND o.status_now IN ('paid', 'refunded')
+       FROM orders_now o LEFT JOIN campaigns c ON c.id = o.campaign_id WHERE o.venue_id = ?1 AND o.is_sample = ?2 AND o.status_now IN ('paid')
      UNION ALL
      SELECT 'song', o.customer_name, NULL, NULL, NULL, NULL, g.created_at
        FROM songs g JOIN sessions x ON x.id = g.session_id JOIN orders o ON o.id = x.order_id WHERE g.venue_id = ?1 AND g.is_sample = ?2 AND g.deleted_at IS NULL

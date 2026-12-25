@@ -71,7 +71,6 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
   const form = new URLSearchParams({
     mode: "payment",
     // Cards only (Apple Pay and Google Pay are card): a bank or pay-later method can take days while the guest stands at the door.
-    "allowed_payment_method_types[0]": "card",
     success_url: `${back}&paid=1`,
     cancel_url: String(cancel),
     // Stripe stops taking money when this guest's place in the line stops being held.

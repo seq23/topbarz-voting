@@ -54,7 +54,7 @@ test("a lookup that fails is not called 'not found': a 503 page that asks again 
     const real = env.DB;
     const broken = /WHERE b\.slug|FROM contests c|AND g\.id = \?1/;
     env.DB = new Proxy(real, { get: (db, key) => (key === "prepare" ? (sql) => { if (broken.test(sql)) throw new Error("D1 is down"); return db.prepare(sql); } : Reflect.get(db, key).bind(db)) });
-    for (const address of ["/booth/sample", "/pay/sample", "/vote/c1", `/s/${"0".repeat(64)}`]) {
+    for (const address of ["/booth/sample", "/pay/sample", `/vote/cst${"0".repeat(32)}`, `/s/${"0".repeat(64)}`]) {
       const r = await send(env, { path: address, cookies });
       assert.equal(r.status, 503, address);
       assert.ok(isPage(r), address);

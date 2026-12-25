@@ -2,7 +2,7 @@
 import { recordEvent } from "../../_lib/core/events.js";
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { requireTestMode } from "../../_lib/core/guard.js";
+import { requireOpenMode } from "../../_lib/core/guard.js";
 import { newCode, orderById } from "../../_lib/admin/db.js";
 import { publicRefund, refundQuestion, refundSays, requestRefund } from "../../_lib/money/refunds.js";
 import { settleMissing } from "../../_lib/money/settle.js";
@@ -40,7 +40,7 @@ const post = hqPost(async ({ env, body, acct, now }) => {
     if (amount !== null && (!Number.isInteger(amount) || amount <= 0)) return refuse("bad_amount", 400, "Type an amount above zero.");
     const key = String(body.request_key || "");
     if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) return refuse("request_key_required", 400, "Reload the page and try again.");
-    await requireTestMode(env);
+    await requireOpenMode(env);
     const r = body.confirmed === true ? await requestRefund(env, { order_id: o.id, amount_cents: amount, request_key: `hq:${key}`, asked_by: acct.id, now: iso }) : await refundQuestion(env, o.id, amount);
     if (r.error === "turn_on") return refuse("someone_inside", 409, "They are in the booth right now. Wait until they finish, or reset the session first.");
     if (r.error === "nothing_left") return refuse("already_refunded", 409, "All of this visit is already refunded or on its way back.");

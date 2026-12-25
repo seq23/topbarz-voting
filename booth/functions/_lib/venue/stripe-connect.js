@@ -3,6 +3,7 @@
 // Docs: docs.stripe.com/api/accounts/create, docs.stripe.com/api/account_links/create, docs.stripe.com/connect/webhooks
 import { paymentsMode, stripeRequest, verifySignature } from "../pay/stripe.js";
 import { connectByAccount, saveStripeState } from "./db.js";
+import { isLive } from "../core/guard.js";
 
 export const usesStripe = (env) => paymentsMode(env) === "stripe_test";
 
@@ -39,7 +40,7 @@ export async function handleConnectEvent(env, { payload, signature, secret, now 
   if (!(await verifySignature(payload, signature, secret, now))) return { status: 400, body: { ok: false, error: "bad_signature" } };
   let event;
   try { event = JSON.parse(payload); } catch { return { status: 400, body: { ok: false, error: "bad_json" } }; }
-  if (event?.livemode !== false) return { status: 400, body: { ok: false, error: "live_event_refused" } };
+  if (event?.livemode !== isLive(env)) return { status: 400, body: { ok: false, error: isLive(env) ? "test_event_refused" : "live_event_refused" } };
   if (event.type !== "account.updated") return { status: 200, body: { ok: true, ignored: String(event.type) } };
   const account_id = event.account || event.data?.object?.id;
   const row = typeof account_id === "string" ? await connectByAccount(env, account_id) : null;

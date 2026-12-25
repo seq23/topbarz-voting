@@ -110,6 +110,11 @@ export async function orderWithCode(env, order_id) {
   ).bind(order_id).first();
 }
 
+// The bar's saved tax answer, or null: no answer is not a rate of zero (a live booth refuses to sell without one).
+export async function venueTax(env, venue_id) {
+  return env.DB.prepare("SELECT answer, rate_bps FROM venue_tax WHERE venue_id = ?1").bind(venue_id).first();
+}
+
 // One transaction: the order, its ledger row, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
 // live at this booth) rolls all of it back and throws; fulfil() then looks at which it was.
 export async function insertPaidOrder(env, { order, code, consents, checkout_id, now, sponsorship = null }) {
@@ -117,10 +122,10 @@ export async function insertPaidOrder(env, { order, code, consents, checkout_id,
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO orders (id, venue_id, booth_id, campaign_id, customer_name, customer_email, payment_kind, price_cents, price_source, promo_code, venue_share_bps, share_basis, fee_payer,
-         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at, stripe_payment_intent)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20, ?21)`,
+         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at, stripe_payment_intent, stripe_livemode, tax_cents, terms_version)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20, ?21, ?22, ?23, ?24)`,
     ).bind(o.id, o.venue_id, o.booth_id, o.campaign_id, o.customer_name, o.customer_email, o.payment_kind, o.price_cents, o.price_source, o.promo_code, o.venue_share_bps, o.share_basis, o.fee_payer,
-      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now, o.stripe_payment_intent ?? null),
+      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now, o.stripe_payment_intent ?? null, o.stripe_livemode ?? null, o.tax_cents ?? 0, o.terms_version ?? null),
     settleMoney(env, {
       ref: `sale:${o.id}`, order_id: o.id, venue_id: o.venue_id, booth_id: o.booth_id, kind: "sale",
       gross_cents: o.price_cents, fee_cents: o.fee_cents, venue_cents: o.venue_cents, platform_cents: o.platform_cents, is_sample: o.is_sample, now,

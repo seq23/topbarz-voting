@@ -2,7 +2,7 @@
 // moment it runs, so a live key or a live database stops it even if the page was already open. Reset is for an owner only.
 import { makePass } from "../../_lib/core/auth.js";
 import { recordEvent } from "../../_lib/core/events.js";
-import { checkGuard } from "../../_lib/core/guard.js";
+import { checkTestOnly } from "../../_lib/core/guard.js";
 import { newId } from "../../_lib/core/http.js";
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
@@ -89,7 +89,7 @@ const AT_BOOTH = {
   },
 };
 const post = hqPost(async (context) => {
-  const guard = await checkGuard(context.env);
+  const guard = await checkTestOnly(context.env);
   if (!guard.ok) return refuse(guard.stop, 503, "Test controls only run in test mode.");
   const { action } = context.body;
   if (Object.hasOwn(ACTIONS, action)) return ACTIONS[action](context);

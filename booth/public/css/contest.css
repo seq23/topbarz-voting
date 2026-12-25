@@ -46,3 +46,10 @@
 .v-crop { width: 100%; max-width: 280px; aspect-ratio: 4 / 5; border: 2px solid var(--color-warm); touch-action: none; cursor: grab; }
 .v-winner { padding: var(--space-3); border: 2px solid var(--color-warm); font-weight: 700; }
 @media (min-width: 720px) { .report .totals { grid-template-columns: repeat(3, 1fr); } .vote, .report, .brand-admin { max-width: 640px; } }
+
+/* A contest's standings: each row carries its own disqualify control under it; earlier contests are set apart. */
+.v-board ul { margin: 0; padding-left: var(--space-6); display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.v-board li > .v-dq { display: grid; gap: var(--space-2); justify-items: start; margin-top: var(--space-1); }
+.venue .v-dq .btn, .brand-admin .v-dq .btn { width: auto; }
+.v-dq .field, .v-dq input { width: 100%; }
+.v-past { display: grid; gap: var(--space-3); border-top: 1px solid var(--color-ink-2); padding-top: var(--space-3); }

@@ -18,6 +18,7 @@ function render(r) {
     h("p", { class: "kind", role: "status" }, r.data_kind === "sample" ? "SAMPLE DATA: made up, for the demo only." : "TEST traffic: real taps on test booths, no real money."),
     h("p", { class: "muted" }, `${r.status === "live" ? "Running" : "Ended"}. ${r.starts_at ? `Started ${when(r.starts_at)}.` : ""} ${r.ends_at ? `${r.status === "live" ? "Ends" : "Ended"} ${when(r.ends_at)}.` : ""}`),
     h("dl", { class: "totals" }, stat("Songs made", t.sessions), stat("Songs entered", t.entries), stat("Votes", t.votes), stat("People who voted", t.voters), stat("Ad use ok'd", t.ad_use_entries), stat("Your spend", money(t.brand_spend_cents))),
+    r.prize ? h("p", { "data-prize-line": true }, `Prize: ${r.prize.text}. ${r.prize.handed_over_at ? `Handed over ${when(r.prize.handed_over_at)} by ${r.prize.by}.` : "Not marked as handed over."} Test mode: no real prize changes hands.`) : null,
     h("h2", {}, "Top songs"),
     r.top_songs.length
       ? h("table", {}, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Song"), h("th", { scope: "col" }, "By"), h("th", { scope: "col", class: "num" }, "Votes"))),

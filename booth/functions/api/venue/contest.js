@@ -1,13 +1,16 @@
 // POST /api/venue/contest { name, prompt, prize, ends }: launches the bar's quick contest (`ends` is the bar's own wall time).
 // POST /api/venue/contest { end: <id> }: ends it now. POST { confirm: <id> }: the bar confirms the winner once voting is over.
-// GET /api/venue/contest: the bar's latest contest as voters see it, the address (and QR text) voters scan, and the winner.
+// POST { contest: <id>, disqualify: <entry>, reason } takes an entry out; POST { contest: <id>, prize: "handed_over" | "owed" } moves the prize.
+// GET /api/venue/contest: the bar's latest contest as voters see it, the address (and QR text) voters scan, the winner and the prize, and
+// the three contests before it.
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { confirmWinner, contestById } from "../../_lib/contest/db.js";
 import { voteUrl } from "../../_lib/contest/link.js";
-import { contestView, isOver, settle } from "../../_lib/contest/run.js";
+import { disqualify, markPrize, standing } from "../../_lib/contest/prize.js";
+import { isOver, settle } from "../../_lib/contest/run.js";
 import { CONTEST_ID, contestId } from "../../_lib/contest/tally.js";
-import { endContest, insertContest, latestContest } from "../../_lib/venue/db.js";
+import { earlierContests, endContest, insertContest, latestContest } from "../../_lib/venue/db.js";
 import { note, refuse, sampleOf, venueGet, venuePost } from "../../_lib/venue/route.js";
 import { readContest } from "../../_lib/venue/rules.js";
 
@@ -17,14 +20,36 @@ async function read({ request, env }, session) {
   if (!latest) return json({ ok: true, contest: null });
   const contest = await contestById(env, latest.id);
   const now = new Date();
-  await settle(env, contest, now);
-  const view = await contestView(env, contest, now);
-  return json({ ok: true, contest: { ...view, vote_url: isOver(contest, now) ? null : await voteUrl(env, new URL(request.url).origin, contest, now), has_flyer: Boolean(contest.flyer_key) } });
+  const view = await standing(env, contest, now);
+  const earlier = [];
+  for (const row of await earlierContests(env, session, sample, latest.id)) {
+    const past = await standing(env, await contestById(env, row.id), now);
+    if (past.over) earlier.push(past);
+  }
+  return json({ ok: true, earlier, contest: { ...view, vote_url: isOver(contest, now) ? null : await voteUrl(env, new URL(request.url).origin, contest, now), has_flyer: Boolean(contest.flyer_key) } });
+}
+
+// This bar's own real contest, or nothing: the venue comes from the session, never from the request.
+async function own(env, session, id) {
+  const contest = await contestById(env, String(id));
+  return contest && contest.kind === "bar" && contest.venue_id === session.venue_id && !contest.is_sample ? contest : null;
 }
 
 export const onRequest = methods({
   GET: venueGet(read),
   POST: venuePost(async ({ env, body, venue, now }, session) => {
+    if (body.disqualify !== undefined || body.prize !== undefined) {
+      const contest = await own(env, session, body.contest);
+      if (!contest) return refuse("not_found", 404, "That contest was not found.");
+      const out = body.disqualify !== undefined;
+      const done = out
+        ? await disqualify(env, contest, { entry_id: body.disqualify, reason: body.reason, by: session.account_id, now })
+        : await markPrize(env, contest, { status: String(body.prize), by: session.account_id, now });
+      if (!done.ok) return refuse(done.error, done.status, done.message);
+      await note(env, session, out ? "contest_entry_disqualified" : "contest_prize_marked", out ? String(body.disqualify) : contest.id,
+        out ? { contest: contest.id, reason: done.reason } : { status: String(body.prize) });
+      return json({ ok: true });
+    }
     if (body.end !== undefined) {
       const id = String(body.end);
       if (!CONTEST_ID.test(id) || !(await endContest(env, session, id, now.toISOString()))) return refuse("not_live", 409, "That contest is not running.");

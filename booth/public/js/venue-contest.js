@@ -1,6 +1,7 @@
 // The quick contest: type, preview, LAUNCH; then the vote link and QR, the flyer, the leaderboard, and the bar's confirmation of the winner.
 import { api, h, post } from "/js/common.js";
 import { cropper, openPhoto, UNREADABLE } from "/js/flyer.js";
+import { contestOutcome } from "/js/prize-card.js";
 import { qrSvg } from "/js/qr.js";
 import { timeLeft } from "/js/venue-format.js";
 
@@ -24,7 +25,8 @@ export function startContest(root, { refresh, say }) {
     h("p", { class: "v-small" }, "Most votes wins. This is a test, so the prize is marked as a demo and is not awarded."),
     h("button", { class: "btn", type: "submit" }, "Preview"));
   const preview = h("div", { class: "card", hidden: true, "data-contest-preview": true });
-  root.append(live, form, preview, msg);
+  const before = h("div", { class: "card", hidden: true, "data-contest-before": true });
+  root.append(live, form, preview, msg, before);
   let current = null;
   let previewing = false;
   let busy = false;
@@ -51,11 +53,29 @@ export function startContest(root, { refresh, say }) {
     launch.focus();
   });
 
-  // The detail (vote address, leaderboard, winner) comes from the bar's own route, at most every 10 seconds.
-  let detail = null, detailAt = 0, drawn = "", cropping = false;
+  // The detail (vote address, leaderboard, winner, prize) comes from the bar's own route, at most every 10 seconds.
+  let detail = null, detailAt = 0, drawn = "", cropping = false, typing = false, drawnBefore = "";
+  const again = () => { drawn = ""; drawnBefore = ""; detailAt = 0; refresh(); };
+  const outcome = (v) => contestOutcome(v, {
+    confirms: true,
+    hold: (on) => { typing = on; if (!on) again(); },
+    send: async (body) => {
+      const r = await post("/api/venue/contest", "confirm" in body ? body : { ...body, contest: v.id });
+      if (r.ok) again();
+      return r;
+    },
+  });
+  // The contests before this one: who won last week, and whether the prize went out.
+  const drawBefore = (list) => {
+    const key = JSON.stringify(list);
+    if (typing || key === drawnBefore) return;
+    drawnBefore = key;
+    before.hidden = !list.length;
+    before.replaceChildren(h("h3", {}, "Earlier contests"), ...list.map((v) => h("section", { class: "v-past", "data-past": v.id }, h("h4", {}, v.name), ...outcome(v))));
+  };
   const drawDetail = (c, v, now) => {
-    const key = JSON.stringify([v.id, v.over, v.has_flyer, v.vote_url, v.entries, v.winner]);
-    if (cropping || key === drawn) return; // a new vote never wipes a picture being placed
+    const key = JSON.stringify([v.id, v.over, v.has_flyer, v.vote_url, v.entries, v.winner, v.prize, v.disqualified]);
+    if (cropping || typing || key === drawn) return; // a new vote never wipes a picture being placed or a reason being typed
     drawn = key;
     const parts = [];
     if (v.vote_url) {
@@ -85,15 +105,7 @@ export function startContest(root, { refresh, say }) {
       parts.push(h("img", { class: "v-flyer", alt: "Your contest flyer", src: `/api/contest/flyer?contest=${encodeURIComponent(v.id)}&v=${v.has_flyer ? 1 : 0}-${Date.now()}` }),
         h("button", { class: "btn btn-ghost", type: "button", onclick: () => picture.click() }, v.has_flyer ? "Change the flyer picture" : "Add a flyer picture"), picture, crop, flyerMsg);
     }
-    if (v.entries.length) {
-      parts.push(h("div", { class: "v-board" }, h("h4", {}, "Leaderboard"), h("ol", {}, ...v.entries.slice(0, 10).map((e) => h("li", {}, `${e.title} by ${e.name}: ${e.votes} ${e.votes === 1 ? "vote" : "votes"}`)))));
-    }
-    if (v.over && v.winner) {
-      const w = v.winner;
-      const line = h("p", { class: "v-winner", "data-winner": true }, `${w.confirmed ? "Winner" : "Leading when voting closed"}: ${w.title} by ${w.name}, ${w.votes} ${w.votes === 1 ? "vote" : "votes"}.`);
-      parts.push(line);
-      if (!w.confirmed) parts.push(h("button", { class: "btn", type: "button", "data-confirm-winner": true, onclick: async () => { if (await act({ confirm: v.id }, "Winner confirmed.")) { drawn = ""; detailAt = 0; } } }, "Confirm winner"));
-    } else if (v.over) parts.push(h("p", {}, "Voting is over. Nobody entered, so there is no winner."));
+    parts.push(...outcome(v));
     extra.replaceChildren(...parts);
   };
   const extra = h("div", { "data-contest-extra": true });

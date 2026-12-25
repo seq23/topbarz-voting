@@ -42,7 +42,7 @@ export const feedRows = (env, s, sample, limit) => scopedDb(env, s).all(
 const PUBLIC_SONG = "g.venue_id = ?1 AND g.is_sample = ?2 AND g.visibility = 'public' AND g.deleted_at IS NULL AND t.mix_key IS NOT NULL";
 export const topSong = (env, s, sample) => scopedDb(env, s).first(
   `SELECT g.title, o.customer_name AS name, g.take_id AS take,
-          (SELECT COUNT(*) FROM contest_entries e JOIN vote_events v ON v.entry_id = e.id WHERE e.song_id = g.id AND v.active = 1 AND v.is_sample = ?2) AS votes
+          (SELECT COUNT(*) FROM contest_entries e JOIN vote_events v ON v.entry_id = e.id WHERE e.song_id = g.id AND e.disqualified_at IS NULL AND v.active = 1 AND v.is_sample = ?2) AS votes
    FROM songs g JOIN takes t ON t.id = g.take_id JOIN sessions x ON x.id = g.session_id JOIN orders o ON o.id = x.order_id
    WHERE ${PUBLIC_SONG} ORDER BY votes DESC, g.created_at DESC LIMIT 1`, flag(sample));
 export const publicSongKey = (env, s, sample, take) => scopedDb(env, s).first(
@@ -111,9 +111,14 @@ export const setPaused = async (env, s, slug, paused) => changed(await scopedDb(
 // ── The quick contest. One live contest per bar, checked and written in one statement. ──
 export const latestContest = (env, s, sample) => scopedDb(env, s).first(
   `SELECT c.id, c.name, c.prompt, c.prize_text, c.ends_at, c.status,
-          (SELECT COUNT(*) FROM contest_entries e WHERE e.contest_id = c.id) AS entries,
-          (SELECT COUNT(*) FROM vote_events v WHERE v.contest_id = c.id AND v.active = 1) AS votes
+          (SELECT COUNT(*) FROM contest_entries e WHERE e.contest_id = c.id AND e.disqualified_at IS NULL) AS entries,
+          (SELECT COUNT(*) FROM vote_events v WHERE v.contest_id = c.id AND v.active = 1 AND v.entry_id IN (SELECT id FROM contest_entries WHERE disqualified_at IS NULL)) AS votes
    FROM contests c WHERE c.venue_id = ?1 AND c.is_sample = ?2 AND c.kind = 'bar' AND c.status IN ('live', 'ended') ORDER BY c.created_at DESC LIMIT 1`, flag(sample));
+
+// The contests before the latest one, so last week's winner and prize are still in reach once a new contest is running.
+export const earlierContests = async (env, s, sample, latest) => (await scopedDb(env, s).all(
+  `SELECT c.id FROM contests c WHERE c.venue_id = ?1 AND c.is_sample = ?2 AND c.kind = 'bar' AND c.status IN ('live', 'ended') AND c.id != ?3
+   ORDER BY c.created_at DESC LIMIT 3`, flag(sample), latest));
 
 export const insertContest = async (env, s, { id, name, prompt, prize_text, ends_at, now }) => changed(await scopedDb(env, s).run(
   `INSERT INTO contests (id, venue_id, kind, name, prompt, prize_text, prize_real, winner_method, starts_at, ends_at, status, created_at, is_sample)

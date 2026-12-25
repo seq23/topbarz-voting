@@ -1,6 +1,7 @@
 // HQ's sponsored challenges: launch one at chosen booths, end it, get its sponsor report link. Test mode: the prize is for show, and the
 // sponsor name is a placeholder you type. The server checks everything again; this page only asks.
 import { api, h, post, showTestLabel } from "/js/common.js";
+import { contestOutcome } from "/js/prize-card.js";
 import { dollarsToCents } from "/js/venue-format.js";
 
 showTestLabel();
@@ -54,6 +55,28 @@ function form(booths) {
   return f;
 }
 
+// Entries, winner and prize, fetched when asked for.
+function entries(c) {
+  const box = h("div", { "data-outcome": c.id });
+  const open = h("button", { class: "btn btn-ghost", type: "button", "data-open-outcome": c.id, onclick: () => show() }, "Entries and prize");
+  const show = async () => {
+    const r = await api(`/api/brand?challenge=${encodeURIComponent(c.id)}`);
+    if (!r.ok) return box.replaceChildren(h("p", { class: "v-msg is-bad", role: "status" }, "We couldn't check the entries. Try again."), open);
+    box.replaceChildren(...contestOutcome(r.contest, {
+      confirms: false,
+      hold: () => {},
+      send: async (body) => {
+        const done = await post("/api/brand", { ...body, challenge: c.id });
+        if (done.ok) show();
+        return done;
+      },
+    }));
+    if (!r.contest.entries.length && !r.contest.over) box.prepend(h("p", {}, "No entries yet."));
+  };
+  box.append(open);
+  return box;
+}
+
 function challenge(c) {
   const live = c.status === "live";
   let sure = false;
@@ -71,7 +94,7 @@ function challenge(c) {
   } }, "New report link");
   return h("li", { class: "challenge", "data-challenge": c.id },
     h("h3", {}, `${c.brand_name}: ${c.name}`), h("p", {}, `${live ? "Running" : "Ended"}. ${c.entries} entries, ${c.votes} votes.`), h("p", { class: "muted" }, `Booths: ${c.booths.join(", ") || "none"}`),
-    ...(live ? [end] : []), renew);
+    ...(live ? [end] : []), renew, entries(c));
 }
 
 function draw(r) {

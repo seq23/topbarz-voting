@@ -135,6 +135,8 @@ button:disabled { cursor: not-allowed; }
 .btn:not(.btn-small), .ideas .btn, .a-main .btn, .a-dialog .btn { border-radius: 999px; }
 .btn-ghost { background: transparent; color: var(--color-accent); }
 .link-btn { background: none; border: 0; padding: 10px 2px; margin: -6px 0; color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.18em; white-space: nowrap; }
+.signout { margin: 0; }
+.signout .link-btn { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 2px; margin: 0; font-size: var(--text-sm); }
 .link-btn:active { color: var(--color-warm); }
 .link-btn:disabled { color: var(--color-ink-2); text-decoration: none; }
 /* A link inside a sentence: a thumb-sized target that does not move the line. */

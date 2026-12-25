@@ -251,6 +251,19 @@ test("accounts: sign-in needs the gate first, burns the same work for an unknown
   } finally { await dispose(); }
 });
 
+test("sign out ends the account sign-in on this device and leaves the door password alone", async () => {
+  const { env, dispose } = await makeEnv();
+  try {
+    const gate = await gateCookie(env);
+    const ok = await send(env, { method: "POST", path: "/login", form: { step: "account", email: HQ, password: HQ_PASSWORD }, cookies: { booth_gate: gate } });
+    const out = await send(env, { method: "POST", path: "/login", form: { step: "signout" }, cookies: { booth_gate: gate, booth_acct: setCookieValue(ok, "booth_acct") } });
+    assert.equal(out.status, 303);
+    assert.equal(out.headers.get("location"), "/login?step=account");
+    assert.match(out.headers.get("set-cookie"), /^booth_acct=; .*Max-Age=0/);
+    assert.doesNotMatch(out.headers.get("set-cookie"), /booth_gate/);
+  } finally { await dispose(); }
+});
+
 test("roles: hq reaches /admin; a venue owner never does; a venue owner reaches /venue; hq_viewer is read-only", async () => {
   const { env, dispose } = await makeEnv();
   try {

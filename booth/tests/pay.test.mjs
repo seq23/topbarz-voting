@@ -147,8 +147,12 @@ test("the QR on the door opens this booth's pay page without a password, and doe
   assert.equal((await me.get("/pay/nope")).status, 404);
 });
 
-test("codes: drawn from 0000 to 9999, and a code that is live at the booth is drawn again", async () => {
+test("codes: drawn from 0001 to 9999, never 0000, and a code that is live at the booth is drawn again", async (t) => {
   for (let i = 0; i < 200; i++) assert.match(drawCode(), /^\d{4}$/);
+  const numbers = [0, 10000, 50000, 65000, 10042];
+  const forced = t.mock.method(crypto, "getRandomValues", (buf) => { buf[0] = numbers.shift(); return buf; });
+  assert.equal(drawCode(), "0042", "every number that would read 0000 is drawn again");
+  forced.mock.restore();
   const buy = async (draw) => { const { checkout } = await me.open(); await me.pay(checkout.id); return fulfil(env, { checkout_id: checkout.id, payment_kind: "simulated", draw }); };
   assert.equal((await buy(() => "1234")).order.code, "1234");
   const draws = ["1234", "1234", "0042"];

@@ -1,0 +1,25 @@
+name: tmp booth clock proof
+on:
+  push:
+    branches: [tmp/booth-clock-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults: { run: { working-directory: booth } }
+    env: { FAKE_NOW: "2026-12-25T04:50:00Z" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: after the fix, 11:50 PM at the bar
+        run: node --import "$PWD/tests/shift-clock.mjs" --test --test-reporter=tap --test-force-exit tests/golive.test.mjs | tee /tmp/a.txt | grep -E "^(not ok|# (pass|fail))"; grep -q "^# fail 0" /tmp/a.txt && ! grep -q "^# pass 0" /tmp/a.txt
+      - name: before the fix, same clock, must fail with closing_soon
+        run: |
+          sed -i "s/'00:00', '00:00', '2026-01-01'/'00:00', '23:59', '2026-01-01'/" tests/golive.test.mjs
+          node --import "$PWD/tests/shift-clock.mjs" --test --test-reporter=tap --test-force-exit tests/golive.test.mjs > /tmp/b.txt || true
+          grep -E "^(not ok|# (pass|fail))" /tmp/b.txt; grep -q closing_soon /tmp/b.txt

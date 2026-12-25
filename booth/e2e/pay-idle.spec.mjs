@@ -97,6 +97,18 @@ test("a panel that cannot load says so, and Close still works", async ({ page })
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("a guest's own phone still opens the Terms in a new tab", async ({ page }) => {
+  await payHere(page);
+  const own = new URL(page.url());
+  own.searchParams.delete("here"); // the same pay page, reached without the booth's iPad
+  await page.goto(own.href);
+  await expect(page.getByLabel("First name")).toBeVisible();
+  const tab = page.waitForEvent("popup");
+  await page.locator("[data-policies]").getByRole("link", { name: "Terms" }).click();
+  await expect(await tab).toHaveURL(/\/terms$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 const asked = (page) => page.getByRole("alertdialog", { name: "Still there?" });
 
 test("the booth iPad asks before it forgets, and a tap keeps everything", async ({ page }, info) => {

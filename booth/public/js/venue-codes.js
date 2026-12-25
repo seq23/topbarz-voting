@@ -1,5 +1,5 @@
 // Promo codes: the bar makes one, sees how many have used it, and stops it.
-import { h, money, post } from "/js/common.js";
+import { h, money, post, priceText } from "/js/common.js";
 import { dollarsToCents, whenIn } from "/js/venue-format.js";
 
 export function startCodes(root, { refresh, say }) {
@@ -32,7 +32,7 @@ export function startCodes(root, { refresh, say }) {
       list.dataset.key = key;
       const used = (p) => (p.max_uses === null ? `Used or being paid: ${p.used}` : `Used or being paid: ${p.used} of ${p.max_uses}`);
       const ends = (p) => (!p.ends_at ? "" : p.ended ? ". Ended" : `. Ends ${whenIn(p.ends_at, r.venue.timezone, new Date())}`);
-      list.replaceChildren(...(r.promos.length ? r.promos.map((p) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${p.code}: ${money(p.price_cents)}`), `${used(p)}${ends(p)}`),
+      list.replaceChildren(...(r.promos.length ? r.promos.map((p) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${p.code}: ${priceText(p.price_cents)}`), `${used(p)}${ends(p)}`),
         h("button", { type: "button", class: "btn btn-small btn-ghost", "aria-label": `Stop code ${p.code}`, onclick: () => send({ stop: p.code }, `${p.code} is stopped.`) }, "Stop"))) : [h("li", {}, "No codes yet.")]));
     },
   };

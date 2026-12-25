@@ -39,6 +39,8 @@ export async function api(path, options = {}) {
 export const post = (path, body) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+// A price a person reads: nothing to pay says so. Totals, fees and refunds keep money().
+export const priceText = (cents) => (cents === 0 ? "Free" : money(cents));
 
 // h("button", { class: "btn", onclick: fn }, "Go"): text is always text, never markup.
 // Terms, refunds and privacy, by the pay button and on the song page. A new tab, so nothing typed is lost.

@@ -1,5 +1,5 @@
 // The pay page: on the customer's phone (from the QR) or on the booth's iPad (?here=1). The price was locked when it opened.
-import { api, applyLook, h, money, policyLinks, post, showTestLabel } from "/js/common.js";
+import { api, applyLook, h, money, policyLinks, post, priceText, showTestLabel } from "/js/common.js";
 
 showTestLabel();
 const root = document.querySelector("[data-pay]");
@@ -28,7 +28,7 @@ function form(o) {
   const say = (m) => { error.textContent = m || ""; error.hidden = !m; };
   const word = () => (price === 0 ? "Get my code, free" : o.payments === "simulated" ? `Pay ${money(price)}` : `Pay ${money(price)} with Apple Pay or card`);
   const button = h("button", { class: "btn btn-huge", type: "submit" }, word());
-  const priceLine = h("p", { class: "price", "data-price": "" }, money(price));
+  const priceLine = h("p", { class: "price", "data-price": "" }, priceText(price));
   const auto = (v) => (here ? "off" : v); // a shared iPad never offers the last person's details
   const name = h("input", { name: "name", autocomplete: auto("given-name"), maxlength: "40", required: true });
   const email = h("input", { name: "email", type: "email", inputmode: "email", autocomplete: auto("email"), autocapitalize: "off", maxlength: "254", required: true });
@@ -47,7 +47,7 @@ function form(o) {
     const r = await post("/api/checkout/promo", { checkout: o.checkout.id, code: promo.value });
     if (!r.ok) { say(r.message || "That promo code did not work."); return false; }
     price = r.checkout.price_cents;
-    priceLine.textContent = `${money(price)} with ${r.checkout.promo_code}`;
+    priceLine.textContent = `${priceText(price)} with ${r.checkout.promo_code}`;
     button.textContent = word();
     promo.dataset.used = promo.value;
     return true;
@@ -72,7 +72,7 @@ function form(o) {
       // The code ran out between applying it and paying: show the price without it before anything is charged.
       if (r.checkout) {
         price = r.checkout.price_cents;
-        priceLine.textContent = money(price);
+        priceLine.textContent = priceText(price);
         button.textContent = word();
         promo.value = "";
         delete promo.dataset.used;
@@ -87,7 +87,7 @@ function form(o) {
   draw(h("div", { class: "pay-head" }, h("h1", { class: "shell-title" }, o.booth.venue_name), priceLine),
     h("p", { class: "door-line" }, `${o.total_attempts} tries at a ${o.recording_seconds}-second song. Keep your favorite.`),
     ahead > 0 && h("p", { class: "notice" }, `${ahead} ${ahead === 1 ? "person is" : "people are"} ahead of you: about ${o.wait_minutes} minutes. Your code waits for your turn.`),
-    o.contest && h("div", { class: "contest" }, h("p", { class: "eyebrow" }, "Contest on now"), h("p", { class: "contest-name" }, o.contest.name), o.contest.prompt && h("p", {}, o.contest.prompt), h("p", { class: "muted" }, `Prize: ${o.contest.prize_text}`)),
+    o.contest && h("div", { class: "contest" }, h("p", { class: "eyebrow" }, "Contest on now"), h("p", { class: "contest-name" }, o.contest.name), o.contest.presented_by && h("p", { class: "presented", "data-presented": true }, `Presented by ${o.contest.presented_by}`), o.contest.prompt && h("p", {}, o.contest.prompt), h("p", { class: "muted" }, `Prize: ${o.contest.prize_text}`)),
     f, here && h("a", { class: "link-btn", href: `/booth/${slug}` }, "Back to the door"));
 }
 

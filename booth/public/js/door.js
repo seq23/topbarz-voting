@@ -1,7 +1,7 @@
 // The door screen. It asks the server every 2 seconds what to show and decides nothing itself.
 // One iPad plays both parts (the default): after the code is accepted the same page becomes the recording screen. With two devices,
 // ?screen=door is the outside one (it says OCCUPIED) and ?screen=session the inside one.
-import { liveMode, api, applyLook, h, money, poll, post, showTestLabel } from "/js/common.js";
+import { liveMode, api, applyLook, h, poll, post, priceText, showTestLabel } from "/js/common.js";
 import { qrSvg } from "/js/qr.js";
 import { onUploads, retryNow } from "/js/session/uploads.js";
 
@@ -23,7 +23,7 @@ function show(key, ...nodes) {
 }
 const big = (text, sub) => [h("p", { class: "door-big" }, text), sub && h("p", { class: "door-line" }, sub)];
 
-const contestCard = (c) => c && h("div", { class: "contest" }, h("p", { class: "eyebrow" }, "Contest on now"), h("p", { class: "contest-name" }, c.name), c.prompt && h("p", {}, c.prompt), h("p", { class: "muted" }, `Prize: ${c.prize_text}. Most votes wins.`));
+const contestCard = (c) => c && h("div", { class: "contest" }, h("p", { class: "eyebrow" }, "Contest on now"), h("p", { class: "contest-name" }, c.name), c.presented_by && h("p", { class: "presented", "data-presented": true }, `Presented by ${c.presented_by}`), c.prompt && h("p", {}, c.prompt), h("p", { class: "muted" }, `Prize: ${c.prize_text}. Most votes wins.`));
 
 function idle(s) {
   const pay = `/pay/${slug}?here=1`;
@@ -33,11 +33,11 @@ function idle(s) {
     s.sales_paused
       ? h("p", { class: "door-line" }, "NO NEW SESSIONS RIGHT NOW. BACK SOON.")
       : h("div", { class: "scan" },
-        h("div", { class: "scan-code", "data-pay-url": s.pay_url }, qrSvg(s.pay_url, "Scan to pay on your phone")),
-        h("div", { class: "scan-text" }, h("p", { class: "door-big" }, "SCAN TO RECORD"), h("p", { class: "price", "data-price": "" }, money(s.price_cents)))),
+        h("div", { class: "scan-code", "data-pay-url": s.pay_url }, qrSvg(s.pay_url, s.price_cents === 0 ? "Scan to get your free code on your phone" : "Scan to pay on your phone")),
+        h("div", { class: "scan-text" }, h("p", { class: "door-big" }, "SCAN TO RECORD"), h("p", { class: "price", "data-price": "" }, priceText(s.price_cents)))),
     h("div", { class: "door-actions" },
       h("button", { class: "btn btn-huge", type: "button", "data-action": "code", onclick: openKeypad }, "I have a code"),
-      !s.sales_paused && h("a", { class: "btn btn-huge btn-ghost", href: pay, "data-action": "pay-here" }, "Pay on this device")),
+      !s.sales_paused && h("a", { class: "btn btn-huge btn-ghost", href: pay, "data-action": "pay-here" }, s.price_cents === 0 ? "Get a free code on this device" : "Pay on this device")),
     h("p", { class: "muted small", "data-age": "" }, "21 and older only."));
 }
 

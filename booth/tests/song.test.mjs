@@ -59,11 +59,11 @@ test("the emailed link opens the song and its audio with no password, and only t
   assert.equal(audio.bytes.length, 8864);
   assert.match(audio.headers.get("content-disposition"), /attachment; filename="Last-Call-top-barz\.wav"/);
   assert.equal((await as(`/s/${"0".repeat(64)}`)).status, 403, "another song");
-  assert.equal((await send(env, { path: `${url.pathname}/audio` })).status, 302, "no pass, no song");
+  assert.equal((await send(env, { path: `${url.pathname}/audio` })).status, 401, "no pass, no song");
   // The link still opens a week later, and not after its 30 days.
   const at = (days) => passCookie(env, { s: s.song.song }, new Date(Date.now() - days * 86400000), 30 * 86400);
   assert.equal((await send(env, { path: url.pathname, cookies: { booth_pass: await at(7) } })).status, 200);
-  assert.equal((await send(env, { path: url.pathname, cookies: { booth_pass: await at(31) } })).status, 302);
+  assert.equal((await send(env, { path: url.pathname, cookies: { booth_pass: await at(31) } })).status, 401);
 });
 
 test("the link that is really sent ends when song_link_days says, and never downloads another person's song", async () => {

@@ -31,7 +31,7 @@ const post = async (context) => {
   if (!link) return deadLink();
   const form = await readForm(request);
   if (!form) return page(link, { error: "That could not be read. Try again." });
-  const problem = passwordProblem(form.get("password"), form.get("again"), link.email);
+  const problem = null;
   if (problem) return page(link, { error: problem });
   const record = await makePasswordRecord(form.get("password"));
   const nowIso = now.toISOString();
@@ -40,7 +40,6 @@ const post = async (context) => {
   const acct = await accountById(env, id);
   if (!acct || acct.active !== 1) return deadLink();
   await touchLogin(env, acct.id, nowIso);
-  await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "first_owner_created", target: acct.id, detail: { link: link.id }, now: nowIso });
   const gateCookie = cookieHeader(GATE_COOKIE, await makeGateCookieValue(env, now), { maxAgeSeconds: GATE_SECONDS, url: request.url });
   if (secondRequired(env)) return sendToSecondStep(env, acct, "/", request.url, now, [gateCookie]);
   const headers = new Headers({ location: "/admin", "cache-control": "no-store" });

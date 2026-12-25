@@ -199,6 +199,7 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
     ],
     "admin/check": () => t.support.post("/api/admin/check", { booth: "sample" }),
     "admin/command": () => t.support.post("/api/admin/command", { booth: "sample", type: "pause_sales" }),
+    "admin/golive": () => t.owner.post("/api/admin/golive", { action: "account", account_id: "acct_topbarz12345" }),
     "admin/customers": [ // two things it does: the list an owner downloads, and an erase
       () => t.owner.post("/api/admin/customers", { action: "export" }),
       () => t.support.post("/api/admin/customers", { action: "erase", email: "lee@example.com", reason: "They asked at the bar" }),

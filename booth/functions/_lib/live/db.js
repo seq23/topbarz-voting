@@ -1,12 +1,13 @@
 // SQL for real-money mode: the switch, what the go-live checklist reads, and what stops sales.
 
 export async function writeMeta(env, key, value) {
-  await env.DB.prepare("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2").bind(key, value).run();
+  const at = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO meta (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = ?3").bind(key, value, at).run();
 }
 
 // Changes the row only while it still says what the caller read, so one stop is one stop (and one email).
 export async function swapMeta(env, key, from, to) {
-  const res = await env.DB.prepare("UPDATE meta SET value = ?3 WHERE key = ?1 AND value = ?2").bind(key, from, to).run();
+  const res = await env.DB.prepare("UPDATE meta SET value = ?3, updated_at = ?4 WHERE key = ?1 AND value = ?2").bind(key, from, to, new Date().toISOString()).run();
   return res.meta.changes === 1;
 }
 

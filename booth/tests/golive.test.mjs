@@ -21,7 +21,7 @@ const key = `sk_${"li" + "ve"}_${"x".repeat(24)}`;
 const ACCOUNT = "acct_topbarz12345";
 const run = (env, sql, ...args) => env.DB.prepare(sql).bind(...args).run();
 const count = async (env, table) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first()).n;
-const clockNow = (env, at = new Date()) => run(env, "INSERT OR REPLACE INTO meta (key, value) VALUES ('clock_last', ?1)", JSON.stringify({ at: at.toISOString(), ok: true }));
+const clockNow = (env, at = new Date()) => run(env, "INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('clock_last', ?1, ?2)", JSON.stringify({ at: at.toISOString(), ok: true }), at.toISOString());
 
 // A live deployment where everything is true except the draft policies: a real bar with hours, tax, bank, price and a beat.
 async function liveBar(fn) {
@@ -57,8 +57,8 @@ async function liveBar(fn) {
     await run(paid, "INSERT OR REPLACE INTO venue_tax (venue_id, answer, rate_bps, adviser, confirmed_on, saved_by, saved_at) VALUES (?1, 'rate', 825, 'A. Countant', '2026-12-01', 'acct-hq-owner', '2026-12-01')", venue);
     await run(paid, "INSERT OR REPLACE INTO connect_accounts (venue_id, stripe_account_id, state, simulated, updated_at, is_sample) VALUES (?1, 'acct_bar000000001', 'ready', 0, '2026-12-01', 0)", venue);
     await run(paid, "UPDATE meta SET value = 'live' WHERE key = 'mode'");
-    await run(paid, "INSERT OR REPLACE INTO meta (key, value) VALUES ('topbarz_stripe_account_id', ?1)", ACCOUNT);
-    await run(paid, "INSERT OR REPLACE INTO meta (key, value) VALUES ('live_health', ?1)", JSON.stringify({ at: new Date().toISOString(), ok: true, livemode: true }));
+    await run(paid, "INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('topbarz_stripe_account_id', ?1, ?2)", ACCOUNT, new Date().toISOString());
+    await run(paid, "INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('live_health', ?1, ?2)", JSON.stringify({ at: new Date().toISOString(), ok: true, livemode: true }), new Date().toISOString());
     await clockNow(paid);
     const env = { ...paid, APP_ENV: "production", BOOTH_MODE: "live", STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: hookKey("payments"), STRIPE_CONNECT_WEBHOOK_SECRET: hookKey("accounts") };
     const as = async (email) => {

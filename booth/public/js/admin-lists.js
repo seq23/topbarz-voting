@@ -140,7 +140,7 @@ function addBarForm(zones, again) {
     e.preventDefault(); document.activeElement?.blur(); clear(); send.disabled = true;
     const price = number(fields.price);
     const r = await act("/api/admin/add-bar", { ...Object.fromEntries(["name", "city", "state", "timezone", "booth_name"].map((k) => [k, fields[k].value])),
-      price_cents: price === null ? null : Math.round(price * 100), recording_seconds: number(fields.recording_seconds), share_percent: number(fields.share_percent), hours: days.read() }, beside);
+      price_cents: price === null ? null : Math.round(price * 100), recording_seconds: number(fields.recording_seconds), share_percent: number(fields.share_percent), hours: days.read() });
     send.disabled = false;
     if (r.ok) { form.reset(); again(); }
   } },

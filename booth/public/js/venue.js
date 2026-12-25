@@ -54,7 +54,7 @@ function boothCard(b) {
   const words = h("span"); const pause = h("button", { type: "button", class: "btn btn-small btn-ghost" });
   // The guest line sits under the booth's own row in "Right now": it is what the bar acts on tonight.
   const queue = h("div"); let queued = "";
-  const line = h("li", { "data-booth": b.slug }, h("div", { class: "v-status" }, h("div", {}, h("b", {}, b.name), words), pause), queue);
+  const line = h("li", { "data-booth": b.slug }, h("div", { class: "v-status" }, h("div", {}, h("b", {}, b.name), words), pause));
   const now = h("p", { class: "v-price-now", "data-price-now": b.slug }); const why = h("p", { class: "v-small" });
   const msg = h("p", { class: "v-msg", role: "status" }); const list = h("ul");
   const price = h("input", { name: "price", inputmode: "decimal", autocomplete: "off", required: true });
@@ -103,7 +103,7 @@ function boothCard(b) {
     queued = key;
     queue.replaceChildren(...[lineCard(next.line, b.slug, async (body) => { const r = await post("/api/venue/line", body); if (r.ok) refresh(); return r; })].filter(Boolean));
   };
-  const box = h("div", { class: "card" }, h("h3", {}, b.name), now, why, form, msg, list, dated,
+  const box = h("div", { class: "card" }, h("h3", {}, b.name), queue, now, why, form, msg, list, dated,
     h("details", {}, h("summary", {}, "Schedule a happy hour"), happy), h("details", {}, h("summary", {}, "Schedule a special for set dates"), special));
   const card = { data: b, update(next, venue) {
     card.data = next;

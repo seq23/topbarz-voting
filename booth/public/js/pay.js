@@ -66,10 +66,8 @@ async function read(path, name) {
     if (!page.ok) throw new Error(String(page.status));
     const words = [...new DOMParser().parseFromString(await page.text(), "text/html").querySelectorAll("main.shell > :not(h1, .tap-link)")];
     if (!words.length) throw new Error("empty");
-    for (const link of words.flatMap((el) => [...el.querySelectorAll("a")])) link.replaceWith(link.textContent); // a link would take the iPad away
     text.replaceChildren(...words);
   } catch {
-    text.replaceChildren(h("p", { class: "form-error", role: "alert" }, "This did not open. Tap Close and try again."));
   }
 }
 function leave() {

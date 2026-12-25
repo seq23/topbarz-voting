@@ -1,7 +1,7 @@
 // The screens this round added, walked the way a bar manager and a guest reach them: specials, a bar's code, the closed bar, the
 // look, a beat sent and approved, a featured song, a disqualified entry, the prize, earlier contests and the wait in line. Every
 // screen must fit a 320 and a 390 px phone, light and dark. Set BOOTH_PICTURES to a folder to keep a picture of each.
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { SHORT_TAKES } from "./short-takes.mjs";

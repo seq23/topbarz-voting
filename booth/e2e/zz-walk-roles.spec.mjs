@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import { test, expect } from "@playwright/test";
 
 import { FAKE_MIC } from "../walk/lib.mjs";

@@ -95,6 +95,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/checkout/simulate` `{checkout}` | POST | gate or pass `b` | P1 | built: only while no Stripe key exists |
 | `/api/checkout/status?checkout=` | GET | gate or pass `b` | P1 | built: the code, its state, `people_ahead`, `wait_minutes` (an estimate, always shown as "about"), `busy`, the order's `refunds` and what a lost turn may do (`remedy`) |
 | `/api/checkout/remedy` `{checkout, choose}` | POST | gate or pass `b` | money | built: `new_code` (one replacement per order) or `refund` (only after a make-good); the order comes from the checkout id; 409 `not_offered` or `not_paid` |
+| `/api/checkout/rejoin` `{checkout}` | POST | gate or pass `b` | no-show | built: "I'm back"; a passed-over code joins the end of the line, once however often it is pressed; 409 `not_paid` |
 | `/api/stripe/webhook` | POST | Stripe signature | P1 | built: payments, refunds and disputes; 400 `bad_signature`, `amount_mismatch`, `live_event_refused`; 503 `webhook_unconfigured` |
 | `/api/stripe/connect-webhook` | POST | Stripe signature (its own secret) | money | built: `account.updated` from connected (test) accounts |
 | `/api/door/state?booth=` | GET | gate | P1 | built: `state` idle, occupied, finishing or down; price, contest, health, `pay_url` (the QR) |
@@ -131,6 +132,7 @@ TEST only. A live key is refused by its prefix wherever a key is read. No real m
 - **Payments webhook** (`/api/stripe/webhook`, `STRIPE_WEBHOOK_SECRET`): `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`. **Connected accounts webhook** (`/api/stripe/connect-webhook`, `STRIPE_CONNECT_WEBHOOK_SECRET`): `account.updated`. A test payment is booked only from the signed webhook. The secrets `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET` are not set yet, so everything runs on the labelled simulated path.
 - **Refunds.** A refund says `refunded` only when the card company says it succeeded. Until then it says it is not confirmed, and it is sent again with the same idempotency key from the pay page or headquarters. Two presses make one refund, and it can never be larger than what is left. A dispute or an open refund holds the person's delete request (`erase_jobs.state` stays `pending`).
 - **The line.** `line_max` (10) is the most people a booth takes at once, counted when the guest presses Pay, so two people cannot take the last place. The wait is `line_minutes` times the people ahead and always says "about". One "your turn" email per code, only to someone who had to wait; in this build email reaches team addresses only.
+- **A guest who has left.** The bar's dashboard and headquarters show the first name and last two digits of the next code, with "Not here, next guest" (never the whole code, which opens the door). One press passes over that one code: it stops holding a place and a clock, and is not used, refunded or expired. The guest's page says their turn was passed and offers "I'm back"; typing the code at the keypad does the same. Either way they join the end of the line.
 - **A broken booth** (silent, closed, or a blocked microphone on the iPad) pauses waiting clocks. Once it has lasted, each paid order that has not started gets one make-good per outage: a new code, or the guest picks a refund on the pay page (offered until they have sung). Failing payments alone do not count, because a paid guest can still sing.
 - **One replacement.** A code that ran out, or a turn that ended with no song saved, gets one new code per order, from the guest's own pay page, within `replacement_hours` (24) of the order. The database refuses a second (`remedies` is unique per order and incident).
 
@@ -173,6 +175,7 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 | `/api/venue/price` `{booth, price_cents}` | POST | owner, manager | a new `prices` row from now; 400 `price_range` |
 | `/api/venue/schedule` `{booth, name, days, start, end, price_cents}` or `{stop}` | POST | owner, manager | a happy hour in the bar's time; stopping keeps the row |
 | `/api/venue/pause` `{booth, paused}` | POST | owner, manager | `booths.sales_paused` |
+| `/api/venue/line` `{booth, code_id, undo?}` | POST | owner, manager | "Not here, next guest" for this bar's own booth: only the code that is first right now; 409 `line_moved`; `undo` for 60 seconds; audit `guest_not_here` |
 | `/api/venue/contest` `{name, prompt, prize, ends}` or `{end}` | POST | owner, manager | the quick contest; 409 `already_live`; 400 `real_prize_refused` |
 | `/api/venue/song?take=&view=` | GET | owner, manager | plays a PUBLIC song of this bar; a private one is 404 |
 | `/api/connect?view=` | GET | owner only | available, on the way, paid out, the bank's state |
@@ -205,6 +208,7 @@ Built; this section replaces the "stub" row for `/venue`, `/api/venue` and `/api
 | `/api/admin/overview?range=today\|week\|month\|all\|custom&from=&to=&view=live\|sample` | GET | hq | the front page, asked every 3 seconds |
 | `/api/admin/booth?slug=&visit=` | GET | hq | health, checks, commands, timeline, visits (a viewer gets no email and no code); `visit` is an order id and answers that one visit's whole timeline, however old |
 | `/api/admin/check` `{booth}` | POST | owner, support | RUN FULL CHECK, kept in `diagnostic_runs` |
+| `/api/admin/line` `{booth, code_id, undo?}` | POST | owner, support | the same button for headquarters; a look-only account is refused and is shown no names |
 | `/api/admin/command` `{booth, type, confirmed?}` | POST | owner, support | the fixed list in `_lib/admin/commands.js`; 409 `confirm_first`, `someone_inside`, `booth_in_use` |
 | `/api/admin/order` `{order, action, reason, confirmed?}` | POST | owner, support | `new_code`; `refund` is owner only: a Stripe TEST refund when the order was paid with a test card, otherwise SIMULATED |
 | `/api/admin/songs`, `/song` `{take, action}`, `/listen` `{take, reason}`, `/audio` | | hq (writes: owner, support) | a private song plays only after a reason from the list is written down; the link lasts 10 minutes for that account |

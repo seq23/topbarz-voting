@@ -26,10 +26,10 @@ export const scopeOf = (booth) => ({ booth_id: booth.id, venue_id: booth.venue_i
 // The row is written before the send, so two pages looking at once send one. A mail problem never stops the line.
 const WAITED_MS = 60_000;
 async function tellTurn(env, booth, code, now) {
-  if (now.getTime() - Date.parse(code.created_at) <= WAITED_MS) return;
+  if (now.getTime() - Date.parse(code.line_at || code.created_at) <= WAITED_MS) return;
   try {
     const iso = now.toISOString();
-    const key = `${code.id}:${code.code}`; // a new code (make-good, replacement) is a new turn, and gets its own email
+    const key = [code.id, code.code, code.line_at].filter(Boolean).join(":"); // a new code, or a guest back in line, is a new turn with its own email
     if (!(await claimTurnEmail(env, { code_id: key, order_id: code.order_id, now: iso }))) return;
     const facts = await turnEmailFacts(env, code.order_id);
     if (!facts?.customer_email) return await noteTurnEmail(env, key, "no_address");
@@ -97,7 +97,7 @@ export async function settleBooth(env, booth, now = new Date()) {
   codes = codes.filter((c) => c.state !== "used");
 
   const inside = codes.find((c) => c.state === "door_opened" || c.state === "active") || null;
-  let waiting = codes.filter((c) => c.state === "unused");
+  let waiting = codes.filter((c) => c.state === "unused" && !c.skipped_at); // a guest who was not there waits outside the line
   if (health.broken) {
     await pauseWaitingClocks(env, booth.id, iso, health.since);
     for (const c of waiting) if (c.expires_at && c.expires_at > health.since) Object.assign(c, { expires_at: null, turn_started_at: null });

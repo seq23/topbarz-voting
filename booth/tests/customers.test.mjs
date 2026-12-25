@@ -230,3 +230,15 @@ test("a bar's owner sees only the people who ticked offers, and only for that ba
   assert.ok(!JSON.stringify(other.body).includes(MARCUS), "another bar's customer");
   assert.equal((await send(env, { path: "/api/venue/customers", cookies: { booth_gate } })).status >= 400, true);
 });
+
+test("a bar's manager is refused the customer list and its download", async () => {
+  await visit(MARCUS, { marketing: true });
+  const { bar } = await team(env);
+  await env.DB.prepare("UPDATE accounts SET role = 'venue_manager' WHERE role = 'venue_owner'").run();
+  for (const ask of [bar.get("/api/venue/customers"), bar.post("/api/venue/customers", {})]) {
+    const got = await ask;
+    assert.equal(got.status, 403, got.text);
+    assert.equal(got.body.error, "owner_only", got.text);
+    assert.ok(!got.text.includes(MARCUS), "no address in a refusal");
+  }
+});

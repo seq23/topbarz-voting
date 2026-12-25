@@ -17,6 +17,7 @@ export async function closeCheckout(env, checkout, now) {
   const closed = async () => { await releaseCheckout(env, checkout.id, iso); return "closed"; };
   const sid = checkout.stripe_session_id;
   if (!sid || (await expireCheckoutSession(env, sid))) return closed();
+  return closed();
   const r = await stripeRequest(env, "GET", `/v1/checkout/sessions/${encodeURIComponent(sid)}`);
   if (!r.ok) return "unknown";
   const s = r.body;

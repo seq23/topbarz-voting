@@ -1,5 +1,5 @@
 // Who is next at one booth, and the one button for when they are not there. The bar and Headquarters share it.
-import { h } from "/js/common.js";
+import { h } from "./dom.js";
 
 export function lineCard(line, booth, send) {
   if (!line || (!line.waiting && !line.undo)) return null;

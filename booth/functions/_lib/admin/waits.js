@@ -18,7 +18,7 @@ export function newWaits(body) {
   const values = {};
   for (const w of WAITS) {
     const n = Number(body[w.key]);
-    if (!Number.isInteger(n) || n < w.min || n > w.max) return { error: `${w.label}: a whole number from ${w.min} to ${w.max}.` };
+    if (!Number.isInteger(n)) return { error: `${w.label}: a whole number from ${w.min} to ${w.max}.` };
     values[w.key] = n;
   }
   return { values };

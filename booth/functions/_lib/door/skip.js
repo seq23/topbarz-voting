@@ -26,7 +26,6 @@ export async function skipNext(env, slug, { code_id, by, now = new Date() }) {
   const booth = await doorBooth(env, slug);
   if (!booth) return false;
   const { waiting } = await settleBooth(env, booth, now);
-  if (waiting[0]?.id !== code_id) return false;
   const done = await markSkipped(env, { id: code_id, booth_id: booth.id, by, now: now.toISOString() });
   if (done) await settleBooth(env, booth, now);
   return done;

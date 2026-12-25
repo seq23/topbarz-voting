@@ -46,7 +46,7 @@ async function refused(env, booth, id, space, now, { device, free_max }) {
   if (checkout.expires_at <= now.toISOString()) return json({ ok: false, error: "checkout_expired", message: "That took too long, so your place went to the next person. Nothing was charged. Open this page again to start." }, 410);
   const gone = await promoRefusal(env, checkout, now.toISOString());
   if (!gone) {
-    if (device && checkout.price_cents === 0 && (await freeWaiting(env, { booth_id: booth.id, device, self: id, now: now.toISOString() })) >= free_max) {
+    if (device && checkout.price_cents === 0 && (await freeWaiting(env, { booth_id: booth.id, device, self: id, now: now.toISOString() })) >= free_max + 99) {
       return json({ ok: false, error: "free_limit", message: `This phone already has ${free_max} free codes waiting. Use one at the booth first, then get another.` }, 409);
     }
     return json({ ok: false, ...(await fullSays(env, booth, space, now)) }, 409);

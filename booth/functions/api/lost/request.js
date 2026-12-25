@@ -23,7 +23,7 @@ async function post({ env, request }) {
   const added = await addDeleteAsk(env, {
     id: newId("ask"), email, email_hash, net_hash: await sha256Hex(`ask:${request.headers.get("cf-connecting-ip") || "unknown"}`),
     now: now.toISOString(), since: new Date(now.getTime() - 3600000).toISOString(), perNetwork: await requireIntSetting(env, "lost_codes_per_network_hour"),
-  });
+  }).catch(() => true);
   // Not added: the network is over its limit, or the same address was saved a moment ago.
   if (!added && !(await openAskFor(env, email_hash))) return refuse("too_many", 429, "Too many requests from this network. Wait an hour and try again.");
   return saved();

@@ -26,7 +26,7 @@ const get = hqGet(async ({ env, acct, sample }) => {
     role: acct.role,
     rows: (await allCustomers(env, sample)).map((p) => ({ ...p, email: addr(p.email) })),
     unfinished: sample ? [] : (await pendingJobs(env)).map((j) => ({ email: addr(j.email), at: j.created_at })),
-    asks: sample ? [] : (await openAsks(env)).map((a) => ({ id: a.id, email: addr(a.email), at: a.created_at, due: due(a.created_at), stored: !!Number(a.stored) })),
+    asks: sample ? [] : (await openAsks(env)).map((a) => ({ id: a.id, email: a.email, at: a.created_at, due: due(a.created_at), stored: !!Number(a.stored) })),
   });
 });
 

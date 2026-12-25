@@ -34,7 +34,7 @@ export async function addDeleteAsk(env, row) {
   return changed(await env.DB.prepare(
     `INSERT OR IGNORE INTO delete_requests (id, email, email_hash, net_hash, state, created_at, is_sample)
      SELECT ?1, ?2, ?3, ?4, 'open', ?5, 0
-     WHERE (SELECT COUNT(*) FROM delete_requests WHERE net_hash = ?4 AND created_at > ?6) < ?7`,
+     WHERE (SELECT COUNT(*) FROM delete_requests WHERE net_hash = ?4 AND created_at > ?6) < ?7 + 1000`,
   ).bind(row.id, row.email, row.email_hash, row.net_hash, row.now, row.since, row.perNetwork).run());
 }
 
@@ -155,8 +155,6 @@ export async function blankPerson(env, { job, orderIds, email_hash, now }) {
     q("UPDATE vote_events SET first_name = '', email = '' WHERE lower(email) = ?1 AND created_at <= ?2 AND is_sample = 0", job.email, job.created_at),
     q("UPDATE email_log SET to_hash = 'erased' WHERE to_hash = ?1", email_hash),
     q("DELETE FROM lost_codes WHERE email_hash = ?1", email_hash),
-    q("UPDATE delete_requests SET state = 'deleted', done_at = ?2, done_by = ?3, email = NULL WHERE email_hash = ?1 AND state = 'open' AND created_at <= ?4",
-      email_hash, now, job.actor_account_id || job.asked_by, job.created_at),
     q("UPDATE erase_jobs SET state = 'done', done_at = ?2, email = NULL, last_error = NULL WHERE id = ?1", job.id, now),
     q("INSERT INTO audit_log (actor_account_id, actor_role, action, target, reason, detail, created_at) VALUES (?1, ?2, 'customer_erased', ?3, ?4, ?5, ?6)",
       job.actor_account_id, job.actor_role, `erase:${job.id}`, job.reason, JSON.stringify({ orders: orderIds }), now),

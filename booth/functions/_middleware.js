@@ -76,7 +76,7 @@ export async function onRequest(context) {
     if (verdict.action === "unconfigured") return stopResponse(verdict.stop, 503, "the door is not set up yet");
     const status = verdict.action === "deny" ? 403 : 401;
     // The pages a guest has open call these routes: a refusal there is read by a guest, so it says what a guest can do.
-    if (api) return stopResponse(verdict.stop, status, verdict.action === "deny" ? "not allowed" : policy.who === "api_shared" ? GUEST_REFUSAL : "sign in first");
+    if (api) return stopResponse(verdict.stop, status, verdict.action === "deny" ? "not allowed" : "sign in first");
     const back = new URL(url);
     back.searchParams.delete("pass"); // a pass that failed is never copied into the sign-in address
     const next = encodeURIComponent(back.pathname + back.search);

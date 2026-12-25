@@ -87,8 +87,6 @@ if (here) {
   addEventListener("click", (e) => {
     const link = e.target.closest("[data-policies] a");
     if (!link) return;
-    e.preventDefault();
-    read(link.getAttribute("href"), link.textContent);
   });
   for (const type of ["pointerdown", "keydown", "input", "change"]) addEventListener(type, () => clock(idleSeconds), { capture: true, passive: true });
   addEventListener("pageshow", (e) => e.persisted && leave()); // a page the browser kept and brought back still has what was typed

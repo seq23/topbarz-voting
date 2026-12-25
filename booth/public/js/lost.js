@@ -42,11 +42,58 @@ function askEmail(note, typed = "") {
     note && h("p", { class: "notice", role: "status" }, note),
     form("Send my code", h("label", { class: "field" }, h("span", {}, "Email"), email), async () => {
       const r = await post("/api/lost/code", { email: email.value.trim() });
+      if (r.error === "mail_down") {
+        const way = await api("/api/lost/request");
+        if (way.ok) {
+          noMail(way, email.value.trim());
+          return null;
+        }
+      }
       if (!r.ok) return why(r);
       askCode(email.value.trim(), r.message);
       return null;
     }),
   );
+}
+
+// With no code to send, nothing on this page may offer or promise an email: songs cannot be shown, and deleting is asked for by hand.
+function noMail(way, typed = "") {
+  if (wantsDelete) return askToDelete(way, typed);
+  draw(
+    title("Lost your song?"),
+    h("p", { class: "shell-sub" }, "We cannot send email right now, so we cannot bring up your songs here."),
+    h("p", { class: "muted" }, "Try again later."),
+    h("a", { class: "btn btn-ghost", href: "/lost?delete=1" }, "Delete my song and details"),
+  );
+  if (typed) heading.focus();
+}
+
+// No code can be emailed, so the ask is written down and a person deletes. Every line says only what has happened.
+function askToDelete(way, typed = "") {
+  const email = h("input", { type: "email", name: "email", autocomplete: "email", autocapitalize: "none", required: true, maxlength: "200", value: typed });
+  draw(
+    title("Delete your details"),
+    h("p", { class: "shell-sub" }, "We cannot email you a code right now, so ask here. A person on our team deletes your details."),
+    h("section", { class: "card" }, h("p", {}, way.goes), h("p", { class: "muted" }, way.stays)),
+    form("Ask us to delete it", h("label", { class: "field" }, h("span", {}, "The email you used at the booth"), email), async () => {
+      const address = email.value.trim();
+      const r = await post("/api/lost/request", { email: address });
+      if (!r.ok) return why(r);
+      asked(way, address, r.days);
+      return null;
+    }),
+  );
+  if (typed) heading.focus();
+}
+
+function asked(way, address, days) {
+  draw(
+    title("Request saved"),
+    h("p", { class: "notice", role: "status" }, `We saved your request for ${address}. Nothing is deleted yet. Our team deletes it by hand within ${days} days.`),
+    h("p", { class: "muted" }, "We may write to you first, to check it is really you. A paid session you have not used yet, or a refund still open, has to finish first."),
+    h("button", { class: "btn btn-ghost", type: "button", onclick: () => askToDelete(way) }, "Use a different email"),
+  );
+  heading.focus();
 }
 
 function askCode(address, sent) {
@@ -145,6 +192,8 @@ async function start() {
   showTestLabel();
   const r = await api("/api/lost/songs");
   if (r.ok) return songs();
+  const way = await api("/api/lost/request");
+  if (way.ok && !way.code_by_email) return noMail(way);
   askEmail(r.status === 401 ? "" : why(r));
 }
 start();

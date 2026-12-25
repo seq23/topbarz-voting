@@ -233,6 +233,12 @@ test("status: never 'open' for a booth nobody has heard from; a closed page or s
   assert.equal(st({ kind: "closing", created_at: at(60) }, true), "down", "down is said even when sales are paused");
   assert.equal(boothStatus({ last: { kind: "heartbeat", created_at: at(300) }, limitSeconds: 900, now }).text, "Selling, but the iPad has been quiet for a few minutes");
   assert.equal(st({ kind: "heartbeat", created_at: at(1) }, true), "paused");
+  // 25 Dec 2026: the door said closed while the owner's page said "Open and checking in".
+  const shut = (why, s = 10) => boothStatus({ last: { kind: "heartbeat", created_at: at(s) }, limitSeconds: 60, now, shut: why });
+  assert.match(shut("closed").text, /^Not selling: closed by your opening hours/);
+  assert.match(shut("no_beats").text, /^Not selling: no beats/);
+  assert.equal(shut(null).text, "Open and checking in");
+  assert.equal(shut("closed", 60).state, "down", "a silent iPad is still Down after closing");
 });
 
 // The door screen and the pay page arrive with P1. Until its route is in this tree there is no door to ask, and this says so by name.

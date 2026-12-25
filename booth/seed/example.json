@@ -64,9 +64,10 @@
   },
   "health_rules": {
     "checkin_seconds": 60,
-    "down_after_seconds": 900,
+    "down_after_seconds": 300,
     "test_mode": {
-      "checkin_seconds": 10
+      "checkin_seconds": 10,
+      "down_after_seconds": 60
     }
   },
   "sample_history": {

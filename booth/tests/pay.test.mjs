@@ -96,14 +96,16 @@ test("a booth that is down or paused takes no payment, at the start or in the mi
   assert.equal((await me.pay(checkout.id)).body.error, "sales_paused");
   await env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE slug = 'sample'").run();
   const checkin = (id, kind, ago) => env.DB.prepare("INSERT INTO device_checkins (id, booth_id, kind, created_at, is_sample) VALUES (?1, 'booth-sample-1', ?2, ?3, 0)").bind(id, kind, new Date(Date.now() - ago * 1000).toISOString()).run();
-  await checkin("c1", "heartbeat", 400);
+  await checkin("c1", "heartbeat", 1000);
   assert.equal((await me.open()).error, "booth_down");
   assert.equal((await me.pay(checkout.id)).body.error, "booth_down");
   assert.equal((await me.door()).state, "down");
-  await checkin("c2", "heartbeat", 5);
-  assert.equal((await me.open()).ok, true);
-  await checkin("c3", "closing", 1);
+  await checkin("c2", "heartbeat", 400);
+  assert.equal((await me.open()).ok, true, "a dozing iPad still sells");
+  await checkin("c3", "closing", 130);
   assert.equal((await me.open()).error, "booth_down");
+  await checkin("c4", "closing", 1);
+  assert.equal((await me.open()).ok, true, "a goodbye a moment old is a reload");
   assert.equal(await count(env, "orders"), 0);
 });
 

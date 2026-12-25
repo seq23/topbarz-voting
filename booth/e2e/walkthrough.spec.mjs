@@ -76,19 +76,83 @@ test("the bar's own login cannot open headquarters", async ({ page }) => {
   expect((await page.request.get("/api/admin/overview")).status()).toBe(403);
 });
 
-test("close the iPad page: red with a reason and a next step; open it, run a full check: green again", async ({ page, browser }, info) => {
+// Ages every check-in of one booth, as if the iPad had last spoken that many minutes earlier.
+const older = (slug, minutes) => {
+  const r = spawnSync("npx", ["wrangler", "d1", "execute", "topbarz-booth", "--local", "--command", `UPDATE device_checkins SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-${minutes} minutes') WHERE booth_id IN (SELECT id FROM booths WHERE slug = '${slug}')`], { cwd: ROOT, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`could not age the check-ins: ${r.stderr || r.stdout}`);
+};
+// One picture per phone width and colour, from the iPhone run only.
+const phones = async (page, info, name) => {
+  if (!process.env.BOOTH_PICTURES || info.project.name !== "iphone") return;
+  const was = page.viewportSize();
+  for (const width of [320, 390]) for (const colorScheme of ["light", "dark"]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    await noOverflow(page);
+    await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `quiet-${name}-${width}-${colorScheme}.png`), fullPage: true, animations: "disabled" });
+  }
+  await page.setViewportSize(was);
+  await page.emulateMedia({ colorScheme: "light" });
+};
+
+test("the iPad page reloads or dozes without stopping sales; left closed or silent it goes red with a next step", async ({ page, browser }, info) => {
   test.skip(info.project.name === "small-320", "same engine as the iPad run");
+  test.slow();
   const pad = await (await browser.newContext()).newPage();
   await signIn(pad, "/booth/sample-2");
   await emptyBooth(pad, "sample-2");
   await hq(page);
   await expect(row(page, "sample-2")).toContainText("Good", { timeout: 25000 });
-  await pad.goto("/robots.txt"); // leaves the booth page
+  // What a guest sees: the down words, or the button that takes their money.
+  const down = pad.getByText("BOOTH IS DOWN, BACK SOON");
+  const selling = pad.locator("[data-action='pay-here']");
+
+  // A reload: the old page's goodbye is in, the new page has not said hello yet.
+  const token = await pad.evaluate(() => localStorage.getItem("booth.device.sample-2"));
+  await pad.route("**/api/device/heartbeat", (r) => r.abort());
+  expect((await pad.request.post("/api/device/heartbeat", { headers: { authorization: `Bearer ${token}` }, data: { kind: "closing" } })).status()).toBe(200);
+  await pad.reload();
+  await expect(pad.locator("[data-booth-name]")).not.toBeEmpty();
+  await pad.waitForTimeout(5000); // several looks at the door's state
+  await expect(selling).toBeVisible();
+  await expect(down).toBeHidden();
+  await phones(pad, info, "door-after-reload");
+
+  // Left for another address: still selling at first, red once it has stayed gone.
+  await pad.goto("/robots.txt");
+  await page.reload();
+  await expect(row(page, "sample-2")).toContainText("Good", { timeout: 15000 });
+  older("sample-2", 3);
   await expect(row(page, "sample-2")).toContainText("Down", { timeout: 10000 });
   await expect(row(page, "sample-2")).toContainText("page was closed");
   await expect(page.locator("[data-attention]")).toContainText("Open the booth page on the iPad again");
+  await pad.unroute("**/api/device/heartbeat");
   await pad.goto("/booth/sample-2");
   await expect(row(page, "sample-2")).toContainText("Good", { timeout: 15000 });
+
+  // Asleep: nothing is heard, and no goodbye either.
+  await pad.route("**/api/device/heartbeat", (r) => r.abort());
+  await pad.waitForTimeout(1000);
+  older("sample-2", 10);
+  await expect(row(page, "sample-2")).toContainText("Watch", { timeout: 10000 });
+  await expect(page.locator("[data-attention]")).toContainText("Customers can still pay");
+  await expect(page.locator("[data-attention]")).not.toContainText("Reload the iPad");
+  await pad.waitForTimeout(5000);
+  await expect(selling).toBeVisible();
+  await expect(down).toBeHidden();
+  await phones(page, info, "hq-asleep-10-minutes");
+  older("sample-2", 6);
+  await expect(row(page, "sample-2")).toContainText("Down", { timeout: 10000 });
+  await expect(row(page, "sample-2")).toContainText("stopped checking in");
+  await expect(down).toBeVisible({ timeout: 10000 });
+  await expect(selling).toBeHidden();
+  await phones(pad, info, "door-silent-16-minutes");
+
+  // It wakes.
+  await pad.unroute("**/api/device/heartbeat");
+  await expect(row(page, "sample-2")).toContainText("Good", { timeout: 25000 });
+  await expect(selling).toBeVisible({ timeout: 10000 });
+  await expect(down).toBeHidden();
   await page.goto("/admin#/booth/sample-2/fix");
   await page.getByRole("button", { name: "Run full check" }).click();
   await expect(page.locator("[data-toast]")).toContainText("No problems found", { timeout: 10000 });

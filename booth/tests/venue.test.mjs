@@ -228,8 +228,10 @@ test("status: never 'open' for a booth nobody has heard from; a closed page or s
   assert.equal(st(null), "unknown");
   assert.equal(st({ kind: "heartbeat", created_at: at(10) }), "up");
   assert.equal(st({ kind: "heartbeat", created_at: at(60) }), "down");
-  assert.equal(st({ kind: "closing", created_at: at(1) }), "down");
-  assert.equal(st({ kind: "closing", created_at: at(1) }, true), "down", "down is said even when sales are paused");
+  assert.equal(st({ kind: "closing", created_at: at(59) }), "up", "a goodbye counts once it has stayed closed");
+  assert.equal(st({ kind: "closing", created_at: at(60) }), "down");
+  assert.equal(st({ kind: "closing", created_at: at(60) }, true), "down", "down is said even when sales are paused");
+  assert.equal(boothStatus({ last: { kind: "heartbeat", created_at: at(300) }, limitSeconds: 900, now }).text, "Selling, but the iPad has been quiet for a few minutes");
   assert.equal(st({ kind: "heartbeat", created_at: at(1) }, true), "paused");
 });
 

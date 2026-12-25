@@ -15,9 +15,9 @@ import { stripeRequest, verifySignature } from "./stripe.js";
 const CODE_DRAWS = 40;
 
 export function drawCode() {
-  // Rejection sampling: every code 0000 to 9999 is equally likely.
+  // Rejection sampling: every code 0001 to 9999 is equally likely. Never 0000: it is the first thing a stranger tries at a keypad.
   const buf = new Uint16Array(1);
-  do crypto.getRandomValues(buf); while (buf[0] >= 60000);
+  do crypto.getRandomValues(buf); while (buf[0] >= 60000 || buf[0] % 10000 === 0);
   return String(buf[0] % 10000).padStart(4, "0");
 }
 

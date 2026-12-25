@@ -17,5 +17,5 @@ export const onRequest = methods({
     const noBeats = (await beatsAt(env, made.slug)) === 0 ? " It has no beats yet, so add one from the bar's own account before you open sales." : "";
     return json({ ok: true, created: true, booth: made.slug,
       message: `${value.name} is added and closed: sales are paused until you open them. The booth screen is /booth/${made.slug}.${noBeats}` });
-  }, { ownerOnly: true }),
+  }, {}),
 });

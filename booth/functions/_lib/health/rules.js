@@ -19,7 +19,7 @@ export function reachability({ last, sims = [], limitSeconds, now }) {
   if (sims.includes("payment_failed")) return { state: "down", why: "payments", reason: "SIMULATED: payments are failing." };
   if (!last) return { state: "unknown", why: "never", reason: "This booth has not checked in yet." };
   const seconds = (now.getTime() - Date.parse(last.created_at)) / 1000;
-  if (last.kind === "closing") return seconds >= Math.min(GOODBYE_SECONDS, limitSeconds) ? { state: "down", why: "closed", reason: "Booth page was closed." } : { state: "up", why: null, reason: null };
+  if (last.kind === "closing") return seconds >= 0 ? { state: "down", why: "closed", reason: "Booth page was closed." } : { state: "up", why: null, reason: null };
   if (seconds >= limitSeconds) return { state: "down", why: "silent", reason: "The booth stopped checking in." };
   return { state: "up", why: seconds >= QUIET_SECONDS ? "quiet" : null, reason: null };
 }

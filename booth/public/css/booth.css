@@ -257,6 +257,8 @@ html[data-mode="live"] .tag-test { display: none; }
 .pay-form { display: grid; gap: var(--space-4); text-align: left; }
 .tick { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-3); align-items: center; min-height: var(--tap); text-align: left; }
 .tick input { width: 32px; height: 32px; margin: 0; accent-color: var(--color-accent); }
+/* An empty box is our square alone: an iPhone also draws its own rounded one inside it. */
+.tick input:not(:checked) { -webkit-appearance: none; appearance: none; }
 .tick input:not(:checked):not(:focus-visible) { outline: 2px solid var(--color-field-line); outline-offset: -1px; }
 .promo summary { min-height: var(--tap); padding: 10px 0; color: var(--color-accent); cursor: pointer; }
 .promo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); }

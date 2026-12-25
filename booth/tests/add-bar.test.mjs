@@ -1,7 +1,7 @@
 // Add a bar, from an empty database: migrations only, one owner account, no seed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { acctCookie, gateCookie, makeEnv, send } from "./helpers.mjs";
+import { acctCookie, GATE_PASSWORD, gateCookie, makeEnv, send } from "./helpers.mjs";
 import { addBar, readBar } from "../functions/_lib/admin/add-bar.js";
 
 const AT = "2026-01-01T00:00:00.000Z";
@@ -40,6 +40,23 @@ test("an owner adds a first bar to an empty database, and it stays closed until 
     const listed = (await owner.get("/api/admin/locations?view=live")).body;
     assert.deepEqual(listed.locations.map((v) => v.slug), [SLUG]);
     assert.ok(listed.zones.some(([z]) => z === "America/Chicago"));
+
+    // A TEST bar is on headquarters' booth list and off the shared iPad's, and nothing is deleted to do it.
+    const seenBy = async (cookies) => (await send(env, { path: "/api/state", cookies })).body.booths.map((b) => b.slug);
+    const shared = { booth_gate: await gateCookie(env, new Date()) };
+    assert.deepEqual(await seenBy(owner.cookies), [SLUG]);
+    assert.deepEqual(await seenBy(shared), []);
+    // Signing the iPad in does not land it on the TEST bar either.
+    const signedIn = await send(env, { method: "POST", path: "/login", form: { step: "gate", password: GATE_PASSWORD, next: "/" } });
+    assert.equal(signedIn.headers.get("location"), "/");
+    // Either name carries the mark; only TEST in capitals, as its own first word, is one.
+    for (const [column, name, listed] of [["venue", "Test Corner Room", []], ["booth", "Test Corner Booth", [SLUG]], ["booth", "TESTAMENT Booth", [SLUG]], ["venue", "TEST Corner Room", []], ["venue", "Testament Hall", [SLUG]]]) {
+      await env.DB.prepare(column === "venue" ? "UPDATE venues SET name = ?1" : "UPDATE booths SET name = ?1").bind(name).run();
+      assert.deepEqual(await seenBy(shared), listed, `${column} named ${name}`);
+    }
+    await env.DB.prepare("UPDATE venues SET name = ?1").bind(BAR.name).run();
+    await env.DB.prepare("UPDATE booths SET name = ?1").bind(BAR.booth_name).run();
+    assert.equal(await count(env, "booths"), 1);
 
     // The bar can be run from here: pair its screen, invite its manager, and the door shows the typed price.
     const ipad = { booth_gate: await gateCookie(env, new Date()) };

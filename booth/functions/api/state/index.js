@@ -16,7 +16,7 @@ async function get({ env, data }) {
   }
   const venue = sessionVenue(data);
   if (venue) return json({ ...base, scope: "venue", booths: await venueBooths(env, venue) });
-  return json({ ...base, scope: auth === "acct" ? "hq" : "gate", booths: await allBooths(env) });
+  return json({ ...base, scope: auth === "acct" ? "hq" : "gate", booths: await allBooths(env, { tests: auth === "acct" }) });
 }
 
 export const onRequest = methods({ GET: get });

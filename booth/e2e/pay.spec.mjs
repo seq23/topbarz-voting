@@ -1,4 +1,5 @@
 // The customer's first two minutes: scan, pay, get a code, open the door. Phone and booth are two separate browsers.
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { emptyBooth, fillPay, noOverflow, signIn, typeCode } from "./steps.mjs";
 
@@ -50,11 +51,30 @@ test("scan the QR with a phone, pay (simulated), open the door with the code, an
   await phone.context().close();
 });
 
-test("one iPad alone: pay on this device with FREETEST, enter the booth, and leave", async ({ page }) => {
+test("one iPad alone: pay on this device with FREETEST, enter the booth, and leave", async ({ page }, info) => {
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
   await page.locator("[data-action=pay-here]").click();
+  // An empty box asks for a code, and an empty tick is drawn once: ours, without the iPhone's own under it.
+  const age = page.getByLabel(/21 or older/);
+  await expect(age).toHaveCSS("appearance", "none");
+  await page.getByText("I have a promo code").click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Type your promo code, then tap Apply.");
+  await expect(page.getByLabel("Promo code")).toBeFocused();
+  await noOverflow(page);
+  if (process.env.BOOTH_PICTURES && info.project.name === "iphone") {
+    for (const width of [320, 390]) {
+      for (const colorScheme of ["light", "dark"]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `empty-promo-${width}-${colorScheme}.png`), fullPage: true });
+      }
+    }
+  }
+  await page.getByText("I have a promo code").click(); // closed again, as fillPay expects
   await fillPay(page, { name: "Dee", promo: "FREETEST" });
+  await expect(age).not.toHaveCSS("appearance", "none"); // ticked, it shows its tick
   await page.getByRole("button", { name: "Get my code, free" }).click();
   await expect(page.locator("[data-code]")).toHaveText(/^\d{4}$/);
   await page.getByRole("button", { name: "Enter the booth" }).click();

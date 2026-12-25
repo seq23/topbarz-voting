@@ -63,6 +63,7 @@ test("a goodbye is gone only after 2 minutes; silence is quiet from 5 minutes an
 test("a quiet iPad reads Watch with a reason, and nothing it measured is shown green", () => {
   const quiet = { ...last, created_at: "2026-12-23T11:53:00.000Z" };
   const a = assess({ booth: {}, last: quiet, details: well, limits: { ...limits, down_after_seconds: 900 }, now });
+  assert.equal(a.problems[0].fix, undefined, "no reload button for an iPad that cannot hear it");
   assert.deepEqual([a.state, a.online], ["watch", true]);
   assert.match(a.reason, /last checked in 7 minutes ago/);
   const rows = diagnostics({ last: quiet, details: well, limits: { ...limits, down_after_seconds: 900 }, now, webhookAt: null, emailLast: null, payments: "simulated" });

@@ -136,6 +136,7 @@ test("the iPad page reloads or dozes without stopping sales; left closed or sile
   older("sample-2", 10);
   await expect(row(page, "sample-2")).toContainText("Watch", { timeout: 10000 });
   await expect(page.locator("[data-attention]")).toContainText("Customers can still pay");
+  await expect(page.locator("[data-attention]")).not.toContainText("Reload the iPad");
   await pad.waitForTimeout(5000);
   await expect(selling).toBeVisible();
   await expect(down).toBeHidden();

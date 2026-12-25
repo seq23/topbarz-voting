@@ -87,6 +87,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 |---|---|---|---|---|
 | `/login` | GET page, POST | open | P0 | built |
 | `/booth/<slug>` | GET (door shell) | gate | P0 | built |
+| an address with nothing behind it | GET | as the address asks (unchanged) | P0 | built: a page a person can read (`functions/_lib/core/page.js`, `public/404.html`), with a link to the booth list for the gate and none for a pass; API paths answer JSON `not_found`; a database that cannot be read is a 503 page that retries, never "not found". `public/404.html` also turns off Pages' single-page fallback, so an unknown address no longer shows the booth list |
 | `/api/state` | GET | gate, pass (own booth), venue (own venue), hq | P0 | built |
 | `/api/device/pair` | POST | gate or acct | P0 | built: returns a device token once; only its hash is stored |
 | `/api/device/heartbeat` | POST | Bearer device token | P0 | built: records a check-in for the token's own booth; 401 unknown/revoked/inactive, 400 bad kind or version, 413 over 4096 bytes of details |

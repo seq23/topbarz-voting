@@ -165,7 +165,7 @@ test("a signed pass opens only what it names; the same pass never opens another 
     const contest = await passCookie(env, { c: "c1" });
     assert.equal((await send(env, { path: "/pay/sample", cookies: { booth_pass: pay } })).status, 200);
     assert.equal((await send(env, { path: "/pay/sample-2", cookies: { booth_pass: pay } })).status, 403, "another booth");
-    assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: song } })).body.error, "not_found", "let through to the page, which has no such song (song.test.mjs opens a real one)");
+    assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: song } })).status, 404, "let through to the page, which has no such song (song.test.mjs opens a real one)");
     assert.equal((await send(env, { path: "/s/other", cookies: { booth_pass: song } })).status, 403, "another song");
     assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: pay } })).status, 403, "a booth pass on a song page");
     assert.equal((await send(env, { path: "/vote/c1", cookies: { booth_pass: contest } })).status, 404, "let through to the page, which has no such contest (contest.test.mjs opens a real one)");

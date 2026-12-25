@@ -63,9 +63,33 @@ test("the right password opens the door screen for the sample bar, in test mode,
   expect(stored).not.toContain(GATE);
 });
 
-test("an unknown booth is a plain not-found, not a blank screen", async ({ page }) => {
+test("a wrong address is a page a person can read, with a way back, never a line of data", async ({ page }, info) => {
   await page.goto("/login?next=/booth/nope-such-booth");
   await page.getByLabel("Booth password").fill(GATE);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.locator("body")).toContainText(/not_found|not found/i);
+  const addresses = [["booth", "/booth/nope-such-booth", "Booth not found"], ["pay", "/pay/nope-such-booth", "Booth not found"],
+    ["vote", "/vote/nothing", "Vote not found"], ["song", `/s/${"0".repeat(64)}`, "Song not found"], ["other", "/nope", "Page not found"]];
+  for (const [name, address, heading] of addresses) {
+    for (const width of [320, 390]) {
+      for (const colorScheme of ["light", "dark"]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.emulateMedia({ colorScheme });
+        const res = await page.goto(address);
+        expect(res.status(), address).toBe(404);
+        expect(res.headers()["content-type"], address).toContain("text/html");
+        await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+        await expect(page.locator("body")).not.toContainText('"ok"');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), address).toBeLessThanOrEqual(0);
+        expect((await page.getByRole("link", { name: "Go to the booth list" }).boundingBox()).height, address).toBeGreaterThanOrEqual(44);
+        if (process.env.BOOTH_PICTURES && info.project.name === "iphone") await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `wrong-${name}-${width}-${colorScheme}.png`), fullPage: true });
+      }
+    }
+  }
+  const data = await page.request.get("/api/nope-such-thing");
+  expect(data.status()).toBe(404);
+  expect(await data.json()).toEqual({ ok: false, error: "not_found" });
+  await page.getByRole("link", { name: "Go to the booth list" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("link", { name: /Sample/ }).first()).toBeVisible();
 });

@@ -143,6 +143,14 @@ export async function salesStop(env, booth, now = new Date()) {
   return (await venueBeats(env, booth.venue_id)).length ? null : { error: "no_beats", message: "This booth has no beats loaded yet, so we are not taking payments. Nothing was charged. Back soon." };
 }
 
+// What the door says in place of the price, so nobody scans or types their name to be told no: "closed", "no_beats" or null.
+// Reads only: the door asks every 2 seconds, and saleStop() can switch live sales off.
+export async function doorShut(env, booth, now = new Date()) {
+  const { timeZone, rows } = await hoursOf(env, booth.venue_id);
+  if (rows.length && closesAt(rows, timeZone, now) === null) return "closed";
+  return (await venueBeats(env, booth.venue_id)).length ? null : "no_beats";
+}
+
 // line_max is the most people a booth takes at once. Asked before anyone types a thing; the pay route takes the place itself.
 export const lineMax = (env, booth) => requireIntSetting(env, "line_max", scopeOf(booth));
 export const LINE_FULL = { error: "line_full", message: "The line is full right now. Nothing was charged. Try again in a few minutes." };

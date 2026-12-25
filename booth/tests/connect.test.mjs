@@ -113,7 +113,7 @@ async function withStripe(fn) {
     req.on("end", () => {
       fake.calls.push({ method: req.method, url: req.url, key: req.headers["idempotency-key"], form: new URLSearchParams(body) });
       const say = (status, json) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(json)); };
-      if (req.method === "POST" && req.url === "/v1/accounts") return fake.account === "ok" ? say(200, { id: "acct_1" }) : say(500, { error: {} });
+      if (req.method === "POST" && req.url === "/v1/accounts") return fake.account === "ok" ? say(200, { id: "acct_1" }) : fake.account === "off" ? say(400, { error: { message: "Connect is not switched on" } }) : say(500, { error: {} });
       if (req.url === "/v1/account_links") return fake.link === "ok" ? say(200, { url: "https://connect.example.com/setup/abc" }) : say(500, { error: {} });
       if (req.url === "/v1/accounts/acct_1") return fake.read === "ok" ? say(200, { id: "acct_1", ...fake.facts }) : say(500, { error: {} });
       say(404, { error: {} });
@@ -136,7 +136,7 @@ test("with a test key the owner gets Stripe's own setup link, and nothing counts
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.url, "https://connect.example.com/setup/abc");
   const [account, link] = fake.calls;
-  assert.equal(account.key, `booth-connect-${BAR}`);
+  assert.match(account.key, new RegExp(`^booth-connect-${BAR}-\\d{4}-\\d{2}-\\d{2}T\\d{2}$`));
   assert.equal(account.form.get("controller[stripe_dashboard][type]"), "express");
   assert.deepEqual([link.form.get("account"), link.form.get("type"), link.form.get("return_url"), link.form.get("refresh_url")],
     ["acct_1", "account_onboarding", "https://booth.test/venue?connect=back", "https://booth.test/venue?connect=again"]);
@@ -204,6 +204,18 @@ test("Stripe down means nothing is connected yet, and the retry reuses the same 
   fake.link = "ok";
   assert.equal((await start(bar)).status, 200);
   assert.equal(creates(fake).length, 2, "one refused, one made, none after");
+}));
+
+test("when Stripe says no, the bar is not told to try again, and headquarters can read why", async () => withStripe(async (env, bar, fake) => {
+  fake.account = "off";
+  const r = await start(bar);
+  assert.deepEqual([r.status, r.body.error], [502, "stripe_not_ready"]);
+  assert.match(r.body.message, /Top Barz has to finish its own Stripe setup/);
+  assert.equal((await view(bar)).state, "not_connected");
+  const kept = await env.DB.prepare("SELECT detail FROM audit_log WHERE action = 'connect_refused'").first();
+  assert.match(kept.detail, /Connect is not switched on/);
+  fake.account = "ok";
+  assert.equal((await start(bar)).status, 200, "it works as soon as the setup is finished");
 }));
 
 test("only the owner starts it, and a disconnected bar stays disconnected whatever Stripe sends later", async () => withStripe(async (env, bar, fake) => {

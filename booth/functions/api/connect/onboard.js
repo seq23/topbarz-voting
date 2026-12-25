@@ -9,6 +9,7 @@ import { createAccount, createAccountLink, usesStripe } from "../../_lib/venue/s
 
 const SIMULATED = { finished: "ready", left_early: "more_info_needed", disconnect: "not_connected" };
 const UNSURE = "Stripe did not answer, so nothing is connected yet. Try again.";
+const NOT_READY = "Top Barz has to finish its own Stripe setup before a bar can connect a bank. Nothing is connected yet.";
 
 async function withStripe({ env, request, body, now }, session) {
   const row = await connectRow(env, session);
@@ -18,7 +19,12 @@ async function withStripe({ env, request, body, now }, session) {
     return json({ ok: true, ...(await payoutView(env, session, 0, now)) });
   }
   if (body.result !== "start") return refuse("result", 400, "Finish the setup on Stripe's own page.");
-  const account_id = row?.stripe_account_id || (await createAccount(env, session.venue_id));
+  const made = row?.stripe_account_id ? null : await createAccount(env, session.venue_id, now);
+  if (made?.refused) {
+    await note(env, session, "connect_refused", session.venue_id, { stripe: made.refused });
+    return refuse("stripe_not_ready", 502, NOT_READY);
+  }
+  const account_id = row?.stripe_account_id || made.id;
   if (!account_id) return refuse("stripe_unsure", 502, UNSURE);
   // Saved before the link is asked for, so a press that fails there reuses this account. A connected one is left as it is.
   if (!row?.stripe_account_id || row.simulated || row.state === "not_connected") await saveStripeConnect(env, session, { account_id, state: "more_info_needed", now: now.toISOString() });

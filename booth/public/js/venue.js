@@ -1,7 +1,7 @@
 // The bar's dashboard. One answer every 2 seconds fills the page; the forms are built once, so typing is never wiped by an update.
 import { api, h, money, poll, post, priceText, showTestLabel } from "/js/common.js";
 import { startContest } from "/js/venue-contest.js";
-import { ago, busiestLine, dollarsToCents, whenIn } from "/js/venue-format.js";
+import { ago, busiestLine, clockLabel, dollarsToCents, whenIn } from "/js/venue-format.js";
 import { startCodes } from "/js/venue-codes.js";
 import { startOpenHours } from "/js/venue-open.js";
 import { startLook } from "/js/venue-look.js";
@@ -113,7 +113,7 @@ function boothCard(b) {
     now.textContent = priceText(next.price_cents);
     const active = next.schedules.find((s) => s.id === next.schedule_now) || next.specials.find((s) => s.id === next.schedule_now);
     const when = (iso) => whenIn(iso, venue.timezone, new Date());
-    const running = active ? `${active.name} until ${active.end || when(active.ends_at)}. The usual price is ${priceText(next.base_cents)}.` : "The price right now.";
+    const running = active ? `${active.name} until ${(active.end && clockLabel(active.end)) || when(active.ends_at)}. The usual price is ${priceText(next.base_cents)}.` : "The price right now.";
     const coming = next.next_change ? `Next change: ${when(next.next_change.at)}, ${priceText(next.next_change.price_cents)}.` : "No change is coming up.";
     why.textContent = `${running} ${coming} You can pick ${money(venue.min_price_cents)} to ${money(venue.max_price_cents)}.`;
     const datedKey = JSON.stringify(next.specials);
@@ -125,7 +125,7 @@ function boothCard(b) {
     const key = JSON.stringify(next.schedules);
     if (list.dataset.key !== key) {
       list.dataset.key = key;
-      list.replaceChildren(...next.schedules.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${priceText(s.price_cents)}`), `${s.days.split(",").join(", ")}, ${s.start} to ${s.end}`),
+      list.replaceChildren(...next.schedules.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${priceText(s.price_cents)}`), `${s.days.split(",").join(", ")}, ${clockLabel(s.start)} to ${clockLabel(s.end)}`),
         h("button", { type: "button", class: "btn btn-small btn-ghost", "aria-label": `Stop ${s.name}`, onclick: () => send("/api/venue/schedule", { stop: s.id }, "Happy hour stopped.") }, "Stop"))));
     }
   } };

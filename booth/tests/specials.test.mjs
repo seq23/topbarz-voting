@@ -137,8 +137,10 @@ test("no payment is taken when the bar is closed, and near closing only as many 
   const shut = await me.post("/api/checkout/open", { booth: "sample" });
   assert.deepEqual([shut.status, shut.body.error], [409, "bar_closed"]);
   assert.equal(await count(env, "checkouts"), 0);
+  assert.equal((await me.door()).shut, "closed", "the door says so before anyone scans");
 
   await env.DB.prepare("DELETE FROM venue_hours").run();
+  assert.equal((await me.door()).shut, null, "a bar with no hours set is never shut by the clock");
   await closingIn(5);
   assert.equal((await me.post("/api/checkout/open", { booth: "sample" })).body.error, "closing_soon", "one turn takes ten minutes");
 

@@ -81,4 +81,16 @@ test("headquarters adds a bar, and its booth sells nothing until headquarters op
   const price = page.locator("[data-price]");
   await expect(price).toHaveText(/\$5/, { timeout: 15000 });
   await shots(page, "door-open", price);
+
+  // Outside its hours the door says closed in place of the price, and a guest who already holds a code can still type it in.
+  await page.route("**/api/door/state*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), shut: "closed" } });
+  });
+  const closed = page.getByText("THE BOOTH IS CLOSED RIGHT NOW. COME BACK WHEN THE BAR IS OPEN.");
+  await expect(closed).toBeVisible({ timeout: 15000 });
+  await expect(price).toHaveCount(0);
+  await expect(page.locator("[data-action=pay-here]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "I have a code" })).toBeVisible();
+  await shots(page, "door-outside-hours", closed);
 });

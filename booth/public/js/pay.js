@@ -15,38 +15,13 @@ let stopWatching = null;
 // The booth's check-in file is behind the gate: only the booth's own iPad (?here=1, signed in) may ask for it. A customer's phone, which has only the pay pass, never does.
 if (here) import("/js/heartbeat.js").catch(() => {});
 
-// The booth's iPad is shared, so a screen there that nobody touches goes back to the door: the next guest never sees the last
-// one's name, email or door code. A guest's own phone never does. Typing screens get one minute, screens after paying two.
-const TYPING_SECONDS = 60, PAID_SECONDS = 120;
-const door = `/booth/${slug}`;
-let idle = null, idleSeconds = TYPING_SECONDS;
-function rest(seconds) {
-  if (!here) return;
-  idleSeconds = seconds;
-  clearTimeout(idle);
-  idle = setTimeout(leave, seconds * 1000);
-}
-function leave() {
-  clearTimeout(idle);
-  stopWatching?.();
-  draw(title("Top Barz booth"), h("a", { class: "btn btn-huge", href: door }, "Back to the door")); // wiped first: with no internet the door may not load
-  if (navigator.onLine) location.replace(door); // replace: going back never brings the last guest's page up again
-  else addEventListener("online", () => location.replace(door), { once: true });
-}
-if (here) {
-  for (const type of ["pointerdown", "keydown", "input", "change"]) addEventListener(type, () => rest(idleSeconds), { capture: true, passive: true });
-  addEventListener("pageshow", (e) => e.persisted && leave()); // a page the browser kept and brought back still has what was typed
-}
-
 function stopped(message, venue) {
-  rest(TYPING_SECONDS);
   draw(title(venue || "Top Barz booth"), h("p", { class: "form-error", role: "alert" }, message), h("button", { class: "btn btn-huge", type: "button", onclick: () => location.assign(`/pay/${slug}${here ? "?here=1" : ""}`) }, "Try again"),
     here && h("a", { class: "btn btn-huge btn-ghost", href: `/booth/${slug}` }, "Back to the door"));
 }
 
 function form(o) {
   applyLook(o.look, o.booth.venue_name);
-  rest(TYPING_SECONDS);
   let price = o.checkout.price_cents;
   if (o.payments === "not_set_up" && price > 0) return draw(title(o.booth.venue_name), h("p", { class: "notice", role: "status" }, "Payments are not set up yet. Nothing was charged."));
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
@@ -118,7 +93,6 @@ function form(o) {
 }
 
 function simulated(o, price, kept) {
-  rest(TYPING_SECONDS);
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const pay = h("button", { class: "btn btn-huge", type: "button", onclick: async () => {
     pay.disabled = true;
@@ -136,7 +110,6 @@ function simulated(o, price, kept) {
 function watch(id) {
   history.replaceState(null, "", address(id));
   stopWatching?.();
-  rest(PAID_SECONDS);
   let last = "", timer, over = false;
   stopWatching = () => { over = true; clearTimeout(timer); };
   const ask = async () => {
@@ -171,9 +144,6 @@ function fix(id, choose, label, again) {
 
 function codeScreen(s, id) {
   applyLook(s.look, s.booth.venue_name);
-  // No rest() here: this redraws whenever the line moves, and only a touch may restart the clock.
-  // Said before it happens: the code is what they paid for, and on the iPad this screen does not stay.
-  const keep = here && h("p", { class: "muted small", "data-keep-code": "" }, "Remember this code. If nobody touches this screen for 2 minutes it goes back to the door: tap I have a code there and type it in.");
   if (s.checkout.state !== "paid") return draw(title(s.booth.venue_name), h("p", { class: "door-line", role: "status" }, "Waiting for your payment to be confirmed. Keep this page open."),
     h("a", { class: "link-btn", href: `/pay/${slug}?${new URLSearchParams({ release: id, ...(here ? { here: "1" } : {}) })}` }, "Start again"));
   const c = s.code;
@@ -194,7 +164,7 @@ function codeScreen(s, id) {
     return draw(title(s.booth.venue_name),
       h("p", { class: "door-line", "data-passed-over": "", role: "status" }, "Your turn came and you were not there, so the next guest went ahead."),
       h("p", { class: "door-line" }, "You lose nothing: your code still works. Tap I'M BACK and you join the end of the line."),
-      h("p", { class: "door-line" }, "YOUR DOOR CODE"), h("p", { class: "code", "data-code": "" }, c.value), keep, back2, error, refund, back);
+      h("p", { class: "door-line" }, "YOUR DOOR CODE"), h("p", { class: "code", "data-code": "" }, c.value), back2, error, refund, back);
   }
   if (c.state === "unused") {
     const until = c.expires_at && new Date(c.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -202,7 +172,7 @@ function codeScreen(s, id) {
       h("p", { class: "door-line" }, "YOUR DOOR CODE"), h("p", { class: "code", "data-code": "" }, c.value),
       fixes.made_good && h("p", { class: "notice", "data-made-good": "", role: "status" }, "The booth broke down, so here is a new code. Any earlier code no longer works."),
       s.booth_down ? h("p", { class: "door-line", "data-booth-down": "" }, "The booth is down right now. Your turn is saved: your code's clock waits until it is back.") : h("p", { class: "door-line" }, c.busy ? `Someone is inside. ${c.people_ahead > 1 ? `${c.people_ahead} people are` : "1 person is"} ahead of you: about ${c.wait_minutes} minutes. Your code waits for your turn.` : c.people_ahead > 0 ? "The booth is free. Jump in now." : until ? `It is your turn. Use it by ${until}.` : "It is your turn."),
-      here && !s.booth_down ? h("button", { class: "btn btn-huge", type: "button", onclick: () => { sessionStorage.setItem("booth.code", c.value); location.assign(`/booth/${slug}`); } }, "Enter the booth") : !here && h("p", { class: "muted" }, "Tap I HAVE A CODE on the booth and type it in. It works once."), keep, refund, back);
+      here && !s.booth_down ? h("button", { class: "btn btn-huge", type: "button", onclick: () => { sessionStorage.setItem("booth.code", c.value); location.assign(`/booth/${slug}`); } }, "Enter the booth") : h("p", { class: "muted" }, "Tap I HAVE A CODE on the booth and type it in. It works once."), refund, back);
   }
   const say = { door_opened: "THE DOOR IS OPEN. STEP INSIDE.", active: "YOU ARE IN. HAVE FUN.", used: "THANKS FOR JUMPING IN THE BOOTH.", expired: "CODE EXPIRED. ASK THE TEAM FOR HELP.", refunded: "THIS SESSION WAS REFUNDED.", cancelled: "THIS SESSION WAS CANCELED." };
   if (fixes.can_replace) {

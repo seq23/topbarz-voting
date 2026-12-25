@@ -1,11 +1,12 @@
 // Puts the dashboard's one answer together, and the words of the live feed.
-import { resolvePrice } from "../core/price.js";
+import { nextPriceChange, resolvePrice } from "../core/price.js";
 import { requireIntSetting } from "../core/settings.js";
-import { simsAt } from "../health/db.js";
+import { hoursOf, simsAt } from "../health/db.js";
 import { reachability } from "../health/rules.js";
 import * as db from "./db.js";
 import { localHour, periodStarts } from "./zone.js";
 import { settleMissing } from "../money/settle.js";
+import { readAccent } from "./look.js";
 
 const usd = (c) => `$${(c / 100).toFixed(2)}`;
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "Someone";
@@ -37,15 +38,17 @@ export function boothStatus({ paused, last, sims = [], limitSeconds, now }) {
 
 async function boothView(env, s, booth, venue, now) {
   const iso = now.toISOString();
-  const [base, schedules, last, limitSeconds, sims] = await Promise.all([
-    db.basePrice(env, s, booth.id, iso), db.schedules(env, s, booth.id), db.lastCheckin(env, s, booth.id),
+  const [base, schedules, specials, last, limitSeconds, sims] = await Promise.all([
+    db.basePrice(env, s, booth.id, iso), db.schedules(env, s, booth.id), db.specials(env, s, booth.id, iso), db.lastCheckin(env, s, booth.id),
     requireIntSetting(env, "health_down_after_seconds", { booth_id: booth.id, venue_id: booth.venue_id }),
     simsAt(env, booth.id),
   ]);
-  const price = resolvePrice({ base_cents: base?.price_cents, schedules, now, timeZone: venue.timezone });
+  const prices = { base_cents: base?.price_cents, schedules, specials, now, timeZone: venue.timezone };
+  const price = resolvePrice(prices);
   return {
     slug: booth.slug, name: booth.name, paused: booth.sales_paused === 1, status: boothStatus({ paused: booth.sales_paused === 1, last, sims, limitSeconds, now }),
-    price_cents: price.price_cents, base_cents: base.price_cents, schedule_now: price.source === "schedule" ? price.ref : null,
+    price_cents: price.price_cents, base_cents: base.price_cents, schedule_now: price.source === "schedule" ? price.ref : null, next_change: nextPriceChange(prices),
+    specials: specials.map(({ id, name, price_cents, starts_at, ends_at }) => ({ id, name, price_cents, starts_at, ends_at })),
     schedules: schedules.map(({ id, name, days, start_local, end_local, price_cents }) => ({ id, name, days, start: start_local, end: end_local, price_cents })),
   };
 }
@@ -56,13 +59,16 @@ export async function liveReport(env, s, sample, now = new Date()) {
   if (!venue) return null;
   const from = periodStarts(now, venue.timezone);
   const monthAgo = new Date(now.getTime() - 30 * 86400000).toISOString();
-  const [today, week, month, sponsors, hourRows, feed, song, boothRows, contest] = await Promise.all([
+  const [today, week, month, sponsors, hourRows, feed, song, boothRows, contest, promos] = await Promise.all([
     db.salesSince(env, s, sample, from.today), db.salesSince(env, s, sample, from.week), db.salesSince(env, s, sample, from.month),
     db.sponsorSince(env, s, sample, from.month), db.salesByUtcHour(env, s, sample, monthAgo), db.feedRows(env, s, sample, 20), db.topSong(env, s, sample),
-    db.booths(env, s), db.latestContest(env, s, sample),
+    db.booths(env, s), db.latestContest(env, s, sample), db.promos(env, s, now.toISOString()),
   ]);
   return {
     now: now.toISOString(), view: sample ? "sample" : "live",
+    promos: promos.map((p) => ({ ...p, used: Number(p.used), ended: !!p.ends_at && p.ends_at <= now.toISOString() })),
+    open_hours: (await hoursOf(env, venue.id)).rows,
+    look: await db.lookRow(env, venue.id).then((l) => ({ accent: l?.accent_color || null, accent_used: Boolean(readAccent(l?.accent_color)), has_logo: Boolean(l?.logo_key) })),
     venue: { name: venue.name, timezone: venue.timezone, share_bps: venue.venue_share_bps, min_price_cents: venue.min_price_cents, max_price_cents: venue.max_price_cents },
     totals: { today, week, month }, sponsors, hours: busiestHours(hourRows, venue.timezone),
     feed: feed.map((r) => ({ type: r.type, text: feedLine(r), at: r.at })),

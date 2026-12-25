@@ -48,6 +48,24 @@ export function h(tag, props = {}, ...children) {
 }
 
 // One request at a time: a slow answer never lets the next tick pile up behind it.
+// The bar's look on a guest screen: its accent colour (the server already dropped one too dark to read) and its logo above the page.
+export function applyLook(look, name, doc = document) {
+  const body = doc.body;
+  if (look?.accent) { body.style.setProperty("--venue-accent", look.accent); body.dataset.accent = ""; }
+  else { body.style.removeProperty("--venue-accent"); delete body.dataset.accent; }
+  let logo = doc.querySelector("[data-venue-logo]");
+  if (!look?.logo) return logo?.remove();
+  if (!logo) {
+    logo = doc.createElement("img");
+    logo.className = "venue-logo";
+    logo.dataset.venueLogo = "";
+    logo.onerror = () => logo.remove();
+    doc.querySelector("main").before(logo);
+  }
+  logo.alt = name || "";
+  if (logo.getAttribute("src") !== look.logo) logo.setAttribute("src", look.logo);
+}
+
 export function poll(fn, everyMs) {
   let stopped = false;
   let timer = null;

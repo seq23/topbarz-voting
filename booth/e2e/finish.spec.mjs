@@ -109,7 +109,7 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
     expect(res.request().postDataJSON().hours[1]).toEqual({ weekday: 1, open: opens, close: closes }); // Monday, as typed
     await expect(hqPage.getByText(said)).toBeVisible({ timeout: 15000 });
   };
-  await saveHours("17:00", "02:00", "Saved. Down alerts now wait for opening hours.");
+  await saveHours("17:00", "02:00", "Saved. Sales stop at closing, and down alerts wait for opening hours.");
   await expect(hqPage.getByText("Mon 17:00 to 02:00")).toBeVisible({ timeout: 15000 });
   await hours.locator("summary").click();
   await expect(hours.getByLabel("Monday opens")).toHaveValue("17:00");
@@ -118,7 +118,7 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   // No headquarters button is a stretched oval either (Save hours was one).
   expect(await hqPage.locator(".btn:visible").evaluateAll((els) => els.length > 0 && els.every((e) => !getComputedStyle(e).borderTopLeftRadius.endsWith("%")))).toBe(true);
   await hours.locator("summary").click();
-  await saveHours("", "", "Saved. No opening hours are set.");
+  await saveHours("", "", "Saved. No opening hours are set, so sales never stop for the time.");
   await expect(hqPage.getByText("Mon 17:00 to 02:00")).toHaveCount(0);
   await hqPage.context().close();
 });

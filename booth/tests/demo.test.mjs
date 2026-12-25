@@ -36,6 +36,9 @@ test("reset asks first, is the owner's, removes live test rows and files only, a
   await me.post("/api/session/song", { session: s.session, take, title: "Gone soon" });
   await me.leave(s.session);
   await env.MEDIA.put("beats/keep.mp3", "x");
+  // The migration wrote a live row (is_sample 0) for every beat that was already there. The beats stay, so their records must.
+  await env.DB.prepare("UPDATE beat_rights SET is_sample = 0 WHERE beat_id = ?1").bind(s.beat_id).run();
+  const rights = await count(env, "beat_rights");
   await env.DB.prepare("INSERT INTO email_log (id, to_hash, subject, status, created_at, is_sample) VALUES ('m', 'h', 'TEST: x', 'accepted', '2026-01-01', 0)").run();
   await owner.post("/api/admin/command", { booth: "sample", type: "pause_sales" });
   assert.equal((await run(support, { action: "reset", confirm: "RESET" })).body.error, "owner_only");
@@ -50,6 +53,7 @@ test("reset asks first, is the owner's, removes live test rows and files only, a
   assert.equal(await count(env, "email_log"), 1, "the daily email limit is not reset");
   assert.equal((await env.MEDIA.list({ prefix: "live/" })).objects.length, 0);
   assert.ok(await env.MEDIA.head("beats/keep.mp3"));
+  assert.equal(await count(env, "beat_rights"), rights, "every beat keeps its rights record");
   assert.ok((await pad.beat()).ok, "the iPad is still paired");
   assert.ok((await me.enter()).session, "and it runs again");
 });

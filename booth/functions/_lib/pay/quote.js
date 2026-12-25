@@ -3,8 +3,8 @@ import { resolvePrice } from "../core/price.js";
 import { priceRows } from "./db.js";
 
 export async function quote(env, booth, now = new Date(), promo = null) {
-  const { base_cents, schedules } = await priceRows(env, booth.id, now.toISOString());
-  return resolvePrice({ base_cents, schedules, promo, now, timeZone: booth.timezone, testMode: env.BOOTH_MODE === "test" });
+  const { base_cents, schedules, specials } = await priceRows(env, booth.id, now.toISOString());
+  return resolvePrice({ base_cents, schedules, specials, promo, now, timeZone: booth.timezone, testMode: env.BOOTH_MODE === "test" });
 }
 
 export const checkoutView = (c) => ({

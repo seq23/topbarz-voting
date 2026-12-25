@@ -46,6 +46,8 @@ export async function buildSeedSql(data, { passwords = {}, emails = {}, now = ne
     need(b && b.name, "a beat needs a name");
     const id = `beat-${idOf(String(b.file || b.name).replace(/\.[a-z0-9]+$/i, ""))}`;
     out.push(`INSERT INTO beats (id, name, genre, bpm, active, created_at) VALUES (${q(id)}, ${q(b.name)}, ${q(b.genre)}, ${q(b.bpm)}, 1, ${q(now)}) ON CONFLICT(id) DO UPDATE SET name = excluded.name, genre = excluded.genre, bpm = excluded.bpm`);
+    // OR IGNORE: seeding again never brings back a beat headquarters took down.
+    out.push(`INSERT OR IGNORE INTO beat_rights (beat_id, venue_id, status, statement, agreed_by, agreed_at, is_sample) VALUES (${q(id)}, NULL, 'approved', 'Loaded by Top Barz from the booth data file.', 'Top Barz', ${q(now)}, ${sample})`);
     for (const vid of venueIds) out.push(`INSERT INTO venue_beats (venue_id, beat_id, sort, active) VALUES (${q(vid)}, ${q(id)}, ${i + 1}, 1) ON CONFLICT(venue_id, beat_id) DO UPDATE SET sort = excluded.sort`);
   });
   const settings = { ...(data.session_rules || {}) };

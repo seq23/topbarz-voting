@@ -1,5 +1,5 @@
 // The pay page: on the customer's phone (from the QR) or on the booth's iPad (?here=1). The price was locked when it opened.
-import { api, h, money, post, showTestLabel } from "/js/common.js";
+import { api, applyLook, h, money, post, showTestLabel } from "/js/common.js";
 
 showTestLabel();
 const root = document.querySelector("[data-pay]");
@@ -21,6 +21,7 @@ function stopped(message, venue) {
 }
 
 function form(o) {
+  applyLook(o.look, o.booth.venue_name);
   let price = o.checkout.price_cents;
   if (o.payments === "not_set_up" && price > 0) return draw(title(o.booth.venue_name), h("p", { class: "notice", role: "status" }, "Payments are not set up yet. Nothing was charged."));
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
@@ -67,7 +68,15 @@ function form(o) {
     const r = await post("/api/checkout/pay", { checkout: o.checkout.id, name: name.value, email: email.value, consents: Object.fromEntries(ticks.map((t) => [t.kind, t.box.checked])), here });
     button.disabled = false;
     if (!r.ok) {
-      if (["booth_down", "sales_paused", "line_full", "checkout_expired"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
+      if (["booth_down", "sales_paused", "line_full", "checkout_expired", "bar_closed", "closing_soon"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
+      // The code ran out between applying it and paying: show the price without it before anything is charged.
+      if (r.checkout) {
+        price = r.checkout.price_cents;
+        priceLine.textContent = money(price);
+        button.textContent = word();
+        promo.value = "";
+        delete promo.dataset.used;
+      }
       return say(r.message || (r.status === 0 ? "No internet. Try again." : "That did not go through. Try again."));
     }
     if (r.next === "stripe") location.assign(r.url);
@@ -133,6 +142,7 @@ function fix(id, choose, label, again) {
 }
 
 function codeScreen(s, id) {
+  applyLook(s.look, s.booth.venue_name);
   if (s.checkout.state !== "paid") return draw(title(s.booth.venue_name), h("p", { class: "door-line", role: "status" }, "Waiting for your payment to be confirmed. Keep this page open."),
     h("a", { class: "link-btn", href: `/pay/${slug}?${new URLSearchParams({ release: id, ...(here ? { here: "1" } : {}) })}` }, "Start again"));
   const c = s.code;

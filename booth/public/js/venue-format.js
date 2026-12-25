@@ -4,6 +4,13 @@ export function dollarsToCents(text) {
   return m ? Number(m[1]) * 100 + Number((m[2] || "").padEnd(2, "0")) : null;
 }
 
+// A moment said on the bar's clock: the day of the week when it is close, the date when it is not.
+export function whenIn(iso, timeZone, now) {
+  const at = new Date(iso);
+  const far = Math.abs(at - now) > 6 * 86400000;
+  return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", ...(far ? { month: "short", day: "numeric" } : { weekday: "short" }) }).format(at);
+}
+
 export const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 
 export function busiestLine(hours) {

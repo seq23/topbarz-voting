@@ -30,7 +30,7 @@ export const recentCommands = (env, booth_id) => all(env.DB.prepare(
   "SELECT c.id, c.type, c.state, c.result, c.created_at, c.updated_at, a.name AS by_name FROM booth_commands c LEFT JOIN accounts a ON a.id = c.requested_by WHERE c.booth_id = ?1 ORDER BY c.created_at DESC, c.rowid DESC LIMIT 10").bind(booth_id));
 
 export const beatFiles = (env, venue_id) => all(env.DB.prepare(
-  "SELECT b.id FROM venue_beats v JOIN beats b ON b.id = v.beat_id WHERE v.venue_id = ?1 AND v.active = 1 AND b.active = 1 AND b.file_key IS NOT NULL ORDER BY v.sort LIMIT 50").bind(venue_id));
+  "SELECT b.id FROM venue_beats v JOIN beats b ON b.id = v.beat_id JOIN beat_rights r ON r.beat_id = b.id AND r.status = 'approved' WHERE v.venue_id = ?1 AND v.active = 1 AND b.active = 1 AND b.file_key IS NOT NULL ORDER BY v.sort LIMIT 50").bind(venue_id));
 
 // ── Incidents: one open row per booth per problem (a unique index holds it), so one alert per problem and one when it is fixed. ──
 export const openIncidents = (env) => all(env.DB.prepare("SELECT id, booth_id, kind, opened_at FROM incidents WHERE state = 'open'"));

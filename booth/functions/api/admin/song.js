@@ -1,8 +1,9 @@
-// POST /api/admin/song { take, action: "resend" | "hide" }
+// POST /api/admin/song { take, action: "resend" | "hide" | "feature" | "unfeature" }
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { makePrivate, readyToResend, songByTake } from "../../_lib/admin/db.js";
 import { hqPost, note, refuse } from "../../_lib/admin/route.js";
+import { featureSong, unfeatureSong } from "../../_lib/contest/db.js";
 import { clearSims } from "../../_lib/health/db.js";
 import { sessionById, songById } from "../../_lib/session/db.js";
 import { deliverSong } from "../../_lib/session/deliver.js";
@@ -19,6 +20,15 @@ const post = hqPost(async ({ env, body, acct, url, now }) => {
     const done = await makePrivate(env, row.id);
     await note(env, acct, "song_hidden", row.slug, { detail: { take: row.take_id } });
     return json({ ok: true, message: done ? "Hidden from the public page." : "It was already private." });
+  }
+  if (body.action === "feature") {
+    if (!(await featureSong(env, { venue_id: row.venue_id, ref: row.id, by: acct.id, now: now.toISOString() }))) return refuse("not_featurable", 409, "Only a public song in a contest can be featured.");
+    await note(env, acct, "song_featured", row.slug, { detail: { take: row.take_id } });
+    return json({ ok: true, message: "Pinned to the top of its bar's contest page. This is not permission to use it in ads." });
+  }
+  if (body.action === "unfeature") {
+    if (await unfeatureSong(env, row.venue_id)) await note(env, acct, "song_unfeatured", row.slug, { detail: { take: row.take_id } });
+    return json({ ok: true, message: "No longer featured." });
   }
   if (body.action !== "resend") return refuse("bad_action", 400, "Pick something to do.");
   await clearSims(env, row.booth_id, ["song_not_delivered"]);

@@ -38,13 +38,13 @@ export async function insertEntry(env, { contest, song, public_ok, ad_use_ok, no
 export const entriesOf = (env, contest_id) => all(env,
   `SELECT e.id, e.song_id, e.public_ok, e.ad_use_ok, e.entered_at, g.title, g.display_name, o.customer_email
    FROM contest_entries e JOIN songs g ON g.id = e.song_id JOIN sessions s ON s.id = g.session_id JOIN orders o ON o.id = s.order_id
-   WHERE e.contest_id = ?1 AND g.deleted_at IS NULL`, contest_id);
+   WHERE e.contest_id = ?1 AND g.deleted_at IS NULL AND e.disqualified_at IS NULL`, contest_id);
 
 export const activeVotes = (env, contest_id) => all(env, "SELECT id, entry_id, created_at FROM vote_events WHERE contest_id = ?1 AND active = 1", contest_id);
 
 export const entryOfContest = (env, contest_id, entry_id) => first(env,
   `SELECT e.id, o.customer_email FROM contest_entries e JOIN songs g ON g.id = e.song_id JOIN sessions s ON s.id = g.session_id JOIN orders o ON o.id = s.order_id
-   WHERE e.id = ?1 AND e.contest_id = ?2 AND e.public_ok = 1 AND g.deleted_at IS NULL`, entry_id, contest_id);
+   WHERE e.id = ?1 AND e.contest_id = ?2 AND e.public_ok = 1 AND g.deleted_at IS NULL AND e.disqualified_at IS NULL`, entry_id, contest_id);
 
 // The vote goes in only while its contest is live and not past its end (checked in the same statement, so a vote cannot slip in
 // after the close). One active row per voter per entry (the unique index); no row is ever updated or deleted.
@@ -65,7 +65,9 @@ export async function insertVote(env, { contest_id, entry_id, voter_key, first_n
 export const winnerRow = (env, contest_id) => first(env, "SELECT entry_id, votes, confirmed_at FROM contest_winners WHERE contest_id = ?1", contest_id);
 
 export const insertWinner = (env, { contest_id, entry_id, votes, now, is_sample }) => env.DB.prepare(
-  "INSERT OR IGNORE INTO contest_winners (id, contest_id, entry_id, votes, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+  `INSERT OR IGNORE INTO contest_winners (id, contest_id, entry_id, votes, created_at, is_sample)
+   SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM contest_entries WHERE id = ?3 AND contest_id = ?2 AND disqualified_at IS NULL)
+     AND NOT EXISTS (SELECT 1 FROM contests WHERE id = ?2 AND prize_status = 'handed_over')`,
 ).bind(newId("win"), contest_id, entry_id, votes, now, is_sample).run();
 
 export const confirmWinner = async (env, { contest_id, venue_id, by, now }) => (await env.DB.prepare(
@@ -77,9 +79,42 @@ export const setFlyer = (env, contest_id, venue_id, key) => env.DB.prepare(
   "UPDATE contests SET flyer_key = ?3 WHERE id = ?1 AND venue_id = ?2 AND kind = 'bar'").bind(contest_id, venue_id, key).run();
 
 export const songKeyOfEntry = async (env, entry_id) => (await first(env,
-  `SELECT t.mix_key FROM contest_entries e JOIN songs g ON g.id = e.song_id JOIN takes t ON t.id = g.take_id WHERE e.id = ?1 AND e.public_ok = 1 AND g.deleted_at IS NULL`, entry_id))?.mix_key || null;
+  `SELECT t.mix_key FROM contest_entries e JOIN songs g ON g.id = e.song_id JOIN takes t ON t.id = g.take_id WHERE e.id = ?1 AND e.public_ok = 1 AND g.deleted_at IS NULL AND e.disqualified_at IS NULL`, entry_id))?.mix_key || null;
 
 export const makeSongPublic = (env, song_id) => env.DB.prepare("UPDATE songs SET visibility = 'public' WHERE id = ?1").bind(song_id).run();
+
+// ---- disqualifying, and the prize ----
+// Who is out and why, by the name they sang under. No email.
+export const disqualifiedOf = (env, contest_id) => all(env,
+  `SELECT e.id, g.title, g.display_name AS name, e.disqualified_reason AS reason, e.disqualified_at AS at
+   FROM contest_entries e JOIN songs g ON g.id = e.song_id WHERE e.contest_id = ?1 AND e.disqualified_at IS NOT NULL AND g.deleted_at IS NULL
+   ORDER BY e.disqualified_at DESC`, contest_id);
+
+// One batch, which D1 runs as one transaction: the entry is marked once, and if it held the win the winner row goes with it so the next
+// in line can be written. An entry whose prize has already been handed over is not touched.
+export async function disqualifyEntry(env, { contest_id, entry_id, reason, by, now }) {
+  const wasWinner = `EXISTS (SELECT 1 FROM contest_winners w JOIN contest_entries e ON e.id = w.entry_id
+    WHERE w.contest_id = ?1 AND w.entry_id = ?2 AND e.disqualified_at IS NOT NULL)`;
+  const r = await env.DB.batch([
+    env.DB.prepare(`UPDATE contest_entries SET disqualified_at = ?3, disqualified_by = ?4, disqualified_reason = ?5
+      WHERE contest_id = ?1 AND id = ?2 AND disqualified_at IS NULL AND NOT EXISTS (SELECT 1 FROM contest_winners w JOIN contests c ON c.id = w.contest_id
+        WHERE w.contest_id = ?1 AND w.entry_id = ?2 AND c.prize_status = 'handed_over')`).bind(contest_id, entry_id, now, by, reason),
+    env.DB.prepare(`UPDATE contests SET prize_status = NULL, prize_by = NULL, prize_at = NULL WHERE id = ?1 AND ${wasWinner}`).bind(contest_id, entry_id),
+    env.DB.prepare(`DELETE FROM contest_winners WHERE contest_id = ?1 AND entry_id = ?2 AND ${wasWinner}`).bind(contest_id, entry_id),
+  ]);
+  return Boolean(r[0].meta?.changes);
+}
+
+export const prizeRow = (env, contest_id) => first(env,
+  "SELECT c.prize_status AS status, c.prize_at AS at, a.role, a.name FROM contests c LEFT JOIN accounts a ON a.id = c.prize_by WHERE c.id = ?1", contest_id);
+
+// A bar's prize moves only once the bar has confirmed its winner; a sponsored challenge has no bar, so its written winner is enough.
+export const setPrize = async (env, { contest_id, status, by, now }) => (await env.DB.prepare(
+  `UPDATE contests SET prize_status = ?2, prize_by = ?3, prize_at = ?4 WHERE id = ?1 AND COALESCE(prize_status, 'owed') != ?2
+     AND EXISTS (SELECT 1 FROM contest_winners w WHERE w.contest_id = ?1 AND (contests.kind = 'brand' OR w.confirmed_at IS NOT NULL))`,
+).bind(contest_id, status, by, now).run()).meta?.changes > 0;
+
+export const contestOfCampaign = (env, campaign_id) => first(env, "SELECT id FROM contests WHERE campaign_id = ?1 AND kind = 'brand'", campaign_id);
 
 // ---- sponsored challenges (HQ) ----
 export const boothsBySlug = (env, slugs) => all(env,
@@ -90,8 +125,8 @@ export const activeBooths = (env) => all(env,
 
 export const challengeList = (env) => all(env,
   `SELECT c.id, c.brand_name, c.name, c.status, c.ends_at, c.is_sample, k.id AS contest_id,
-          (SELECT COUNT(*) FROM contest_entries e WHERE e.contest_id = k.id) AS entries,
-          (SELECT COUNT(*) FROM vote_events v WHERE v.contest_id = k.id AND v.active = 1) AS votes,
+          (SELECT COUNT(*) FROM contest_entries e WHERE e.contest_id = k.id AND e.disqualified_at IS NULL) AS entries,
+          (SELECT COUNT(*) FROM vote_events v WHERE v.contest_id = k.id AND v.active = 1 AND v.entry_id IN (SELECT id FROM contest_entries WHERE disqualified_at IS NULL)) AS votes,
           (SELECT group_concat(b.slug, ', ') FROM campaign_booths x JOIN booths b ON b.id = x.booth_id WHERE x.campaign_id = c.id) AS booths
      FROM campaigns c JOIN contests k ON k.campaign_id = c.id AND k.kind = 'brand' ORDER BY c.created_at DESC LIMIT 50`);
 
@@ -143,13 +178,34 @@ export async function reportFacts(env, c) {
   ]);
   const cid = contest?.id;
   const [entries, votes, voters, adUse, top] = cid ? await Promise.all([
-    first(env, "SELECT COUNT(*) AS n FROM contest_entries WHERE contest_id = ?1 AND public_ok = 1", cid),
-    first(env, "SELECT COUNT(*) AS n FROM vote_events WHERE contest_id = ?1 AND active = 1", cid),
-    first(env, "SELECT COUNT(DISTINCT voter_key) AS n FROM vote_events WHERE contest_id = ?1 AND active = 1", cid),
-    first(env, "SELECT COUNT(*) AS n FROM contest_entries WHERE contest_id = ?1 AND ad_use_ok = 1", cid),
+    first(env, "SELECT COUNT(*) AS n FROM contest_entries WHERE contest_id = ?1 AND public_ok = 1 AND disqualified_at IS NULL", cid),
+    first(env, "SELECT COUNT(*) AS n FROM vote_events WHERE contest_id = ?1 AND active = 1 AND entry_id IN (SELECT id FROM contest_entries WHERE disqualified_at IS NULL)", cid),
+    first(env, "SELECT COUNT(DISTINCT voter_key) AS n FROM vote_events WHERE contest_id = ?1 AND active = 1 AND entry_id IN (SELECT id FROM contest_entries WHERE disqualified_at IS NULL)", cid),
+    first(env, "SELECT COUNT(*) AS n FROM contest_entries WHERE contest_id = ?1 AND ad_use_ok = 1 AND disqualified_at IS NULL", cid),
     all(env, `SELECT g.title AS title, s.customer_name AS singer, (SELECT COUNT(*) FROM vote_events v WHERE v.entry_id = e.id AND v.active = 1) AS votes
                 FROM contest_entries e JOIN songs g ON g.id = e.song_id JOIN sessions z ON z.id = g.session_id JOIN orders s ON s.id = z.order_id
-               WHERE e.contest_id = ?1 AND e.public_ok = 1 ORDER BY votes DESC, e.entered_at ASC LIMIT 10`, cid),
+               WHERE e.contest_id = ?1 AND e.public_ok = 1 AND e.disqualified_at IS NULL ORDER BY votes DESC, e.entered_at ASC LIMIT 10`, cid),
   ]) : [{ n: 0 }, { n: 0 }, { n: 0 }, { n: 0 }, []];
   return { sessions, spend, contest, booths, entries, votes, voters, adUse, top };
 }
+
+// ── A venue's featured song (panel decision 26) ──
+// The stored mark is only a wish. Whether it shows is decided at every read: the song is still public, not deleted, entered with consent
+// in a contest and never taken out of one. It grants no ad use and nothing here reads or writes ad consent.
+export const FEATURABLE = `FROM contest_entries e
+  JOIN contests c ON c.id = e.contest_id AND c.status IN ('live', 'ended') AND c.is_sample = 0
+  JOIN songs g ON g.id = e.song_id AND g.venue_id = e.venue_id AND g.is_sample = c.is_sample AND g.visibility = 'public' AND g.deleted_at IS NULL
+  JOIN takes t ON t.id = g.take_id AND t.mix_key IS NOT NULL
+  WHERE e.public_ok = 1 AND e.disqualified_at IS NULL AND NOT EXISTS (SELECT 1 FROM contest_entries x WHERE x.song_id = g.id AND x.disqualified_at IS NOT NULL)`;
+
+export const featuredSong = (env, venue_id) => first(env,
+  `SELECT e.id AS entry_id, g.title, g.display_name AS name, t.mix_key ${FEATURABLE}
+   AND e.venue_id = ?1 AND g.id = (SELECT v.featured_song_id FROM venues v WHERE v.id = ?1) ORDER BY e.entered_at LIMIT 1`, venue_id);
+
+// `ref` is an entry id (the bar) or a song id (headquarters). One statement, so a song that stops qualifying can never be marked.
+export const featureSong = async (env, { venue_id, ref, by, now }) => (await env.DB.prepare(
+  `UPDATE venues SET featured_song_id = (SELECT g.id ${FEATURABLE} AND e.venue_id = ?1 AND (e.id = ?2 OR g.id = ?2) LIMIT 1), featured_by = ?3, featured_at = ?4
+   WHERE id = ?1 AND EXISTS (SELECT 1 ${FEATURABLE} AND e.venue_id = ?1 AND (e.id = ?2 OR g.id = ?2))`).bind(venue_id, ref, by, now).run()).meta.changes > 0;
+
+export const unfeatureSong = async (env, venue_id) => (await env.DB.prepare(
+  "UPDATE venues SET featured_song_id = NULL, featured_by = NULL, featured_at = NULL WHERE id = ?1 AND featured_song_id IS NOT NULL").bind(venue_id).run()).meta.changes > 0;

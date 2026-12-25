@@ -2,12 +2,12 @@
 // Answers next: "code" ($0, the order is made here and Stripe is never called), "stripe" (go to url) or "simulate" (the labelled test page).
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { LINE_FULL, lineMax, salesStop, settleBooth } from "../../_lib/door/line.js";
+import { room, salesStop, settleBooth } from "../../_lib/door/line.js";
 import { readConsents } from "../../_lib/pay/consents.js";
-import { checkoutById, setCheckoutCustomer, setCheckoutStripe } from "../../_lib/pay/db.js";
+import { checkoutById, clearCheckoutPromo, promoRefusal, setCheckoutCustomer, setCheckoutStripe } from "../../_lib/pay/db.js";
 import { fulfil } from "../../_lib/pay/fulfil.js";
 import { loadOpenCheckout } from "../../_lib/pay/load.js";
-import { readCustomer } from "../../_lib/pay/quote.js";
+import { checkoutView, quote, readCustomer } from "../../_lib/pay/quote.js";
 import { createCheckoutSession, expireCheckoutSession, paymentsMode } from "../../_lib/pay/stripe.js";
 
 const CONSENT_MESSAGES = { consent_recording_terms: "Tick the recording terms to go on.", consent_age_21: "You need to be 21 or older to use this booth." };
@@ -15,6 +15,20 @@ const CONSENT_MESSAGES = { consent_recording_terms: "Tick the recording terms to
 // Stripe will not make a payment page that ends sooner than 30 minutes from now.
 const HOLD_FLOOR_MINUTES = 31;
 const HOLD_MINUTES = 35;
+
+const PROMO_GONE = { used_up: "That code has been used up.", ended: "That code has ended.", stopped: "That code is no longer on." };
+
+// Why no place was taken: already paid, a code that ran out meanwhile (the price goes back), or no room.
+async function refused(env, booth, id, space, now) {
+  const checkout = await checkoutById(env, id);
+  if (checkout.state === "paid") return json({ ok: false, error: "already_paid", message: "This is already paid." }, 409);
+  const gone = await promoRefusal(env, checkout, now.toISOString());
+  if (!gone) return json({ ok: false, ...space.full }, 409);
+  const price = await quote(env, booth, now);
+  await clearCheckoutPromo(env, id, { price_cents: price.price_cents, price_source: price.source });
+  const view = checkoutView(await checkoutById(env, id));
+  return json({ ok: false, error: `promo_${gone}`, message: `${PROMO_GONE[gone]} Nothing was charged.`, checkout: view }, 409);
+}
 
 async function post(context) {
   const { env, request } = context;
@@ -35,12 +49,11 @@ async function post(context) {
     await setCheckoutStripe(env, found.checkout.id, null);
   }
   await settleBooth(env, booth, now); // a turn nobody took does not keep a place
+  const space = await room(env, booth, now);
+  if (space.stop) return json({ ok: false, ...space.stop }, 409);
   const at = (minutes) => new Date(now.getTime() + minutes * 60000).toISOString();
-  const held = await setCheckoutCustomer(env, found.checkout.id, { ...customer.value, consents: consents.value, line_max: await lineMax(env, booth), now: now.toISOString(), hold_floor: at(HOLD_FLOOR_MINUTES), hold_until: at(HOLD_MINUTES) });
-  if (!held) {
-    const paid = (await checkoutById(env, found.checkout.id)).state === "paid";
-    return json(paid ? { ok: false, error: "already_paid", message: "This is already paid." } : { ok: false, ...LINE_FULL }, 409);
-  }
+  const held = await setCheckoutCustomer(env, found.checkout.id, { ...customer.value, consents: consents.value, line_max: space.max, now: now.toISOString(), hold_floor: at(HOLD_FLOOR_MINUTES), hold_until: at(HOLD_MINUTES) });
+  if (!held) return refused(env, booth, found.checkout.id, space, now);
   const checkout = await checkoutById(env, found.checkout.id);
 
   if (checkout.price_cents === 0) {

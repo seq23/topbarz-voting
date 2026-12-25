@@ -4,18 +4,19 @@ import { json, newId, randomToken, readJson } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { requireIntSetting } from "../../_lib/core/settings.js";
 import { brandPaysFor, liveContest } from "../../_lib/door/db.js";
-import { LINE_FULL, lineMax, salesStop, scopeOf, settleBooth, waitMinutes } from "../../_lib/door/line.js";
+import { room, salesStop, scopeOf, settleBooth, waitMinutes } from "../../_lib/door/line.js";
 import { PRIVACY_LINE, consentView } from "../../_lib/pay/consents.js";
 import { checkoutById, insertCheckout, lineFull, payBooth, releaseCheckout } from "../../_lib/pay/db.js";
 import { SLUG, checkoutView, quote } from "../../_lib/pay/quote.js";
 import { expireCheckoutSession, paymentsMode } from "../../_lib/pay/stripe.js";
+import { lookOf } from "../../_lib/venue/look.js";
 
 // The guest left a payment page and came back: the place it held is theirs to give up, once no money can arrive through it.
-async function giveUp(env, booth, id) {
+async function giveUp(env, booth, id, now) {
   const old = await checkoutById(env, id);
   if (!old || old.booth_id !== booth.id || old.state !== "open") return;
   if (old.stripe_session_id && !(await expireCheckoutSession(env, old.stripe_session_id))) return;
-  await releaseCheckout(env, old.id);
+  await releaseCheckout(env, old.id, now.toISOString());
 }
 
 async function post({ request, env, data }) {
@@ -33,8 +34,10 @@ async function post({ request, env, data }) {
 
   const scope = scopeOf(booth);
   const line = await settleBooth(env, booth, now);
-  if (release) await giveUp(env, booth, release);
-  if (await lineFull(env, booth.id, { line_max: await lineMax(env, booth), now: now.toISOString() })) return json({ ok: false, ...LINE_FULL, venue_name: booth.venue_name }, 409);
+  if (release) await giveUp(env, booth, release, now);
+  const space = await room(env, booth, now);
+  if (space.stop) return json({ ok: false, ...space.stop, venue_name: booth.venue_name }, 409);
+  if (await lineFull(env, booth.id, { line_max: space.max, now: now.toISOString() })) return json({ ok: false, ...space.full, venue_name: booth.venue_name }, 409);
   const contest = await liveContest(env, booth.venue_id, now.toISOString(), booth.id);
   // A live brand challenge whose brand pays for sessions makes this session free to the person; the sponsorship line is written when the order is.
   const sponsor = contest?.kind === "brand" ? await brandPaysFor(env, contest.id) : null;
@@ -48,7 +51,7 @@ async function post({ request, env, data }) {
   await insertCheckout(env, checkout);
   const ahead = line.waiting.length + (line.inside ? 1 : 0);
   return json({
-    ok: true, checkout: checkoutView(checkout), booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name },
+    ok: true, checkout: checkoutView(checkout), booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name }, look: await lookOf(env, booth.venue_id, `/api/checkout/logo?booth=${booth.slug}`),
     recording_seconds: await requireIntSetting(env, "recording_seconds", scope), total_attempts: await requireIntSetting(env, "total_attempts", scope),
     people_ahead: ahead, wait_minutes: await waitMinutes(env, booth, ahead), payments: paymentsMode(env), consents: consentView(), privacy: PRIVACY_LINE, contest: contest || null,
   });

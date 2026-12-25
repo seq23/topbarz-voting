@@ -16,6 +16,13 @@ export function wallToUtc({ year, month, day, hour = 0, minute = 0 }, timeZone) 
   return new Date(wall - offsetMs(first, timeZone));
 }
 
+// The calendar date the venue's clock shows, `add` days on, as { year, month, day, weekday (Sunday = 0) }.
+export function localDate(now, timeZone, add = 0) {
+  const { year, month, day } = parts(now, timeZone);
+  const d = new Date(Date.UTC(year, month - 1, day + add));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), weekday: d.getUTCDay() };
+}
+
 export function periodStarts(now, timeZone) {
   const { year, month, day } = parts(now, timeZone);
   const weekday = (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7; // Monday = 0

@@ -154,6 +154,25 @@ test("the bar's feed says what the guest paid, and says it apart from what was g
   await hook("refund.updated", refundEvent("succeeded"));
   assert.equal((await net(order)).gross, 50);
   assert.deepEqual(await feed(), ["Marcus paid $1.00, $0.50 given back"]);
+  // All of it given back: the line stays, so a sale never just vanishes from the bar's screen.
+  await press(order, { amount_cents: 50 });
+  await hook("refund.updated", { ...fake.refunds[1], status: "succeeded" }, { id: "evt_rest" });
+  assert.equal((await net(order)).gross, 0);
+  assert.deepEqual(await feed(), ["Marcus paid $1.00, $1.00 given back"]);
+});
+
+test("a full refund made on the card company's own screen kills the unused door code, and the phone is told", async () => {
+  const { order, checkout } = await sale();
+  const { value } = (await me.status(checkout)).code;
+  await hook("refund.updated", { id: "re_outside", object: "refund", currency: "usd", amount: 100, payment_intent: "pi_1", metadata: {}, status: "succeeded" });
+  assert.equal(await codeState(order), "refunded");
+  const told = await me.status(checkout);
+  assert.equal(told.code.state, "refunded");
+  assert.match(told.refunds[0].message, /\S/);
+  const keypad = await me.unlock(value);
+  assert.equal(keypad.status, 403, JSON.stringify(keypad.body));
+  assert.equal(keypad.body.message, "INVALID CODE, TRY AGAIN");
+  assert.equal((await me.current()).phase, "none", "nobody is inside");
 });
 
 test("card company down is 'not confirmed yet': nothing booked, nothing owed to the bar, and it is sent again", async () => {

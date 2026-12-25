@@ -20,7 +20,9 @@ export function songRow(s, again) {
     h("p", { class: "a-soft" }, [s.beat || "No beat", s.duration_ms ? `${Math.round(s.duration_ms / 1000)} seconds` : null, s.contest, `${s.votes} vote${s.votes === 1 ? "" : "s"}`, `Played by the team ${s.team_plays} time${s.team_plays === 1 ? "" : "s"}`, s.visibility === "public" ? "Public" : "Private"].filter(Boolean).join(". ")),
     h("p", { "data-delivery": "" }, `${s.uploaded ? "Uploaded" : "UPLOAD NOT FINISHED"}. Email: ${s.delivered_at ? "Sent" : MAIL[s.email_status] || "Not asked for"}.`),
     h("div", { class: "a-row" }, s.uploaded && h("button", { class: "link-btn", type: "button", onclick: play }, "Play"), !s.uploaded && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/command", { booth: s.slug, type: "retry_uploads" }).then(again) }, "Retry upload"),
-      h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: s.take, action: "resend" }).then(again) }, "Resend"), s.visibility === "public" && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: s.take, action: "hide" }).then(again) }, "Hide from public page"), h("a", { href: `#/booth/${s.slug}/activity` }, "Open the visit")), player);
+      h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: s.take, action: "resend" }).then(again) }, "Resend"), s.visibility === "public" && h("button", { class: "link-btn", type: "button", onclick: () => act("/api/admin/song", { take: s.take, action: "hide" }).then(again) }, "Hide from public page"), s.featured ? h("button", { class: "link-btn", type: "button", "data-unfeature": "", onclick: () => act("/api/admin/song", { take: s.take, action: "unfeature" }).then(again) }, "Stop featuring")
+        : s.featurable && h("button", { class: "link-btn", type: "button", "data-feature": "", onclick: () => act("/api/admin/song", { take: s.take, action: "feature" }).then(again) }, "Feature at its bar"),
+      h("a", { href: `#/booth/${s.slug}/activity` }, "Open the visit")), s.featured ? h("p", { "data-featured": "" }, "Featured on its bar's contest page.") : null, player);
 }
 
 export async function songsPage(box, { query }) {
@@ -56,7 +58,7 @@ function hoursForm(v, onsend) {
     return { weekday, name, open: box("opens", set?.open), close: box("closes", set?.close) };
   });
   // novalidate: WebKit refused to submit a week whose boxes had just been emptied, so the hours could not be cleared. The server checks the week.
-  return h("details", { "data-hours": true }, h("summary", {}, "Set opening hours for alerts"), h("form", { class: "a-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value }))); } },
+  return h("details", { "data-hours": true }, h("summary", {}, "Set opening hours (sales and alerts)"), h("form", { class: "a-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value }))); } },
     h("p", { class: "a-soft" }, "The bar's own time. Leave both boxes empty for a closed day. Past midnight is fine: 17:00 to 02:00."),
     rows.map((r) => h("div", { class: "a-hours", "data-day": String(r.weekday) }, h("b", {}, r.name), h("label", { class: "a-field" }, "Opens", r.open), h("label", { class: "a-field" }, "Closes", r.close))),
     h("button", { class: "btn btn-small", type: "submit" }, "Save hours")));
@@ -70,7 +72,7 @@ export function locationCard(v, role, again, open = false) {
     return h("details", {}, h("summary", {}, title), h("form", { class: "a-form", onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(Object.fromEntries(inputs.map(([k, el]) => [k, el.value]))); } }, inputs.map(([, el, label]) => h("label", { class: "a-field" }, label, el)), h("button", { class: "btn btn-small", type: "submit" }, "Save"))); };
   const summary = h("summary", {}, v.name, h("small", {}, ` ${v.city}, ${v.state}${v.made_up ? ". SAMPLE, do not call" : ""}`));
   const week = v.hours.map((d) => `${DAYS[d.weekday].slice(0, 3)} ${d.open} to ${d.close}`).join(", ");
-  const parts = [v.missing.length > 0 && h("p", { class: "a-warn" }, `Missing ${v.missing.join(" and ")}.`), !v.made_up && !week && h("p", { class: "a-warn" }, "No opening hours set. A booth page closed by hand is only reported after a full day."), h("ul", { class: "a-list" }, v.contacts.map(person)),
+  const parts = [v.missing.length > 0 && h("p", { class: "a-warn" }, `Missing ${v.missing.join(" and ")}.`), !v.made_up && !week && h("p", { class: "a-warn" }, "No opening hours set. The booth sells at any time, and a booth page closed by hand is only reported after a full day."), h("ul", { class: "a-list" }, v.contacts.map(person)),
     h("dl", { class: "a-facts" }, [...FIELDS.map(([k, l]) => [l, v[k]]), ["Alerts wait for", week], ["Time zone", v.timezone], ["The bar's share", `${v.venue_share_bps / 100}%`], ["Bank", BANK[v.bank_state]], v.owed_cents !== null && ["Next payout", dollars(Math.max(0, v.owed_cents))]].filter((x) => x && x[1]).map(([k, t]) => h("div", {}, h("dt", {}, k), h("dd", {}, t)))),
     v.address && h("a", { href: `geo:0,0?q=${encodeURIComponent(`${v.address}, ${v.city}, ${v.state}`)}` }, "Get directions"),
     h("h3", {}, "Repairs"), v.repairs.length ? h("ul", { class: "a-list" }, v.repairs.map((r) => h("li", {}, h("time", {}, when(r.created_at)), ` ${r.note} `, h("small", {}, r.by_name || "")))) : h("p", {}, "No repairs written down."),

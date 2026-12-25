@@ -1,6 +1,7 @@
 // Headquarters. The address after # is the screen, so Back works and a screen can be bookmarked. The front page and an open booth
 // refresh every 3 seconds; a screen someone is typing on never redraws under them.
 import { h, poll, showTestLabel } from "/js/common.js";
+import { beatsPage } from "/js/admin-beats.js";
 import { $, act, ago, change, clockLine, csv, dollars, download, load, pill } from "/js/admin-ui.js";
 import { boothPage } from "/js/admin-booth.js";
 import { locationsPage, songsPage } from "/js/admin-lists.js";
@@ -40,7 +41,8 @@ function top() {
 }
 function attention() {
   const list = data.attention;
-  return h("section", { "aria-labelledby": "attn" }, h("h2", { id: "attn" }, "Needs attention"),
+  const waiting = data.beats_waiting > 0 ? h("p", { "data-beats-waiting": "" }, `${data.beats_waiting} ${data.beats_waiting === 1 ? "beat is" : "beats are"} waiting for a yes or no. `, h("a", { href: "#/beats" }, "Listen and decide")) : "";
+  return h("section", { "aria-labelledby": "attn" }, h("h2", { id: "attn" }, "Needs attention"), waiting,
     list.length ? h("ul", { class: "a-attn", "data-attention": "" }, list.map((a) => h("li", {}, pill(a.level, a.level === "down" ? "Down" : "Watch"), h("div", {}, h("b", {}, a.booth_name), h("p", {}, a.what), a.customers && h("p", { class: "a-soft" }, `${a.customers} ${a.first}`)),
       FIX[a.fix] ? h("button", { class: "btn btn-small", type: "button", onclick: () => act("/api/admin/command", { booth: a.booth, type: a.fix }).then(tick) }, FIX[a.fix]) : h("a", { class: "btn btn-small", href: a.fix === "songs" ? `#/booth/${a.booth}/songs` : `#/booth/${a.booth}` }, "Open")))) : h("p", { "data-attention": "" }, "All booths are good."));
 }
@@ -101,7 +103,7 @@ async function tick() {
     return;
   }
   if (current?.key === key) return void (await current.refresh?.());
-  const make = { booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box), customers: () => customersPage(box, { query }) }[page];
+  const make = { beats: () => beatsPage(box), booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box), customers: () => customersPage(box, { query }) }[page];
   if (!make) { location.hash = "#/"; return; }
   current = { key };
   const refresh = await make();

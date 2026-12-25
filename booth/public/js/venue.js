@@ -1,7 +1,11 @@
 // The bar's dashboard. One answer every 2 seconds fills the page; the forms are built once, so typing is never wiped by an update.
 import { api, h, money, poll, post, showTestLabel } from "/js/common.js";
 import { startContest } from "/js/venue-contest.js";
-import { ago, busiestLine, dollarsToCents } from "/js/venue-format.js";
+import { ago, busiestLine, dollarsToCents, whenIn } from "/js/venue-format.js";
+import { startCodes } from "/js/venue-codes.js";
+import { startOpenHours } from "/js/venue-open.js";
+import { startLook } from "/js/venue-look.js";
+import { startBeats } from "/js/venue-beats.js";
 import { startPayout } from "/js/venue-payout.js";
 import { startCustomers } from "/js/venue-customers.js";
 
@@ -54,7 +58,7 @@ function boothCard(b) {
   const send = async (path, body, done) => {
     say(msg, "Saving.");
     const r = await post(path, body);
-    say(msg, r.ok ? done : r.message || "That did not save. Check the internet and try again.", !r.ok);
+    say(msg, r.ok ? [done, r.warning].filter(Boolean).join(" ") : r.message || "That did not save. Check the internet and try again.", !r.ok);
     if (r.ok) refresh();
     return r.ok;
   };
@@ -80,14 +84,34 @@ function boothCard(b) {
     h("fieldset", { class: "v-days" }, h("legend", {}, "Days"), DAYS.map((d) => h("label", {}, h("input", { type: "checkbox", name: "day", value: d }), d))),
     h("div", { class: "v-two" }, field("From", { name: "start", type: "time" }), field("Until", { name: "end", type: "time" })),
     field("Price in dollars", { name: "price", inputmode: "decimal", autocomplete: "off" }), h("button", { class: "btn btn-ghost", type: "submit" }, "Save happy hour"));
-  const box = h("div", { class: "card" }, h("h3", {}, b.name), now, why, form, msg, list, h("details", {}, h("summary", {}, "Schedule a happy hour"), happy));
+  const special = h("form", { class: "v-form", novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    const f = new FormData(special);
+    const price_cents = cents(f.get("price"));
+    if (price_cents === null) return;
+    if (await send("/api/venue/special", { booth: b.slug, name: f.get("name"), starts: f.get("starts"), ends: f.get("ends"), price_cents }, "Special saved.")) special.reset();
+  } }, field("Name", { name: "name", maxlength: "40", placeholder: "New Year's Eve" }),
+    field("Starts, in your bar's time", { name: "starts", type: "datetime-local" }), field("Ends, in your bar's time", { name: "ends", type: "datetime-local" }),
+    field("Price in dollars", { name: "price", inputmode: "decimal", autocomplete: "off" }), h("button", { class: "btn btn-ghost", type: "submit" }, "Save special"));
+  const dated = h("ul", { "data-specials": b.slug });
+  const box = h("div", { class: "card" }, h("h3", {}, b.name), now, why, form, msg, list, dated,
+    h("details", {}, h("summary", {}, "Schedule a happy hour"), happy), h("details", {}, h("summary", {}, "Schedule a special for set dates"), special));
   const card = { data: b, update(next, venue) {
     card.data = next;
     words.textContent = next.status.text; words.className = next.status.state === "down" ? "is-down" : "";
     pause.textContent = next.paused ? "Restart sales" : "Pause sales";
     now.textContent = money(next.price_cents);
-    const active = next.schedules.find((s) => s.id === next.schedule_now);
-    why.textContent = active ? `${active.name} until ${active.end}. The usual price is ${money(next.base_cents)}.` : `The price right now. You can pick ${money(venue.min_price_cents)} to ${money(venue.max_price_cents)}.`;
+    const active = next.schedules.find((s) => s.id === next.schedule_now) || next.specials.find((s) => s.id === next.schedule_now);
+    const when = (iso) => whenIn(iso, venue.timezone, new Date());
+    const running = active ? `${active.name} until ${active.end || when(active.ends_at)}. The usual price is ${money(next.base_cents)}.` : "The price right now.";
+    const coming = next.next_change ? `Next change: ${when(next.next_change.at)}, ${money(next.next_change.price_cents)}.` : "No change is coming up.";
+    why.textContent = `${running} ${coming} You can pick ${money(venue.min_price_cents)} to ${money(venue.max_price_cents)}.`;
+    const datedKey = JSON.stringify(next.specials);
+    if (dated.dataset.key !== datedKey) {
+      dated.dataset.key = datedKey;
+      dated.replaceChildren(...next.specials.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${money(s.price_cents)}`), `${when(s.starts_at)} to ${when(s.ends_at)}`),
+        h("button", { type: "button", class: "btn btn-small btn-ghost", "aria-label": `Stop ${s.name}`, onclick: () => send("/api/venue/special", { stop: s.id }, "Special stopped.") }, "Stop"))));
+    }
     const key = JSON.stringify(next.schedules);
     if (list.dataset.key !== key) {
       list.dataset.key = key;
@@ -102,6 +126,10 @@ function boothCard(b) {
 const contest = startContest($("[data-contest]"), { refresh: () => refresh(), say });
 const payout = startPayout($("[data-payout]"), { say });
 const people = startCustomers($("[data-people-list]"), { say });
+const codes = startCodes($("[data-codes]"), { refresh: () => refresh(), say });
+const openHours = startOpenHours($("[data-open]"), { refresh: () => refresh(), say });
+const look = startLook($("[data-look]"), { refresh: () => refresh(), say });
+const beats = startBeats($("[data-beats]"), { say });
 
 async function tick() {
   const asked = view;
@@ -119,6 +147,11 @@ async function tick() {
   drawFeed(r); drawHours(r.hours); drawSong(r.top_song);
   for (const b of r.booths) { if (!cards.has(b.slug)) cards.set(b.slug, boothCard(b)); cards.get(b.slug).update(b, r.venue); }
   contest.update(r);
+  codes.update(r);
+  openHours.update(r);
+  look.update(r);
+  beats.update();
+  $("[data-look-section]").hidden = r.role !== "venue_owner";
   $("[data-paid]").hidden = r.role !== "venue_owner";
   $("[data-people]").hidden = r.role !== "venue_owner";
   if (r.role === "venue_owner") await Promise.all([payout.update(asked, () => asked === view), people.update(asked)]);

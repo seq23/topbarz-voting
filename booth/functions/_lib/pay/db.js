@@ -14,15 +14,16 @@ export async function payBoothById(env, id) {
 }
 
 export async function priceRows(env, booth_id, nowIso) {
-  const [base, schedules] = await env.DB.batch([
+  const [base, schedules, specials] = await env.DB.batch([
     env.DB.prepare("SELECT price_cents FROM prices WHERE booth_id = ?1 AND effective_from <= ?2 ORDER BY effective_from DESC, created_at DESC LIMIT 1").bind(booth_id, nowIso),
     env.DB.prepare("SELECT id, days, start_local, end_local, price_cents, active FROM price_schedules WHERE booth_id = ?1 AND active = 1").bind(booth_id),
+    env.DB.prepare("SELECT id, price_cents, starts_at, ends_at FROM specials WHERE booth_id = ?1 AND active = 1 AND ends_at > ?2").bind(booth_id, nowIso),
   ]);
-  return { base_cents: base.results?.[0]?.price_cents, schedules: schedules.results || [] };
+  return { base_cents: base.results?.[0]?.price_cents, schedules: schedules.results || [], specials: specials.results || [] };
 }
 
 export async function promoByCode(env, code, venue_id) {
-  return env.DB.prepare("SELECT code, price_cents, test_mode_only, active FROM promo_codes WHERE code = ?1 AND (venue_id IS NULL OR venue_id = ?2)").bind(code, venue_id).first();
+  return env.DB.prepare("SELECT code, price_cents, test_mode_only, active, max_uses, ends_at FROM promo_codes WHERE code = ?1 AND (venue_id IS NULL OR venue_id = ?2)").bind(code, venue_id).first();
 }
 
 export async function insertCheckout(env, c) {
@@ -36,10 +37,36 @@ export async function checkoutById(env, id) {
   return env.DB.prepare("SELECT * FROM checkouts WHERE id = ?1").bind(id).first();
 }
 
+// A code's uses: every paid order with it, and every unpaid page still holding it. A page that expired or was given up gives its use back.
+export const usesOf = (code, self, now) => `(SELECT COUNT(*) FROM checkouts u WHERE u.promo_code = ${code} AND u.id != ${self}
+  AND (u.state = 'paid' OR (u.state = 'open' AND u.released_at IS NULL AND u.expires_at > ${now})))`;
+// Asked inside the statement that takes the use, so two people cannot both get the last one.
+const usable = (code, self, now) => `EXISTS (SELECT 1 FROM promo_codes p WHERE p.code = ${code} AND p.active = 1 AND (p.ends_at IS NULL OR p.ends_at > ${now})
+  AND (p.max_uses IS NULL OR ${usesOf("p.code", self, now)} < p.max_uses))`;
+
 // A price can change by promo only while nothing has been sent to Stripe for it.
-export async function setCheckoutPromo(env, id, { price_cents, promo_code }) {
-  const r = await env.DB.prepare("UPDATE checkouts SET price_cents = ?2, price_source = 'promo', promo_code = ?3 WHERE id = ?1 AND state = 'open' AND stripe_session_id IS NULL AND price_source != 'brand'").bind(id, price_cents, promo_code).run();
+export async function setCheckoutPromo(env, id, { price_cents, promo_code, now }) {
+  const r = await env.DB.prepare(
+    `UPDATE checkouts SET price_cents = ?2, price_source = 'promo', promo_code = ?3 WHERE id = ?1 AND state = 'open' AND stripe_session_id IS NULL AND price_source != 'brand'
+     AND ${usable("?3", "checkouts.id", "?4")}`,
+  ).bind(id, price_cents, promo_code, now).run();
   return r.meta.changes === 1;
+}
+
+// Why the code on this checkout cannot be paid with any more: "stopped", "ended", "used_up", or null when it still can.
+export async function promoRefusal(env, checkout, now) {
+  if (checkout.price_source !== "promo") return null;
+  const row = await env.DB.prepare(
+    `SELECT p.active, p.ends_at, p.max_uses, ${usesOf("p.code", "?2", "?3")} AS uses FROM promo_codes p WHERE p.code = ?1`,
+  ).bind(checkout.promo_code, checkout.id, now).first();
+  if (!row || !row.active) return "stopped";
+  if (row.ends_at && row.ends_at <= now) return "ended";
+  return row.max_uses !== null && Number(row.uses) >= row.max_uses ? "used_up" : null;
+}
+
+// Back to the price without the code, so the page shows what would really be charged.
+export async function clearCheckoutPromo(env, id, { price_cents, price_source }) {
+  await env.DB.prepare("UPDATE checkouts SET price_cents = ?2, price_source = ?3, promo_code = NULL WHERE id = ?1 AND state = 'open' AND stripe_session_id IS NULL").bind(id, price_cents, price_source).run();
 }
 
 // Places taken at one booth: everyone with a code who has not finished, plus every other checkout that has gone on to pay and can still do it.
@@ -55,15 +82,16 @@ export async function lineFull(env, booth_id, { line_max, now }) {
 // The place is held until hold_until. It never moves once a Stripe page exists, so a second tap asks Stripe for that same page.
 export async function setCheckoutCustomer(env, id, { name, email, consents, line_max, now, hold_floor, hold_until }) {
   const r = await env.DB.prepare(
-    `UPDATE checkouts SET customer_name = ?2, customer_email = ?3, consents = ?4, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
-     WHERE id = ?1 AND state = 'open' AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5`,
+    `UPDATE checkouts SET released_at = NULL, customer_name = ?2, customer_email = ?3, consents = ?4, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
+     WHERE id = ?1 AND state = 'open' AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5
+       AND (price_source != 'promo' OR ${usable("checkouts.promo_code", "checkouts.id", "?6")})`,
   ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until).run();
   return r.meta.changes === 1;
 }
 
 // The place is given up: without these three the checkout cannot be paid here again. Never called while a Stripe page could still take money.
-export async function releaseCheckout(env, id) {
-  await env.DB.prepare("UPDATE checkouts SET customer_name = NULL, customer_email = NULL, consents = NULL WHERE id = ?1 AND state = 'open'").bind(id).run();
+export async function releaseCheckout(env, id, now) {
+  await env.DB.prepare("UPDATE checkouts SET released_at = ?2, customer_name = NULL, customer_email = NULL, consents = NULL WHERE id = ?1 AND state = 'open'").bind(id, now).run();
 }
 
 export async function setCheckoutStripe(env, id, stripe_session_id) {

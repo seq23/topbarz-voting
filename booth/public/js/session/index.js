@@ -77,7 +77,7 @@ export async function runSession({ slug, room }) {
     };
     for (const b of s.beats) {
       const play = h("button", { class: "btn btn-small btn-ghost", type: "button", "aria-label": `Preview ${b.name}`, onclick: () => preview(b, play) }, "Preview");
-      const facts = [b.genre, b.bpm && `${b.bpm} BPM`, !b.has_file && "stand-in drums"].filter(Boolean).join(", ");
+      const facts = [b.featured && "Featured", b.genre, b.bpm && `${b.bpm} BPM`, !b.has_file && "stand-in drums"].filter(Boolean).join(", ");
       cards.set(b.id, h("div", { class: "beat" }, h("button", { class: "beat-pick", type: "button", "data-pick": "", "aria-pressed": "false", onclick: () => { s.beat = b; mark(); } }, h("span", { class: "beat-name" }, b.name), h("span", { class: "muted" }, facts)), play));
     }
     draw(heading(`WELCOME, ${s.name.toUpperCase()}. WHAT ARE YOU MAKING?`), errorLine(problem),
@@ -140,6 +140,7 @@ export async function runSession({ slug, room }) {
     if (refused) {
       if (refused.error === "no_attempts_left") return refresh();
       if (refused.error === "session_over") return finish();
+      if (refused.error === "unknown_beat") return beatGone();
       return choose("No internet, so that attempt did not count. Try again.");
     }
     if (!take) return choose("The recording was interrupted. That attempt did not count.");
@@ -155,6 +156,16 @@ export async function runSession({ slug, room }) {
     await save({ session: s.session, take: mine.id, part: "mix", wav: mix });
     await save({ session: s.session, take: mine.id, part: "vocal", wav: vocal });
     pick();
+  }
+
+  // The beat was switched off or taken down since the list was read: drop it, read the list again.
+  async function beatGone() {
+    s.engine.beats.delete(s.beat.id);
+    s.beats = s.beats.filter((b) => b.id !== s.beat.id);
+    s.beat = null;
+    const now = await api(`/api/session/current?booth=${enc(slug)}`);
+    if (now.ok && now.session === s.session) s.beats = now.beats;
+    choose("That beat is no longer here. Pick another one. That attempt did not count.");
   }
 
   // Attempts were used somewhere this page did not see (another tab): ask the server again.

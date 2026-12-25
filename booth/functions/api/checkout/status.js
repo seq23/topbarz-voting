@@ -11,12 +11,13 @@ import { orderWithCode } from "../../_lib/pay/db.js";
 import { loadCheckout } from "../../_lib/pay/load.js";
 import { checkoutView } from "../../_lib/pay/quote.js";
 import { paymentsMode } from "../../_lib/pay/stripe.js";
+import { lookOf } from "../../_lib/venue/look.js";
 
 async function get({ request, env, data }) {
   const found = await loadCheckout(env, data, new URL(request.url).searchParams.get("checkout"));
   if (found.response) return found.response;
   const { checkout, booth } = found;
-  const base = { ok: true, checkout: checkoutView(checkout), payments: paymentsMode(env), booth: { slug: booth.slug, venue_name: booth.venue_name } };
+  const base = { ok: true, checkout: checkoutView(checkout), payments: paymentsMode(env), booth: { slug: booth.slug, venue_name: booth.venue_name }, look: await lookOf(env, booth.venue_id, `/api/checkout/logo?booth=${booth.slug}`) };
   const now = new Date();
   if (checkout.state !== "paid") return json({ ...base, expired: checkout.expires_at <= now.toISOString() });
   const line = await settleBooth(env, booth, now);

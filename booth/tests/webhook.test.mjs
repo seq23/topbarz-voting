@@ -16,7 +16,7 @@ test.beforeEach(async () => {
     let body = "";
     req.on("data", (d) => { body += d; });
     req.on("end", () => {
-      calls.push({ url: req.url, auth: req.headers.authorization, key: req.headers["idempotency-key"], form: new URLSearchParams(body) });
+      calls.push({ url: req.url, auth: req.headers.authorization, version: req.headers["stripe-version"], key: req.headers["idempotency-key"], form: new URLSearchParams(body) });
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ id: "cs_test_1", url: "https://checkout.example.com/cs_test_1" }));
     });
@@ -40,6 +40,8 @@ test("with test keys the customer goes to Stripe's page with the locked price, a
   assert.equal(calls[0].url, "/v1/checkout/sessions");
   assert.equal(calls[0].auth, `Bearer ${KEY}`);
   assert.equal(calls[0].form.get("line_items[0][price_data][unit_amount]"), "100");
+  assert.equal(calls[0].form.get("allowed_payment_method_types[0]"), "card", "cards only: a bank payment takes days");
+  assert.deepEqual([calls[0].version, calls[0].form.get("payment_method_types[0]")], ["2026-09-30.endive", null]);
   assert.equal(calls[0].form.get("metadata[checkout_id]"), id);
   assert.match(calls[0].form.get("success_url"), /^https:\/\/booth\.test\/pay\/sample\?checkout=/);
   assert.equal(await count(env, "orders"), 0);

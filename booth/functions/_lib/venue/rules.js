@@ -30,7 +30,50 @@ export function readSchedule(body, venue) {
   return { value: { name, days: days.join(","), start: body.start, end: body.end, price_cents: price.value } };
 }
 
+// [{ weekday, open, close }] (0 = Sunday) for the days the bar opens, or null if any of it is not a time. Both boxes empty = closed that day.
+export function week(hours) {
+  if (!Array.isArray(hours) || hours.length > 7) return null;
+  const days = hours.filter((d) => d && (d.open || d.close));
+  const fine = days.every((d) => Number.isInteger(d.weekday) && d.weekday >= 0 && d.weekday <= 6 && TIME.test(d.open) && TIME.test(d.close));
+  return fine && new Set(days.map((d) => d.weekday)).size === days.length ? days : null;
+}
+
 const YEAR_MS = 366 * 86400000;
+export const MAX_SPECIALS = 10;
+export const MAX_PROMOS = 20;
+const SPECIAL_MS = 31 * 86400000;
+
+export function readSpecial(body, venue, now) {
+  const name = cleanText(body.name);
+  if (!name || name.length > 40) return bad("name", "Name it, in 40 letters or fewer.");
+  const starts = parseWall(body.starts, venue.timezone), ends = parseWall(body.ends, venue.timezone);
+  if (!starts || !ends) return bad("time", "Pick the day and time it starts and ends.");
+  if (ends <= starts) return bad("time", "It has to end after it starts.");
+  if (ends <= now) return bad("time", "That end time has already passed.");
+  if (ends - starts > SPECIAL_MS) return bad("time", "A special can run for 31 days at most.");
+  if (starts - now > YEAR_MS) return bad("time", "Pick a start within a year.");
+  const price = readPrice(body.price_cents, venue);
+  if (price.error) return price;
+  return { value: { name, starts_at: starts.toISOString(), ends_at: ends.toISOString(), price_cents: price.value } };
+}
+
+export function readPromo(body, venue, now) {
+  const code = String(body.code || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return bad("code", "Use 3 to 30 letters, numbers, dashes or underscores, with no spaces.");
+  const price = readPrice(body.price_cents, venue);
+  if (price.error) return price;
+  const max_uses = body.max_uses === undefined || body.max_uses === null || body.max_uses === "" ? null : Number(body.max_uses);
+  if (max_uses !== null && !(Number.isInteger(max_uses) && max_uses >= 1 && max_uses <= 10000)) return bad("max_uses", "The number of uses is a whole number from 1 to 10000, or leave it empty for no limit.");
+  let ends_at = null;
+  if (body.ends) {
+    const ends = parseWall(body.ends, venue.timezone);
+    if (!ends) return bad("ends", "Pick the day and time the code ends, or leave it empty.");
+    if (ends <= now) return bad("ends", "That end time has already passed.");
+    if (ends - now > YEAR_MS) return bad("ends", "Pick an end within a year.");
+    ends_at = ends.toISOString();
+  }
+  return { value: { code, price_cents: price.value, max_uses, ends_at } };
+}
 export function readContest(body, { timeZone, now }) {
   if (body.prize_real) return bad("real_prize_refused", "Real prizes are off in test mode.");
   const name = cleanText(body.name);

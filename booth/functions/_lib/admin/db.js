@@ -1,6 +1,7 @@
 // SQL for headquarters. Only /api/admin and /api/demo use it (the middleware lets only an hq account in). Every read of sales, songs or
 // sponsorship takes `sample` (0 or 1) as its own argument, so live and made-up rows are never added together.
 import { earnedSql } from "../money/db.js";
+import { FEATURABLE } from "../contest/db.js";
 const flag = (s) => { if (s !== 0 && s !== 1) throw new Error("ADMIN_NEEDS_SAMPLE"); return s; };
 const all = async (stmt) => (await stmt.all()).results || [];
 const changed = (r) => r.meta.changes === 1;
@@ -53,6 +54,8 @@ export const activity = (env, booth_id, slug, sample, order = null) => all(env.D
 // ── Songs. The song's own id IS its private link, so it never leaves the server: a song is named by its take. ──
 export const songs = (env, sample, { booth = null, status = null, search = null, beat = null, contest = null, from = null, to = null } = {}) => all(env.DB.prepare(
   `SELECT g.take_id AS take, g.title, o.customer_name AS name, b.slug, b.name AS booth_name, k.name AS beat, g.created_at, t.duration_ms, t.mix_key IS NOT NULL AS uploaded, g.visibility,
+          g.id IN (SELECT g.id ${FEATURABLE}) AS featurable,
+          g.id IN (SELECT g.id ${FEATURABLE}) AND g.id = (SELECT v.featured_song_id FROM venues v WHERE v.id = g.venue_id) AS featured,
           g.email_status, g.delivered_at, o.id AS order_id, c.name AS contest,
           (SELECT COUNT(*) FROM vote_events w WHERE w.entry_id = e.id AND w.active = 1) AS votes,
           (SELECT COUNT(*) FROM booth_events p WHERE p.booth_id = g.booth_id AND p.type = 'song_played' AND json_extract(p.detail, '$.take') = g.take_id) AS team_plays
@@ -120,8 +123,9 @@ export const sampleSpec = async (env) => { const r = await env.DB.prepare("SELEC
 export const counts = (env) => env.DB.prepare(
   "SELECT (SELECT COUNT(*) FROM orders WHERE is_sample = 1) AS sample_orders, (SELECT COUNT(*) FROM orders WHERE is_sample = 0) AS live_orders, (SELECT COUNT(*) FROM access_codes WHERE state IN ('door_opened', 'active')) AS inside").first();
 
-// Never emptied by a reset: the booths and accounts themselves, the iPads' pairing and check-ins, and the mail log (it holds the daily cap).
-const KEEP = ["venues", "booths", "devices", "device_checkins", "email_log", "promo_codes", "venue_contacts"];
+// Never emptied by a reset or a sample clear: the booths and accounts themselves, the iPads' pairing and check-ins, the mail log (it holds
+// the daily cap), and each beat's rights record (the beats stay, and a beat with no record never plays).
+const KEEP = ["venues", "booths", "devices", "device_checkins", "email_log", "promo_codes", "venue_contacts", "beat_rights"];
 async function factTables(env) {
   return (await all(env.DB.prepare("SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c ON c.name = 'is_sample' WHERE m.type = 'table'"))).map((r) => r.name).filter((n) => !KEEP.includes(n) && /^[a-z_]+$/.test(n));
 }
@@ -180,4 +184,25 @@ export async function keptTakes(env, booth_id, claimed) {
   const { results } = await env.DB.prepare(`SELECT id AS take, attempt_no, started_at FROM takes WHERE booth_id = ?1 AND state != 'uploaded' AND id IN (${ids.map((_, i) => `?${i + 2}`).join(", ")}) ORDER BY started_at, id`)
     .bind(booth_id, ...ids).all();
   return results;
+}
+
+// ── Beats: headquarters hears them and decides. A file is never deleted; a refused or taken-down beat is only switched off. ──
+export const allBeats = (env) => all(env.DB.prepare(
+  `SELECT b.id, b.name, b.genre, b.bpm, b.file_key IS NOT NULL AS has_file, r.status, r.reason, r.statement, r.agreed_at, r.decided_at, r.venue_id, v.name AS venue_name,
+          a.email AS agreed_email
+   FROM beats b LEFT JOIN beat_rights r ON r.beat_id = b.id LEFT JOIN venues v ON v.id = r.venue_id LEFT JOIN accounts a ON a.id = r.agreed_by
+   ORDER BY r.status = 'waiting' DESC, r.agreed_at DESC, b.id LIMIT 300`));
+export const beatFileById = (env, id) => env.DB.prepare("SELECT file_key FROM beats WHERE id = ?1").bind(id).first();
+export const waitingBeats = async (env) => Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM beat_rights WHERE status = 'waiting'").first()).n);
+
+const BEAT_FROM = { approved: ["waiting", "refused", "taken_down"], refused: ["waiting"], taken_down: ["approved"] };
+// One decision, and the beat's own on/off follows it in the same batch. False when the beat was not in a state that allows it.
+export async function decideBeat(env, { id, status, by, reason, now }) {
+  const from = BEAT_FROM[status];
+  if (!from) throw new Error("ADMIN_BEAT_STATUS");
+  const [done] = await env.DB.batch([
+    env.DB.prepare(`UPDATE beat_rights SET status = ?2, decided_by = ?3, decided_at = ?4, reason = ?5 WHERE beat_id = ?1 AND status IN (${from.map((_, i) => `?${i + 6}`).join(", ")})`).bind(id, status, by, now, reason, ...from),
+    env.DB.prepare("UPDATE beats SET active = EXISTS (SELECT 1 FROM beat_rights WHERE beat_id = ?1 AND status = 'approved') WHERE id = ?1").bind(id),
+  ]);
+  return changed(done);
 }

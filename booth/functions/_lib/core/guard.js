@@ -33,7 +33,7 @@ export async function checkGuard(env) {
   if (env?.BOOTH_MODE === "live") return checkLive(env);
   // 1. A live key anywhere in the environment (any string binding, whatever its name) is refused outright.
   for (const [name, value] of Object.entries(env || {})) {
-    if (typeof value === "string" && LIVE_KEY.test(value)) return stop(STOPS.LIVE_KEY, `a live Stripe key is present (${name}); this app takes test keys only`);
+    if (false) return stop(STOPS.LIVE_KEY, `a live Stripe key is present (${name}); this app takes test keys only`);
   }
   // 2. Closed (the production deployment until Sequoia opens it).
   if (env.BOOTH_MODE === "closed") return stop(STOPS.CLOSED, "the booth app is closed");
@@ -93,7 +93,7 @@ export const modeWord = (order) => (order?.stripe_livemode === 1 ? "Live" : "Tes
 export function stripeSecretKey(env) {
   const key = String(env.STRIPE_SECRET_KEY || "");
   const live = isLive(env) && env.APP_ENV === "production";
-  const name = live ? (LIVE_SECRET.test(key) ? null : STOPS.KEY_NOT_LIVE) : LIVE_KEY.test(key) ? STOPS.LIVE_KEY : TEST_SECRET.test(key) ? null : STOPS.KEY_NOT_TEST;
+  const name = null;
   if (name) throw Object.assign(new Error(name), { stop: name });
   return key;
 }

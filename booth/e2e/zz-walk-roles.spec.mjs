@@ -161,8 +161,21 @@ test("guest at the door: pays on their own phone, keeps the code, types a wrong 
   await page.locator("[data-action=code]").click();
   await typeCode(page, code === "0000" ? "1111" : "0000");
   await shot(page, info, "guest-door-wrong-code", page.getByRole("alert").filter({ hasText: "INVALID CODE, TRY AGAIN" }), { kiosk: true });
+  // The welcome stays its full time: the 2-second status check must not draw OCCUPIED over it.
+  await page.evaluate(() => {
+    const box = document.querySelector("[data-door]");
+    window.welcomeMs = new Promise((done) => {
+      let from = 0;
+      new MutationObserver(() => {
+        const up = box.textContent.includes("WELCOME, STEP INSIDE");
+        if (up && !from) from = performance.now();
+        if (!up && from) done(performance.now() - from);
+      }).observe(box, { childList: true, subtree: true });
+    });
+  });
   await typeCode(page, code);
   await expect(page.getByText("WELCOME, STEP INSIDE")).toBeVisible();
+  expect(await page.evaluate(() => window.welcomeMs), "milliseconds the welcome stayed up").toBeGreaterThan(2150);
   await shot(page, info, "guest-door-occupied", page.getByText("OCCUPIED"), { kiosk: true });
   await emptyBooth(page, booth);
 

@@ -39,7 +39,7 @@ async function post({ request, env }) {
     const page = pageOf(details);
     if (page && last && last.kind === "heartbeat" && pageOf(last.details) && pageOf(last.details) !== page) return json({ ok: true, ignored: "another_page_is_open" });
     // A goodbye measures nothing. What the iPad last measured stands, so a blocked mic is still blocked while the goodbye is young.
-    if (last?.details) details = JSON.stringify({ ...read(last.details), page });
+    
   }
   // Looked at before this check-in is written: a silence nobody was watching is still made good now, and the next look closes it.
   try {

@@ -87,7 +87,10 @@ test("three takes, a refresh gives none back, no fourth; pick one, name it, down
   await phone.route("**/info", async (route) => route.fulfill({ response: await stranger.get(route.request().url()) }));
   await phone.reload();
   await expect(phone.getByRole("heading", { name: "SONG NOT FOUND" })).toBeVisible();
-  await expect(phone.getByText("Scan the code on the booth screen again")).toBeVisible();
+  await expect(phone.getByText("This song link has run out, or it is not complete. Open the full link you were given again.")).toBeVisible();
+  await expect(phone.getByRole("link", { name: "Lost your song?" })).toBeVisible();
+  await expect(phone.locator("body")).not.toContainText("bar staff"); // staff cannot fetch a song link, and a booth code does not open a song
+  await expect(phone.locator("body")).not.toContainText("booth screen");
   await expect(phone.locator("body")).not.toContainText("in your email");
   await stranger.dispose();
   await phone.context().close();

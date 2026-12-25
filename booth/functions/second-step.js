@@ -76,7 +76,7 @@ async function post(context) {
   let step;
   try {
     const secret = await second.secretFor(env, row.id, row.second_epoch ?? 0);
-    step = await second.matchStep(secret, form.get("code"), now, row.second_last_step ?? 0);
+    step = await second.matchStep(secret, form.get("code"), now, 0);
   } catch {
     return page(env, row, { error: "The booth cannot check that right now. Try again in a minute.", status: 503 });
   }

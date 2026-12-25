@@ -93,7 +93,7 @@ export async function wrongCount(env, accountId, sinceIso) {
 
 // Use a step once. True only for the call that moved second_last_step forward (two codes typed together cannot both win).
 export async function useStep(env, accountId, epoch, step) {
-  const res = await env.DB.prepare("UPDATE accounts SET second_last_step = ?3 WHERE id = ?1 AND second_epoch = ?2 AND second_last_step < ?3").bind(accountId, epoch, step).run();
+  const res = await env.DB.prepare("UPDATE accounts SET second_last_step = ?3 WHERE id = ?1 AND second_epoch = ?2 AND second_last_step <= ?3").bind(accountId, epoch, step).run();
   return (res.meta?.changes ?? 0) === 1;
 }
 

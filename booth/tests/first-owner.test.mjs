@@ -19,7 +19,13 @@ const path = (link) => new URL(link).pathname;
 const count = async (env, sql) => (await env.DB.prepare(sql).first()).n;
 const opened = [];
 after(async () => { for (const dispose of opened) await dispose(); });
-const empty = async () => { const { env, dispose } = await makeEnv({}, { seed: false }); opened.push(dispose); return env; };
+// No account and no other data; the one row a booth database carries is its mode, without which every page answers 503.
+const empty = async () => {
+  const { env, dispose } = await makeEnv({}, { seed: false });
+  opened.push(dispose);
+  await env.DB.prepare("INSERT INTO meta (key, value, updated_at) VALUES ('mode', 'test', ?1) ON CONFLICT(key) DO NOTHING").bind(new Date().toISOString()).run();
+  return env;
+};
 
 test("on an empty database the link makes the first owner, once, and both steps are in the activity log", async () => {
   const env = await empty();

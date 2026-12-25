@@ -37,7 +37,7 @@ function form(booths) {
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy) return;
-    const cents = dollarsToCents(pays.querySelector("input").value);
+    const cents = dollarsToCents(pays.value);
     const chosen = [...f.querySelectorAll("input[name=booth]:checked")].map((x) => x.value);
     if (who.value === "brand" && cents === null) return say("Enter the sponsor's payment like 1.00.", true);
     if (!chosen.length) return say("Choose at least one booth.", true);

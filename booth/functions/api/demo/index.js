@@ -75,7 +75,7 @@ const AT_BOOTH = {
     const iso = now.toISOString();
     if (body.on !== true) await db.stopContests(env, booth.venue_id, iso);
     else if (await db.liveBarContest(env, booth.venue_id, iso)) return refuse("already_live", 409, "A contest is already on.");
-    else await db.startContest(env, { id: contestId(), venue_id: booth.venue_id, now: iso, ends_at: new Date(now.getTime() + 7 * 86400000).toISOString() });
+    else await db.startContest(env, { id: newId("cts"), venue_id: booth.venue_id, now: iso, ends_at: new Date(now.getTime() + 7 * 86400000).toISOString() });
     await note(env, acct, "contest_switched", booth.slug, { detail: { on: body.on === true } });
     return json({ ok: true, message: body.on === true ? "Test contest is on for 7 days." : "The contest is off." });
   },

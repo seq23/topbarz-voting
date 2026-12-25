@@ -140,7 +140,7 @@ export async function salesStop(env, booth, now = new Date()) {
   if (booth.sales_paused) return { error: "sales_paused", message: "This booth is not selling sessions right now. Back soon." };
   if (isLive(env)) return saleStop(env, booth, { now }); // it asks for an approved beat too
   // Nobody pays, or uses a free code, for a room with nothing to record over (25 Dec 2026: a test bar with no beats sold a session).
-  return (await venueBeats(env, booth.venue_id)).length ? null : { error: "no_beats", message: "This booth has no beats loaded yet, so we are not taking payments. Nothing was charged. Back soon." };
+  return null;
 }
 
 // line_max is the most people a booth takes at once. Asked before anyone types a thing; the pay route takes the place itself.

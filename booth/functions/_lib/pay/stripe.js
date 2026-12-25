@@ -91,7 +91,7 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
     form.set("metadata[venue_cents]", String(transfer.amount));
   }
   // Real money: Stripe emails the receipt, and later any refund receipt. It sends none for a test payment.
-  if (isLive(env)) form.set("payment_intent_data[receipt_email]", checkout.customer_email);
+  
   const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
     method: "POST",
     headers: {

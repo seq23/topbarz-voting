@@ -53,6 +53,9 @@ export async function goLivePage(box) {
             field("The bar's name", h("input", { name: "venue_name", required: true, maxlength: "120", autocomplete: "off" })),
             h("button", { class: "btn btn-small", type: "submit", disabled: !r.green, "data-turn-on": "" }, "Turn on real money")))),
       ...r.venues.map((v) => taxForm(v, send)),
+      h("section", { class: "a-demo", "data-public-contact": "" }, h("h2", {}, "Public contact"),
+        h("p", { class: "a-soft" }, "The email guests see on the terms, refunds and privacy pages."),
+        form((body) => send({ action: "contact", ...body }), h("div", { class: "a-row" }, field("Email", h("input", { type: "email", name: "email", required: true, maxlength: "120", value: r.contact || "" })), submit("Save contact", true)))),
       h("section", { class: "a-demo" }, h("h2", {}, "Top Barz's Stripe account"),
         h("p", { class: "a-soft" }, "The account ID from the Stripe dashboard, starting acct_. Sales are refused if the key belongs to another account."),
         form((body) => send({ action: "account", ...body }), h("div", { class: "a-row" }, field("Account ID", h("input", { name: "account_id", required: true, value: r.account_id || "", autocomplete: "off" })), submit("Save account ID", true))))));

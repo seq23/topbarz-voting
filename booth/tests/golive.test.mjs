@@ -64,6 +64,8 @@ async function liveBar(fn) {
     await run(paid, "INSERT OR REPLACE INTO venue_tax (venue_id, answer, rate_bps, adviser, confirmed_on, saved_by, saved_at) VALUES (?1, 'rate', 825, 'A. Countant', '2026-12-01', 'acct-hq-owner', '2026-12-01')", venue);
     await run(paid, "INSERT OR REPLACE INTO connect_accounts (venue_id, stripe_account_id, state, simulated, updated_at, is_sample) VALUES (?1, 'acct_bar000000001', 'ready', 0, '2026-12-01', 0)", venue);
     await run(paid, "UPDATE meta SET value = 'live' WHERE key = 'mode'");
+    await run(paid, "UPDATE accounts SET second_on = 1 WHERE role LIKE 'hq_%'"); // live asks the team for their second step
+    await run(paid, "INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('support_email', 'team@booth.invalid', '2026-12-01')");
     await run(paid, "INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('topbarz_stripe_account_id', ?1, ?2)", ACCOUNT, new Date().toISOString());
     await run(paid, "INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('live_health', ?1, ?2)", JSON.stringify({ at: new Date().toISOString(), ok: true, livemode: true }), new Date().toISOString());
     await clockNow(paid);
@@ -94,6 +96,29 @@ test("with everything else ready, the draft policies alone keep real money off, 
   assert.equal((await switchState(env)).state, "off");
   assert.equal((await bar.get()).status, 403);
   assert.equal((await bar.post({ action: "turn_on", password: HQ_PASSWORD })).status, 403);
+}));
+
+test("the policy pages show the contact an owner saved; with none, or none readable, they name no address and live stays off", () => liveBar(async ({ env, paid, owner }) => {
+  POLICY.draft = false;
+  const said = async (on, path) => (await send(on, { path })).text;
+  assert.equal((await owner.post({ action: "contact", email: "not an address" })).body.error, "bad_email");
+  assert.equal((await owner.post({ action: "contact", email: "desk@booth.invalid" })).body.ok, true);
+  assert.equal((await owner.get()).body.contact, "desk@booth.invalid");
+  for (const path of ["/terms", "/refunds", "/privacy"]) assert.ok((await said(env, path)).includes("mailto:desk@booth.invalid"), path);
+
+  await run(paid, "DELETE FROM meta WHERE key = 'support_email'");
+  const page = await owner.get();
+  assert.deepEqual(red(page.body.rows), ["contact"]);
+  assert.equal((await owner.post({ action: "turn_on", password: HQ_PASSWORD, venue_name: page.body.venues[0].name })).body.error, "not_ready");
+  const none = await said(env, "/terms");
+  assert.match(none, /Questions: ask the team at the bar\./);
+  assert.doesNotMatch(none, /mailto:/);
+
+  await run(paid, "UPDATE meta SET value = 'test' WHERE key = 'mode'");
+  const broken = { prepare: (sql) => { const real = paid.DB.prepare(sql); return { bind: (...args) => (args[0] === "support_email" ? { first: async () => { throw new Error("DB_DOWN"); } } : real.bind(...args)), first: () => real.first(), all: () => real.all(), run: () => real.run() }; }, batch: (s) => paid.DB.batch(s) };
+  const down = await send({ ...paid, DB: broken }, { path: "/terms" });
+  assert.equal(down.status, 200, down.text);
+  assert.match(down.text, /Questions: ask the team at the bar\./);
 }));
 
 test("blank opening hours are a red row, and real money cannot be turned on", () => liveBar(async ({ env, paid, venue, owner }) => {
@@ -499,12 +524,13 @@ test("a live page is marked live and never says test; a test page carries no mar
   const ASSETS = { fetch: async () => new Response('<!doctype html><html lang="en"><body>x</body></html>', { headers: { "content-type": "text/html; charset=utf-8", etag: '"same"' } }) };
   const live = await send({ ...env, ASSETS }, { path: "/login" });
   assert.match(live.text, /<html data-mode="live" lang="en">/, live.text);
-  const tested = await send({ ...paid, ASSETS }, { path: "/login" });
-  assert.doesNotMatch(tested.text, /data-mode/);
   const ask = (on) => send(on, { method: "POST", path: "/api/lost/code", body: { email: "guest@person.invalid" } });
   const said = await ask(env);
   assert.equal(said.body.ok, true, said.text);
   assert.doesNotMatch(said.body.message, /TEST/);
+  await run(paid, "UPDATE meta SET value = 'test' WHERE key = 'mode'"); // a test deployment never runs on a live database
+  const tested = await send({ ...paid, ASSETS }, { path: "/login" });
+  assert.match(tested.text, /<html lang="en">/, tested.text);
   assert.match((await ask(paid)).body.message, /In TEST mode/);
 }));
 

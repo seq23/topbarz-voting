@@ -1,9 +1,16 @@
 // /terms, /refunds and /privacy. One version and one DRAFT mark for all three, from policies.js; the words are only changed there
 // and here, together. Every sentence says what the booth does today, so a change in behaviour changes the sentence.
+import { readMeta } from "../core/db.js";
 import { esc, shell } from "../team/invite.js";
 import { POLICY } from "./policies.js";
 
-const SUPPORT = "info@topbarz.xyz";
+// The public contact is typed by an owner on the Go live page and kept in the database, never in this repo. Until one is saved,
+// or when it cannot be read, the page names no address, and the checklist row keeps real money off.
+export const CONTACT_KEY = "support_email";
+const contactLine = async (env) => {
+  const email = await readMeta(env, CONTACT_KEY).catch(() => null);
+  return email ? `<p data-contact>Questions: <a href="mailto:${esc(email)}">${esc(email)}</a></p>` : "<p data-contact>Questions: ask the team at the bar.</p>";
+};
 
 export const PAGES = {
   terms: {
@@ -42,11 +49,11 @@ export const PAGES = {
   },
 };
 
-export function policyPage(env, kind) {
+export async function policyPage(env, kind) {
   const page = PAGES[kind];
   const draft = POLICY.draft ? `<p class="form-error" data-draft>DRAFT, not yet approved.${env.BOOTH_MODE === "test" ? " The booth is in test: no real money is taken." : ""}</p>` : "";
   const others = Object.entries(PAGES).filter(([k]) => k !== kind).map(([k, p]) => `<a href="/${k}">${p.title}</a>`).join(" &middot; ");
   return shell(page.title,
     `<h2 class="shell-sub">${esc(page.title)}</h2>${draft}${page.lines.map((line) => `<p>${esc(line)}</p>`).join("")}` +
-    `<p>Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a></p><p class="muted small">Version ${esc(POLICY.version)}</p><p class="tap-link">${others}</p>`);
+    `${await contactLine(env)}<p class="muted small">Version ${esc(POLICY.version)}</p><p class="tap-link">${others}</p>`);
 }

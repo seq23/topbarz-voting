@@ -5,14 +5,16 @@ import { verifyPassword } from "../../_lib/core/auth.js";
 import { accountByEmail, readMeta } from "../../_lib/core/db.js";
 import { isLive } from "../../_lib/core/guard.js";
 import { json } from "../../_lib/core/http.js";
+import { methods } from "../../_lib/core/router.js";
 import { mailToday } from "../../_lib/core/mail.js";
 import { recentBadPasswords, saveTax, venuesOnSale, writeMeta } from "../../_lib/live/db.js";
 import { checklist, setSwitch, stopSales, switchState } from "../../_lib/live/gate.js";
+import { CONTACT_KEY } from "../../_lib/live/policy_pages.js";
 import { paymentCheck } from "../../_lib/live/watch.js";
 
 const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-export const onRequestGet = hqGet(async ({ env, acct, now }) => {
+const show = hqGet(async ({ env, acct, now }) => {
   if (acct.role !== "hq_owner") return refuse("owner_only", 403, "Only an owner can see this.");
   const list = await checklist(env, now);
   const sw = await switchState(env);
@@ -21,12 +23,14 @@ export const onRequestGet = hqGet(async ({ env, acct, now }) => {
   const reason = !isLive(env) ? "This deployment is in test mode. Nobody is charged real money." : sw.reason;
   let venues = [];
   let account_id = null;
+  let contact = null;
   try {
+    contact = await readMeta(env, CONTACT_KEY);
     account_id = await readMeta(env, "topbarz_stripe_account_id");
     venues = (await venuesOnSale(env, now.toISOString())).map((v) => ({ id: v.id, name: v.name, answer: v.tax_answer, rate_bps: v.tax_rate_bps, adviser: v.tax_adviser, confirmed_on: v.tax_confirmed_on }));
   } catch { /* the checklist already says it couldn't check */ }
   const mail = await mailToday(env, now).catch(() => null); // null reads "couldn't check", never none used
-  return json({ ok: true, state, reason, at: sw.at, green: list.green, rows: list.rows, venues, account_id, mail });
+  return json({ ok: true, state, reason, at: sw.at, green: list.green, rows: list.rows, venues, account_id, contact, mail });
 });
 
 async function turnOn({ env, acct, body, now }) {
@@ -77,6 +81,14 @@ async function account({ env, acct, body }) {
   return json({ ok: true, message: "Account ID saved." });
 }
 
+async function saveContact({ env, acct, body }) {
+  const email = text(body.email, 120);
+  if (!/^[^\s@<>"']+@[^\s@<>"']+\.[A-Za-z]{2,}$/.test(email)) return refuse("bad_email", 400, "Type one email address.");
+  await writeMeta(env, CONTACT_KEY, email);
+  await note(env, acct, "public_contact", null, { detail: { email } });
+  return json({ ok: true, message: "Public contact saved." });
+}
+
 async function health({ env, acct, request, now }) {
   const r = await paymentCheck(env, { now, origin: new URL(request.url).origin });
   await note(env, acct, "payment_check", null, { detail: { ran: r.ran, ok: r.ok, livemode: r.livemode } });
@@ -85,9 +97,11 @@ async function health({ env, acct, request, now }) {
   return r.ok ? json({ ok: true, message: `The ${which} payment check passed. Nobody was charged.` }) : refuse("check_failed", 409, `The ${which} payment check failed: ${r.detail}.`);
 }
 
-const ACTIONS = { turn_on: turnOn, turn_off: turnOff, tax, account, health };
+const ACTIONS = { turn_on: turnOn, turn_off: turnOff, tax, account, contact: saveContact, health };
 
-export const onRequestPost = hqPost(async (context) => {
+const change = hqPost(async (context) => {
   const run = ACTIONS[context.body?.action];
   return run ? run(context) : refuse("unknown_action", 400, "That is not something this page does.");
 }, { ownerOnly: true });
+
+export const onRequest = methods({ GET: show, POST: change });

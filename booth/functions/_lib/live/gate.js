@@ -8,6 +8,7 @@ import { requireIntSetting } from "../core/settings.js";
 import { expireCheckoutSession, stripeRequest } from "../pay/stripe.js";
 import { boothSales, failedRefunds, openStripePages, ownerEmails, realDisputes, swapMeta, venuesOnSale, writeMeta } from "./db.js";
 import { POLICY } from "./policies.js";
+import { CONTACT_KEY } from "./policy_pages.js";
 
 const MINUTE = 60000;
 const DAY = 24 * 60 * MINUTE;
@@ -93,6 +94,8 @@ export async function checklist(env, now = new Date()) {
   try {
     const db = await readMeta(env, "mode");
     rows.push(row("database", "The database is marked live", db === "live", db === "live" ? "Yes." : "It holds test data."));
+    const contact = await readMeta(env, CONTACT_KEY);
+    rows.push(row("contact", "A public contact address is saved", contact, contact || "None saved yet. Guests see it on the terms, refunds and privacy pages."));
     const account = await accountMatches(env);
     rows.push(row("account", "The key belongs to Top Barz's Stripe account", account.ok, account.note));
     const venues = await venuesOnSale(env, now.toISOString());

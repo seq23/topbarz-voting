@@ -61,6 +61,8 @@ Nothing in the repo or in any setting turns it on. Production ships `BOOTH_MODE 
 
 Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PASSWORD`. Without the gate password every route answers 503 `BOOTH_GATE_UNCONFIGURED`. Role passwords (`BOOTH_HQ_OWNER_PASSWORD`, `BOOTH_VENUE_OWNER_PASSWORD`) exist only in the vault and are used only to seed accounts. Create all four with `scripts/make-secrets.mjs` (prints names only).
 
+**The master password** (`BOOTH_MASTER_PASSWORD`, a Pages secret in production and preview; the value is only in the vault and Cloudflare). Owner's ruling, 25 Dec 2026: one password held by the app's two owners opens everything. It opens the door, and with the email of any active account it opens that account with no second step; the Go live page takes it where it asks for the owner's password. Unset or shorter than 12 characters it opens nothing. Every use is a `login` row in `audit_log` with `master: true`, wrong tries count toward the same ten-try lock, and changing the secret ends every session it opened. The door password is a different value, because bar staff type that one.
+
 ## Data rules every PR keeps
 
 - Every query goes through `functions/_lib/core/db.js`. `.prepare(` appears nowhere else (hygiene test).

@@ -30,6 +30,12 @@ const run = (...args) => {
 };
 const sql = (command) => run("npx", "wrangler", "d1", "execute", "topbarz-booth", "--local", "--command", command);
 
+// Codes and part-paid orders left by earlier journeys hold places in the booth's line of ten: a later guest would be told it is full.
+const emptyLine = () => {
+  sql("UPDATE access_codes SET state = 'expired' WHERE state IN ('unused', 'door_opened', 'active')");
+  sql("UPDATE checkouts SET expires_at = '2000-01-01T00:00:00.000Z' WHERE state = 'open'");
+};
+
 const mails = [];
 let server;
 test.beforeAll(async () => {
@@ -118,6 +124,7 @@ async function barWithContest(browser, page, info) {
 test("guest at the door: pays on their own phone, keeps the code, types a wrong one, then gets in", async ({ page, browser }, info) => {
   test.setTimeout(120_000);
   const bar = await barWithContest(browser, page, info);
+  emptyLine();
   await signIn(page, `/booth/${booth}?screen=door`);
   await emptyBooth(page, booth);
   await page.reload();
@@ -167,12 +174,14 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
   test.setTimeout(210_000);
   const email = guest(info);
   const bar = await barWithContest(browser, page, info);
+  emptyLine();
   if (info.project.name !== "ipad") await page.addInitScript(FAKE_MIC); // only the iPad project has a browser microphone to fake
   await signIn(page, `/booth/${booth}`);
   await emptyBooth(page, booth);
   await page.reload();
   await shot(page, info, "booth-start", page.locator("[data-action=pay-here]"), { kiosk: true });
   await page.locator("[data-action=pay-here]").click();
+  await expect(page.locator("[data-pay]")).toContainText("First name"); // a refusal (line full, sales paused) is named here
   await page.getByLabel("First name").fill("Dee");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel(/I agree to be recorded/).check();
@@ -217,9 +226,10 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
   await page.locator("[data-action=download]").click();
   await expect(page.getByRole("status").filter({ hasText: "Shared." })).toBeVisible();
 
+  await expect(page.locator("[data-uploads]")).toBeHidden({ timeout: 30000 }); // the song is saved on the server before it can be emailed
   mails.length = 0;
   await page.locator("[data-action=send]").click();
-  await expect(page.getByRole("status").filter({ hasText: `Sent to ${email}.` })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("p.notice[role=status]")).toHaveText(`Sent to ${email}.`, { timeout: 15000 });
   await expect.poll(() => mails.filter((m) => m.to.includes(email)).length).toBeGreaterThan(0);
   const songUrl = await page.locator("[data-song-url]").getAttribute("data-song-url");
 
@@ -278,6 +288,7 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
 
 test("bar owner: sees what their booth sold, their guests and their look, and no other bar or headquarters", async ({ page, browser }, info) => {
   const bar = await barWithContest(browser, page, info);
+  emptyLine();
   await bar.reload();
   await shot(bar, info, "bar-owner", bar.locator("[data-paid]"));
   await expect(bar.locator("[data-people]")).toBeVisible();
@@ -286,6 +297,15 @@ test("bar owner: sees what their booth sold, their guests and their look, and no
   await ok(await bar.request.post("/api/venue/price", { data: { booth, price_cents: 0 } }));
   await expect.soft(bar.locator(`[data-price-now="${booth}"]`), "bar price line").toHaveText("Free", { timeout: 15000 });
   await ok(await bar.request.post("/api/venue/price", { data: { booth, price_cents: 100 } }));
+  // A free code the owner makes themselves reads "Free" in their list, then is switched off.
+  const codes = bar.locator("[data-codes]");
+  const code = `WALK-${info.project.name.toUpperCase()}`;
+  await codes.getByLabel("Code", { exact: true }).fill(code);
+  await codes.getByLabel("Price in dollars with this code").fill("0");
+  await codes.getByRole("button", { name: "Save code" }).click();
+  await expect.soft(codes.locator("[data-code-list]"), "free code in the bar's list").toContainText(`${code}: Free`);
+  await shot(bar, info, "bar-owner-free-code", codes);
+  await codes.getByRole("button", { name: `Stop code ${code}` }).click();
   await bar.goto("/admin");
   await expect(bar.locator("[data-booths]")).toHaveCount(0);
   expect((await bar.request.get("/api/admin/overview")).status()).toBeGreaterThanOrEqual(401);
@@ -305,6 +325,12 @@ test("headquarters owner: every screen opens", async ({ page, browser }, info) =
     await hq.reload();
     await hq.waitForLoadState("networkidle");
     await shot(hq, info, `hq-owner-${name}`, hq.locator("h1, h2"));
+  }
+  // Every link on the test controls opens for the owner: none of them answers "Not allowed".
+  await hq.goto("/admin/demo");
+  await expect(hq.locator("[data-bar-screen]")).toContainText("only with a bar's own sign-in");
+  for (const href of await hq.locator("a[href]").evaluateAll((all) => all.map((a) => a.href))) {
+    expect.soft((await hq.request.get(href)).status(), href).toBeLessThan(400);
   }
   // The "Off" pill (a booth switched off) has to be readable in both looks.
   for (const scheme of ["light", "dark"]) {
@@ -407,7 +433,7 @@ test("sponsor: opens their own report with a private address, signed in to nothi
   await page.reload();
   await expect.soft(page.locator("[data-presented]"), "sponsor line on the door").toHaveText("Presented by Test Sponsor", { timeout: 15000 });
   await expect.soft(page.locator("[data-price]"), "door price").toHaveText("Free");
-  await expect.soft(page.getByRole("button", { name: "Get a free code on this device" })).toBeVisible();
+  await expect.soft(page.getByRole("link", { name: "Get a free code on this device" })).toBeVisible();
   await shot(page, info, "sponsor-door", page.locator("[data-pay-url]"), { kiosk: true });
   const guestPhone = await device(browser, page, info);
   await guestPhone.goto(await page.locator("[data-pay-url]").getAttribute("data-pay-url"));

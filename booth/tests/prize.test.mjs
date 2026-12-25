@@ -45,17 +45,17 @@ test("the prize is tracked: only after a confirmed winner, then by whom and when
   const id = await contest();
   await entered(id, "Ava", 2);
   assert.equal((await view()).prize, null, "no confirmed winner, no prize owed");
-  assert.equal((await theBar({ contest: id, prize: "handed_over" })).status, 409);
+  assert.equal((await theBar({ contest: id, prize_status: "handed_over" })).status, 409);
   assert.equal((await theBar({ confirm: id })).status, 200);
   assert.deepEqual((await view()).prize, { status: "owed", at: null, by: null });
-  assert.equal((await theBar({ contest: id, prize: "lost" })).status, 400);
-  assert.equal((await theBar({ contest: id, prize: "handed_over" })).status, 200);
+  assert.equal((await theBar({ contest: id, prize_status: "lost" })).status, 400);
+  assert.equal((await theBar({ contest: id, prize_status: "handed_over" })).status, 200);
   const given = (await view()).prize;
   assert.equal(given.status, "handed_over");
   assert.equal(given.by, "T", "the account's name, never its email");
   assert.ok(Date.now() - Date.parse(given.at) < 60000);
-  assert.equal((await theBar({ contest: id, prize: "handed_over" })).status, 409, "marking twice changes nothing");
-  assert.equal((await theBar({ contest: id, prize: "owed" })).status, 200);
+  assert.equal((await theBar({ contest: id, prize_status: "handed_over" })).status, 409, "marking twice changes nothing");
+  assert.equal((await theBar({ contest: id, prize_status: "owed" })).status, 200);
   assert.equal((await view()).prize.status, "owed");
   assert.equal(await audits("contest_prize_marked") - marked, 2);
 });
@@ -84,12 +84,12 @@ test("a handed-over prize stays with its winner: no disqualify and no second win
   const ava = await entered(id, "Ava", 3);
   await entered(id, "Bo", 1);
   await theBar({ confirm: id });
-  await theBar({ contest: id, prize: "handed_over" });
+  await theBar({ contest: id, prize_status: "handed_over" });
   const refused = await theBar({ contest: id, disqualify: ava, reason: "Too late" });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.error, "handed_over");
   assert.equal((await view()).winner.title, "Ava's song");
-  await theBar({ contest: id, prize: "owed" });
+  await theBar({ contest: id, prize_status: "owed" });
   assert.equal((await theBar({ contest: id, disqualify: ava, reason: "Borrowed song" })).status, 200);
 });
 
@@ -108,7 +108,7 @@ test("another bar cannot read or change this contest, and a read-only headquarte
   const out = await audits("contest_entry_disqualified");
   const id = await contest();
   const ava = await entered(id, "Ava", 2);
-  for (const body of [{ contest: id, disqualify: ava, reason: "Mischief" }, { contest: id, prize: "handed_over" }, { confirm: id }]) {
+  for (const body of [{ contest: id, disqualify: ava, reason: "Mischief" }, { contest: id, prize_status: "handed_over" }, { confirm: id }]) {
     assert.equal((await lab.post("/api/venue/contest", body)).status, 404, JSON.stringify(body));
   }
   assert.equal((await lab.get("/api/venue/contest")).body.contest, null);
@@ -137,7 +137,7 @@ test("headquarters tracks a sponsored prize and the brand report says who handed
   await env.DB.prepare("UPDATE contests SET ends_at = ?1").bind(PAST).run();
   const report = async () => (await send(env, { path: `/api${launched.body.report_path.replace("/brand/", "/report/")}`, cookies: { booth_gate: await gateCookie(env) } })).body.prize;
   assert.deepEqual(await report(), { text: "Demo prize", handed_over_at: null, by: null });
-  assert.equal((await hq.post("/api/brand", { challenge: campaign, prize: "handed_over" })).status, 200);
+  assert.equal((await hq.post("/api/brand", { challenge: campaign, prize_status: "handed_over" })).status, 200);
   const given = await report();
   assert.equal(given.by, "Top Barz");
   assert.ok(Date.parse(given.handed_over_at));

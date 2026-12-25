@@ -1,7 +1,7 @@
 // HQ only (the route policy gates /api/brand to HQ accounts; a read-only HQ viewer cannot write).
 // GET: the challenges and how they stand. POST {...}: launch one. POST {end: <campaign>}: end it now.
 // POST {new_report_link: <campaign>}: a fresh report address (the old one stops working).
-// GET ?challenge=<campaign>: its entries, winner and prize. POST {challenge, disqualify: <entry>, reason} or {challenge, prize: <step>}.
+// GET ?challenge=<campaign>: its entries, winner and prize. POST {challenge, disqualify: <entry>, reason} or {challenge, prize_status: <step>}.
 import { audit } from "../../_lib/core/db.js";
 import { json, readJson } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
@@ -32,17 +32,17 @@ async function post({ request, env, data }) {
   if (body.error) return refuse(body.error, body.error === "too_large" ? 413 : 400, "That could not be read. Try again.");
   const now = new Date();
   const iso = now.toISOString();
-  if (body.value.disqualify !== undefined || body.value.prize !== undefined) {
+  if (body.value.disqualify !== undefined || body.value.prize_status !== undefined) {
     const contest = await challengeContest(env, body.value.challenge);
     if (!contest) return refuse("not_found", 404, "That challenge was not found.");
     const out = body.value.disqualify !== undefined;
     const by = who(data).actor_account_id;
     const done = out
       ? await disqualify(env, contest, { entry_id: body.value.disqualify, reason: body.value.reason, by, now })
-      : await markPrize(env, contest, { status: String(body.value.prize), by, now });
+      : await markPrize(env, contest, { status: String(body.value.prize_status), by, now });
     if (!done.ok) return refuse(done.error, done.status, done.message);
     await audit(env, { ...who(data), action: out ? "contest_entry_disqualified" : "contest_prize_marked", target: out ? String(body.value.disqualify) : contest.id,
-      detail: out ? { contest: contest.id, reason: done.reason } : { status: String(body.value.prize) } });
+      detail: out ? { contest: contest.id, reason: done.reason } : { status: String(body.value.prize_status) } });
     return json({ ok: true });
   }
   if (body.value.end !== undefined) {

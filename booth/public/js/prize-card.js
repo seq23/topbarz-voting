@@ -54,8 +54,8 @@ export function contestOutcome(v, { send, hold, confirms }) {
     const given = v.prize.status === "handed_over";
     parts.push(h("p", { "data-prize-line": true }, `Prize: ${v.prize_text}. ${given ? `Handed over ${when(v.prize.at)}, marked by ${v.prize.by}.` : "Not handed over yet."}`),
       h("p", { class: "v-small" }, "Test mode: no real prize changes hands."),
-      given ? tap("Undo: not handed over yet", () => ({ prize: "owed" }), { "data-prize": "owed" })
-        : tap("Mark as handed over", () => ({ prize: "handed_over" }), { "data-prize": "handed_over" }));
+      given ? tap("Undo: not handed over yet", () => ({ prize_status: "owed" }), { "data-prize": "owed" })
+        : tap("Mark as handed over", () => ({ prize_status: "handed_over" }), { "data-prize": "handed_over" }));
   }
   if (v.disqualified.length) {
     parts.push(h("div", { class: "v-board" }, h("h4", {}, "Out of the running"), h("ul", { "data-out": true }, ...v.disqualified.map((d) =>

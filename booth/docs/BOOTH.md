@@ -107,7 +107,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/venue/beats` | GET, POST | owner, manager | this bar's beats: on, off, featured first. Nothing here approves one |
 | `/api/venue/beat` | POST (MP3 body), GET `?id=` | upload: owner | 15 MB at most, checked by its frames; stored off until headquarters approves |
 | `/api/admin/beat` | GET, POST | hq (viewer read-only) | every beat and its rights record; approve, refuse, take down (no file is deleted) |
-| `/api/venue/contest` `{contest, disqualify, reason}`, `{contest, prize}`, `{feature}` | GET, POST | owner, manager (`feature`: owner) | disqualify, track the prize, pin one song |
+| `/api/venue/contest` `{contest, disqualify, reason}`, `{contest, prize_status}`, `{feature}` | GET, POST | owner, manager (`feature`: owner) | disqualify, track the prize, pin one song |
 
 
 ## Money, the line and lost turns (migration 0800)

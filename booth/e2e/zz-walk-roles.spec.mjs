@@ -35,6 +35,8 @@ const emptyLine = () => {
   sql("UPDATE access_codes SET state = 'expired' WHERE state IN ('unused', 'door_opened', 'active')");
   sql("UPDATE checkouts SET expires_at = '2000-01-01T00:00:00.000Z' WHERE state = 'open'");
 };
+// A journey that fails part-way must not leave the line full for the journeys after it.
+test.afterEach(() => emptyLine());
 
 const mails = [];
 let server;
@@ -233,7 +235,8 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
 
   mails.length = 0;
   await page.locator("[data-action=send]").click();
-  const saving = page.locator("p.notice[role=status]");
+  // The contest box under it has its own hidden notice: only the one on screen is the Send answer.
+  const saving = page.locator("p.notice[role=status]:visible");
   await expect(saving).toHaveText("Still saving your song. We'll email it to you as soon as it finishes.");
   await expect(page.locator("[data-action=send]")).toBeDisabled();
   await shot(page, info, "booth-send-still-saving", saving, { kiosk: true });
@@ -503,7 +506,8 @@ test("a line full of codes nobody used: the next guest is told why and when, and
   sql("UPDATE access_codes SET expires_at = '2000-01-01T00:00:00.000Z' WHERE state = 'unused' AND expires_at IS NOT NULL");
   await late.getByRole("button", { name: "Try again" }).click();
   await shot(late, info, "guest-pay-place-free", late.getByLabel("First name"));
-  await buy(late, "Late");
+  const lateName = `Late ${info.project.name}`; // every screen size shares one database
+  await buy(late, lateName);
 
   // Full again. There is no "clear the line": a headquarters owner refunds one unused visit, and that place is free.
   const next = await device(browser, page, info);
@@ -513,11 +517,12 @@ test("a line full of codes nobody used: the next guest is told why and when, and
   await accountSignIn(hq, `/admin`, HQ);
   await expect(hq.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
   await hq.goto(`/admin#/booth/${booth}/fix`);
-  const visit = hq.locator("[data-visits] li").filter({ has: hq.locator("b", { hasText: "Late" }) });
+  const visit = hq.locator("[data-visits] li").filter({ has: hq.locator("b", { hasText: lateName }) });
   await visit.getByRole("button", { name: "Refund" }).click();
   await hq.getByRole("button", { name: "Continue" }).click(); // the dollars, already filled with all of it
   await hq.getByLabel("Why").fill("TEST walk: bought and never used");
   await hq.getByRole("button", { name: "Continue" }).click();
+  await hq.getByRole("button", { name: "Yes, do it" }).click(); // the refund is asked about once more
   await expect(visit).toContainText("refunded (SIMULATED)", { timeout: 15000 });
   await shot(hq, info, "hq-owner-freed-a-place", hq.locator("[data-visits]"));
   await next.getByRole("button", { name: "Try again" }).click();

@@ -44,12 +44,13 @@ const REFUSED = (reason) => `STOPPED: Drive refused the upload (${reason}): the 
 // The run, with everything outside injected (tests pass fakes): → the exit code.
 // deps: songs() → rows; audio(song) → Buffer | null; csvs(now) → { line, songs } Buffers;
 //       drive() → { folder(name, parentId), files(folderId), permissions(id), share(id, email), upload(folderId, name, type, buf) }
-export async function runBackup(opts, deps, out = { log: console.log, err: console.error }) {
+// say: where the OWED and OUTPUT lines go, kept apart from the run's own report (out).
+export async function runBackup(opts, deps, out = { log: console.log, err: console.error }, say = console.log) {
   const count = { said: false, done: 0 };
   count.owe = (n, why) => {
     count.said = true;
-    out.log(owedLine(n));
-    if (n === 0 && why) out.log(nothingLine(why));
+    say(owedLine(n));
+    if (n === 0 && why) say(nothingLine(why));
     if (process.env.TBZ_BACKUP_SAID) fs.writeFileSync(process.env.TBZ_BACKUP_SAID, "1");
   };
   try {
@@ -58,7 +59,7 @@ export async function runBackup(opts, deps, out = { log: console.log, err: conso
     throw Object.assign(e, { fromRun: true });
   } finally {
     if (!count.said) count.owe(null);
-    out.log(outputLine(count.done));
+    say(outputLine(count.done));
   }
 }
 

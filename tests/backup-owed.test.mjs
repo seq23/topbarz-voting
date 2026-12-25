@@ -35,7 +35,7 @@ async function run({ songs = async () => SONGS, audio = AUDIO, upload = async (n
     }),
   };
   let code, threw;
-  try { code = await runBackup({ env: "production", db: "d", dryRun }, deps, out); } catch (e) { threw = e.message; }
+  try { code = await runBackup({ env: "production", db: "d", dryRun }, deps, out, out.log); } catch (e) { threw = e.message; }
   return { code, threw, lines, said: lines.filter((l) => /^(OWED|OUTPUT|NOTHING OWED) /.test(l)) };
 }
 

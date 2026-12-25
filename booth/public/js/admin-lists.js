@@ -58,7 +58,12 @@ function dayRows(hours) {
     return { weekday, name, open: box("opens", set?.open), close: box("closes", set?.close) };
   });
   const nodes = rows.map((r) => h("div", { class: "a-hours", "data-day": String(r.weekday) }, h("b", {}, r.name), h("label", { class: "a-field" }, "Opens", r.open), h("label", { class: "a-field" }, "Closes", r.close)));
-  return { nodes, read: () => rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value })) };
+  // The box to fill when the hours are refused: the empty half of a day, or else Sunday's opening.
+  const missing = () => {
+    const half = rows.find((r) => !r.open.value !== !r.close.value) || rows[0];
+    return half.open.value ? half.close : half.open;
+  };
+  return { nodes, missing, read: () => rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value })) };
 }
 
 function hoursForm(v, onsend) {
@@ -114,11 +119,28 @@ function addBarForm(zones, again) {
   const field = (label, input) => h("label", { class: "a-field" }, label, input);
   // An empty or odd box goes as null, so the server refuses it by name instead of reading it as zero.
   const number = (el) => (/^\d+(\.\d{1,2})?$/.test(el.value.trim()) ? Number(el.value.trim()) : null);
-  const form = h("form", { class: "a-form", novalidate: true, onsubmit: async (e) => {
-    e.preventDefault(); document.activeElement?.blur(); send.disabled = true;
+  // A refusal that names a box is written under that box, and the typing is put there; it goes once the box is changed.
+  let marked = null;
+  const clear = () => {
+    marked?.note.remove();
+    marked?.box.removeAttribute("aria-invalid"); marked?.box.removeAttribute("aria-describedby");
+    marked = null;
+  };
+  const beside = (r) => {
+    const box = r.field === "hours" ? days.missing() : fields[r.field];
+    if (!box) return false;
+    const note = h("p", { class: "a-field-error", id: "add-bar-error", role: "alert" }, r.message);
+    (box.closest(".a-hours") || box.closest(".a-field")).after(note);
+    box.setAttribute("aria-invalid", "true"); box.setAttribute("aria-describedby", note.id);
+    marked = { box, note };
+    box.scrollIntoView({ block: "center" }); box.focus({ preventScroll: true });
+    return true;
+  };
+  const form = h("form", { class: "a-form", novalidate: true, oninput: (e) => { if (e.target === marked?.box) clear(); }, onsubmit: async (e) => {
+    e.preventDefault(); document.activeElement?.blur(); clear(); send.disabled = true;
     const price = number(fields.price);
     const r = await act("/api/admin/add-bar", { ...Object.fromEntries(["name", "city", "state", "timezone", "booth_name"].map((k) => [k, fields[k].value])),
-      price_cents: price === null ? null : Math.round(price * 100), recording_seconds: number(fields.recording_seconds), share_percent: number(fields.share_percent), hours: days.read() });
+      price_cents: price === null ? null : Math.round(price * 100), recording_seconds: number(fields.recording_seconds), share_percent: number(fields.share_percent), hours: days.read() }, beside);
     send.disabled = false;
     if (r.ok) { form.reset(); again(); }
   } },

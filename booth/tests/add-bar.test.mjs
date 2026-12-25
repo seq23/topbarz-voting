@@ -121,6 +121,21 @@ test("only an owner adds a bar, and nothing about money is filled in or let past
   } finally { await dispose(); }
 });
 
+test("every refusal names the box on the form it is about", async () => {
+  const { env, dispose } = await emptyBooth();
+  try {
+    const owner = await account(env, "hq_owner");
+    const field = async (change) => (await owner.post("/api/admin/add-bar", { ...BAR, ...change })).body.field;
+    for (const [box, change] of [
+      ["name", { name: "" }], ["city", { city: "" }], ["state", { state: "T" }], ["timezone", { timezone: "" }], ["booth_name", { booth_name: "!!" }],
+      ["price", { price_cents: null }], ["recording_seconds", { recording_seconds: 10 }], ["share_percent", { share_percent: 101 }], ["hours", { hours: [] }],
+    ]) assert.equal(await field(change), box, JSON.stringify(change));
+    assert.equal((await owner.post("/api/admin/add-bar", BAR)).status, 200);
+    assert.equal(await field({ price_cents: 900 }), "name"); // a bar by that name is already there
+    assert.equal(await field({ name: "TEST Other Room" }), "booth_name"); // the screen's address is taken
+  } finally { await dispose(); }
+});
+
 test("clearing test data keeps a new bar's price and leaves it closed", async () => {
   const { env, dispose } = await emptyBooth();
   try {

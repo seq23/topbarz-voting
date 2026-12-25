@@ -125,3 +125,54 @@ test("byte ranges: start, end, tail and out of bounds", () => {
   assert.equal(parseRange("bytes=-", 100), null);
   assert.equal(parseRange(null, 100), null);
 });
+
+// The bucket with some of its calls failing, as R2 does in an outage.
+const outage = (...down) => {
+  const media = env.MEDIA;
+  env.MEDIA = Object.fromEntries(["get", "head", "put", "delete", "list"].map((k) => [k, down.includes(k) ? async () => { throw new Error("storage is down"); } : media[k].bind(media)]));
+  return () => { env.MEDIA = media; };
+};
+
+test("storage down while saving: the take is not marked uploaded, the booth is told to send it again, and it lands later", async () => {
+  const s = await me.enter();
+  const { take } = (await me.take(s)).body;
+  await me.upload(s, take, "vocal");
+  for (const down of ["put", "get"]) {
+    const restore = outage(down);
+    const r = await me.upload(s, take, "mix");
+    restore();
+    assert.deepEqual([r.status, r.body.error], [503, "storage_unavailable"], down);
+    const row = await env.DB.prepare("SELECT state, mix_key FROM takes WHERE id = ?1").bind(take).first();
+    assert.deepEqual([row.state, row.mix_key], ["started", null], down);
+  }
+  assert.equal((await me.upload(s, take, "mix")).body.state, "uploaded", "the same file, sent again");
+});
+
+test("storage down while reading: the answer is not known right now, never not found", async () => {
+  const s = await me.enter();
+  const { take } = (await me.take(s)).body;
+  await me.upload(s, take, "mix");
+  const path = `/api/session/takes/audio?session=${s.session}&take=${take}`;
+  for (const down of ["head", "get"]) {
+    const restore = outage(down);
+    const r = await me.get(path);
+    restore();
+    assert.deepEqual([r.status, r.body.error], [503, "storage_unavailable"], down);
+  }
+  assert.equal((await me.get(path)).status, 200);
+});
+
+test("a saved file is never replaced: the same one again is fine, a different one is refused, even after the session", async () => {
+  const s = await me.enter();
+  const { take } = (await me.take(s)).body;
+  await me.upload(s, take, "vocal"); await me.upload(s, take, "mix");
+  for (const ended of [false, true]) {
+    if (ended) await me.leave(s.session);
+    for (const part of ["vocal", "mix"]) {
+      const other = await me.upload(s, take, part, wav({ frames: 8820 }));
+      assert.deepEqual([other.status, other.body.error], [409, "already_saved"], `${part}, ended: ${ended}`);
+      assert.equal((await me.upload(s, take, part)).status, 200);
+      assert.equal((await env.MEDIA.head(`live/${s.session}/${take}-${part}.wav`)).size, wav().length);
+    }
+  }
+});

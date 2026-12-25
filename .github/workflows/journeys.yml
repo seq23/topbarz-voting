@@ -9,15 +9,11 @@ name: journeys
 # It never presses pay or send, holds no secrets and reads no vault. journeys.json (live and preview) and
 # journeys-local.json (local) are the lists of journeys.
 #
-# The tool is pinned to seq-bin PR #429's commit (the scroll check, SCROLL_JUMP and WALK_ERROR) because it has not
-# landed yet. After it lands, change BOTH the `uses:` ref and `tool_ref` of each job to the seq-bin tag or sha that has it.
+# The tool is pinned to seq-bin #436's commit: the pin before it could scroll a page twice when the scroll landed late,
+# and reported a SCROLL_JUMP nobody saw. Change BOTH the `uses:` ref and `tool_ref` of each job together.
 on:
+  # EVERY pull request, with no `paths` filter: a change to the site is what the walk exists to catch.
   pull_request:
-    paths:
-      - journeys.json
-      - journeys-local.json
-      - scripts/walk-server.mjs
-      - .github/workflows/journeys.yml
   schedule:
     - cron: "23 9 * * 1" # Monday 03:23 Central: a weekly walk
   workflow_dispatch:
@@ -27,18 +23,18 @@ permissions:
 
 jobs:
   local:
-    uses: seq23/seq-bin/.github/workflows/journeys.yml@134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
+    uses: seq23/seq-bin/.github/workflows/journeys.yml@c456e07cce2722e27b532127c6ce4a4d611a4350
     with:
       config: journeys-local.json
-      tool_ref: 134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
+      tool_ref: c456e07cce2722e27b532127c6ce4a4d611a4350
       server_command: "npm ci --ignore-scripts && mkdir -p journeys-out && node scripts/walk-server.mjs 2>&1 | tee journeys-out/walk-server.log"
       server_url: "http://127.0.0.1:8788/api/state"
       dead_ends: false
       strict: false
   live:
-    uses: seq23/seq-bin/.github/workflows/journeys.yml@134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
+    uses: seq23/seq-bin/.github/workflows/journeys.yml@c456e07cce2722e27b532127c6ce4a4d611a4350
     with:
       config: journeys.json
-      tool_ref: 134bdc9ad7eed2b7b7b2ccf094a30fbf55275c78
+      tool_ref: c456e07cce2722e27b532127c6ce4a4d611a4350
       dead_ends: true
       strict: false

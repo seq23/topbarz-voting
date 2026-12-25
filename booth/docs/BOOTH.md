@@ -103,7 +103,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/session/start` `{booth}`, `/finish` `{booth, session?}` | POST | gate | P2 | built |
 | `/api/session/beat?booth=&id=` | GET | gate | P2 | built: the beat's audio |
 | `/api/session/takes/start` `{session, beat_id}` | POST | gate | P2 | built: 409 `no_attempts_left` |
-| `/api/session/takes/upload?session=&take=&part=vocal\|mix` | PUT | gate | P2 | built: 16-bit WAV, 24 MB at most, safe to repeat, accepted after the session ends |
+| `/api/session/takes/upload?session=&take=&part=vocal\|mix` | PUT | gate | P2 | built: 16-bit WAV, 24 MB at most, safe to repeat, accepted after the session ends; a stored file is never replaced by a different one (409 `already_saved`), and storage not answering is 503 `storage_unavailable` (send again) |
 | `/api/session/takes/audio?session=&take=` | GET | gate | P2 | built: only while that session is open |
 | `/api/session/song` `{session, take, title}`, `/send` `{session}` | POST | gate | P2 | built: `sent` is true only when the mail service accepted it |
 | `/s/<song>`, `/s/<song>/info`, `/s/<song>/audio` (`?download=1`) | GET | gate or pass `s` | P2 | built: song ids are 64 lower-case hex characters |

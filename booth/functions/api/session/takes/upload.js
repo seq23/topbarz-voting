@@ -1,5 +1,7 @@
 // PUT /api/session/takes/upload?session=&take=&part=vocal|mix  body: a 16-bit WAV. Kept at live/<session>/<take>-<part>.wav.
 // Sending it again is safe, and it is accepted after the session ends: a booth that lost its internet finishes the job later.
+// A file that has arrived is never replaced: the same one again is fine, a different one is refused. When storage does not answer,
+// nothing is marked as arrived and the booth, which keeps its copy, sends it again.
 import { recordEvent } from "../../../_lib/core/events.js";
 import { json } from "../../../_lib/core/http.js";
 import { methods } from "../../../_lib/core/router.js";
@@ -8,6 +10,8 @@ import { dropTake, savePart, songBySession, takeById } from "../../../_lib/sessi
 import { deliverSong } from "../../../_lib/session/deliver.js";
 import { findSession, refuse } from "../../../_lib/session/load.js";
 import { ID, MAX_WAV_BYTES, PARTS, readWav } from "../../../_lib/session/rules.js";
+
+const fingerprint = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).join();
 
 async function put({ request, env }) {
   const url = new URL(request.url);
@@ -25,7 +29,13 @@ async function put({ request, env }) {
   const wav = readWav(buf);
   if (!wav) return refuse("not_a_wav", 400);
   const key = `live/${session.id}/${take.id}-${part}.wav`;
-  await env.MEDIA.put(key, buf, { httpMetadata: { contentType: "audio/wav" } });
+  try {
+    const old = await env.MEDIA.get(key);
+    if (!old) await env.MEDIA.put(key, buf, { httpMetadata: { contentType: "audio/wav" } });
+    else if ((await fingerprint(await old.arrayBuffer())) !== (await fingerprint(buf))) return refuse("already_saved", 409, "This take is already saved.");
+  } catch {
+    return refuse("storage_unavailable", 503, "The file could not be saved just now. It will be sent again.");
+  }
   const now = new Date();
   await savePart(env, { take_id: take.id, part, key, duration_ms: part === "mix" ? wav.duration_ms : null, now: now.toISOString() });
   // Details deleted while this was arriving: what just landed goes too.

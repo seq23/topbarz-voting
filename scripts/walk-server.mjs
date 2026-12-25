@@ -6,7 +6,7 @@
 //   node scripts/walk-server.mjs            (stays running; Ctrl-C or kill stops it and deletes the data)
 //
 // What it does: a temp folder is the whole database and bucket (wrangler `--persist-to`); the local D1 gets the
-// real migrations; 4 made-up tracks go in with a small silent audio file; the dev server starts on port 8788 with
+// real migrations; 4 made-up tracks go in with a small silent audio file and a few made-up likes; the dev server starts on port 8788 with
 // the vote window pinned open, the email code and the holiday party switched OFF (no mail is ever sent: there is
 // no mail key), and analytics off (nothing leaves the machine). It never reads the vault, never talks to
 // Cloudflare, and never touches booth/. The same bindings tests/smoke.mjs uses.
@@ -25,6 +25,9 @@ export const WALK_TRACKS = [
   { slug: "walk-cy", label: "Cy Walker" },
   { slug: "walk-dee", label: "Dee Walker" },
 ];
+// Likes seeded from made-up voters, so Top Voted has ONE right order for the walk to check: Dee, Cy, Ben, then Ava
+// (the walk's own fan likes Ava once).
+export const WALK_LIKES = { "walk-dee": 3, "walk-cy": 2, "walk-ben": 1 };
 
 // Refuses to run against anything that is not a throwaway folder it just made.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tbz-walk-"));
@@ -49,6 +52,12 @@ for (const [i, t] of WALK_TRACKS.entries()) {
 }
 wr(["d1", "execute", "topbarz-voting", "--local", "--yes", "--command",
   `INSERT INTO tracks (slug, label, source_name, audio_key, duration_ms, sort, active, created_at, updated_at) VALUES ${rows.join(", ")}`]);
+
+const fans = Array.from({ length: Math.max(...Object.values(WALK_LIKES)) }, (_, i) => `walk-seed-${i + 1}@example.invalid`);
+wr(["d1", "execute", "topbarz-voting", "--local", "--yes", "--command", [
+  `INSERT INTO voters (name, email, email_key, city, created_at) VALUES ${fans.map((e) => `('Walk Seed', '${e}', '${e}', 'Memphis', '${stamp}')`).join(", ")}`,
+  ...Object.entries(WALK_LIKES).map(([slug, n]) => `INSERT INTO like_events (voter_id, track_id, action, created_at) SELECT v.id, t.id, 'like', '${stamp}' FROM voters v, tracks t WHERE t.slug = '${slug}' AND v.email IN (${fans.slice(0, n).map((e) => `'${e}'`).join(", ")})`),
+].join("; ")]);
 
 const bindings = [
   "VOTING_ENDS_AT=2099-01-01T00:00:00Z", "VOTING_STARTS_AT=2020-01-01T00:00:00Z", "VOTER_TOKEN_SECRET=walk-only-not-a-secret",

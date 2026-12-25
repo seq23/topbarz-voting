@@ -126,3 +126,14 @@ test("headquarters lists what the iPad says it kept: this booth's unfinished rec
   await guest.upload(s, id, "mix", wav());
   assert.deepEqual(await kept(), [], "once it arrives it is off the list");
 });
+
+test("a file the server already holds a different copy of is not sent over and over", async () => {
+  const p = await queue();
+  p.server(409);
+  await p.save("t1");
+  const tries = p.sent.length;
+  await p.pass();
+  assert.equal(p.sent.length, tries);
+  assert.deepEqual(await p.counts(), [0, 0]);
+  assert.ok(await p.q.savedMix("t1"), "it stays on the iPad for the team");
+});

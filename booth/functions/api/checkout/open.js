@@ -6,17 +6,18 @@ import { requireIntSetting } from "../../_lib/core/settings.js";
 import { liveContest } from "../../_lib/door/db.js";
 import { fullSays, room, salesStop, scopeOf, settleBooth, waitMinutes } from "../../_lib/door/line.js";
 import { PRIVACY_LINE, consentView } from "../../_lib/pay/consents.js";
-import { checkoutById, insertCheckout, lineFull, payBooth, releaseCheckout } from "../../_lib/pay/db.js";
+import { checkoutById, insertCheckout, lineFull, payBooth } from "../../_lib/pay/db.js";
+import { closeCheckout } from "../../_lib/pay/hold.js";
 import { SLUG, checkoutView, turnPrice } from "../../_lib/pay/quote.js";
-import { expireCheckoutSession, paymentsMode } from "../../_lib/pay/stripe.js";
+import { paymentsMode } from "../../_lib/pay/stripe.js";
 import { screenLook } from "../../_lib/venue/look.js";
 
 // The guest left a payment page and came back: the place it held is theirs to give up, once no money can arrive through it.
+// True when the money had already arrived, so the page shows their code and not a new form.
 async function giveUp(env, booth, id, now) {
   const old = await checkoutById(env, id);
-  if (!old || old.booth_id !== booth.id || old.state !== "open") return;
-  if (old.stripe_session_id && !(await expireCheckoutSession(env, old.stripe_session_id))) return;
-  await releaseCheckout(env, old.id, now.toISOString());
+  if (!old || old.booth_id !== booth.id || old.state !== "open") return false;
+  return (await closeCheckout(env, old, now)) === "paid";
 }
 
 async function post({ request, env, data }) {
@@ -34,7 +35,7 @@ async function post({ request, env, data }) {
 
   const scope = scopeOf(booth);
   const line = await settleBooth(env, booth, now);
-  if (release) await giveUp(env, booth, release, now);
+  if (release && (await giveUp(env, booth, release, now))) return json({ ok: true, paid_checkout: release });
   const space = await room(env, booth, now);
   if (space.stop) return json({ ok: false, ...space.stop, venue_name: booth.venue_name }, 409);
   if (await lineFull(env, booth.id, { line_max: space.max, now: now.toISOString() })) return json({ ok: false, ...(await fullSays(env, booth, space, now)), venue_name: booth.venue_name }, 409);

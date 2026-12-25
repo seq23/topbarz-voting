@@ -10,7 +10,7 @@ let ctx, env, server, fake;
 test.before(async () => { ctx = await sharedEnv(); });
 test.after(async () => { await ctx.dispose(); });
 test.beforeEach(async () => {
-  fake = { calls: [], mail: [], expire: "ok" };
+  fake = { calls: [], mail: [], expire: "ok", sessions: {} };
   server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => { body += d; });
@@ -20,6 +20,7 @@ test.beforeEach(async () => {
       fake.calls.push({ url: req.url, key: req.headers["idempotency-key"], form: new URLSearchParams(body) });
       if (req.url === "/v1/checkout/sessions") return say(200, { id: "cs_test_1", url: "https://checkout.example.com/cs_test_1" });
       if (req.url === "/v1/checkout/sessions/cs_test_1/expire") return fake.expire === "ok" ? say(200, { status: "expired" }) : say(500, { error: {} });
+      if (req.url === "/v1/checkout/sessions/cs_test_1") return fake.sessions.cs_test_1 ? say(200, fake.sessions.cs_test_1) : say(500, { error: {} });
       say(404, { error: {} });
     });
   });
@@ -209,3 +210,100 @@ test("a line held by somebody still paying says about how long the hold lasts", 
   assert.ok(minutes >= 29 && minutes <= 36, `${full.message}`);
 });
 
+
+// Ten minutes (unpaid_minutes) is the longest an unpaid checkout keeps a place. Stripe's page lives longer, so it is closed there.
+const tenMinutesOn = () => age(env, "checkouts", ["held_at"], 11 * 60);
+const row = (id) => env.DB.prepare("SELECT * FROM checkouts WHERE id = ?1").bind(id).first();
+const asked = () => fake.calls.filter((c) => c.url.startsWith("/v1/checkout/sessions/"));
+const paidPage = (checkout) => ({ id: "cs_test_1", status: "complete", payment_status: "paid", livemode: false, currency: "usd", amount_total: checkout.price_cents, payment_intent: "pi_1", metadata: { checkout_id: checkout.id } });
+const holding = async (name, e) => {
+  const g = await guest(name, e);
+  const { checkout } = await g.open();
+  assert.equal((await g.pay(checkout.id)).body.next, "stripe");
+  return { ...g, checkout };
+};
+
+test("an unpaid checkout keeps its place for ten minutes, then Stripe's page is closed and the next guest gets in", async () => {
+  await lineMax(1);
+  const e = withStripe();
+  const a = await holding("a", e);
+  const b = await guest("b", e);
+  await age(env, "checkouts", ["held_at"], 9 * 60);
+  const early = await b.open();
+  assert.equal(early.error, "line_full");
+  assert.match(early.message, /about 1 minute\./, "nine minutes in, the place is one minute from free");
+  assert.equal(asked().length, 0);
+
+  await age(env, "checkouts", ["held_at"], 2 * 60);
+  assert.equal((await b.open()).ok, true);
+  assert.deepEqual(asked().map((c) => c.url), ["/v1/checkout/sessions/cs_test_1/expire"]);
+  const gone = await row(a.checkout.id);
+  assert.equal(gone.customer_email, null);
+  const late = await a.pay(a.checkout.id);
+  assert.equal(late.body.error, "checkout_expired", "the old page cannot take the place back");
+});
+
+test("a payment that lands as the page is being closed wins: the guest gets the code, once, and keeps the money paid", async () => {
+  await lineMax(1);
+  const e = withStripe();
+  const a = await holding("a", e);
+  fake.expire = "down"; // Stripe refuses to expire a page that has just been paid
+  fake.sessions.cs_test_1 = paidPage(a.checkout);
+  await tenMinutesOn();
+  assert.equal((await (await guest("b", e)).open()).error, "line_full", "the place is now a paid code");
+  assert.equal((await row(a.checkout.id)).state, "paid");
+  assert.equal(await count(env, "orders"), 1);
+  assert.equal(await count(env, "access_codes"), 1);
+  assert.equal(fake.calls.filter((c) => c.url === "/v1/refunds").length, 0);
+  assert.equal((await a.status(a.checkout.id)).code.state, "unused");
+});
+
+test("when Stripe cannot say, the place stays held and nothing is booked; it is asked again a minute later, not on every refresh", async () => {
+  await lineMax(1);
+  const e = withStripe();
+  const a = await holding("a", e);
+  fake.expire = "down";
+  await tenMinutesOn();
+  const b = await guest("b", e);
+  assert.equal((await b.open()).error, "line_full");
+  assert.equal((await b.open()).error, "line_full");
+  assert.equal(asked().length, 2, "one expire and one read, not a pair per refresh");
+  assert.equal((await row(a.checkout.id)).customer_email, a.email);
+  assert.equal(await count(env, "orders"), 0);
+
+  fake.expire = "ok";
+  await age(env, "checkouts", ["checked_at"], 61);
+  assert.equal((await b.open()).ok, true);
+});
+
+test("a page that says paid for another amount or another checkout is not booked", async () => {
+  await lineMax(1);
+  const e = withStripe();
+  const a = await holding("a", e);
+  fake.expire = "down";
+  fake.sessions.cs_test_1 = { ...paidPage(a.checkout), amount_total: 1 };
+  await tenMinutesOn();
+  const b = await guest("b", e);
+  assert.equal((await b.open()).error, "line_full");
+  assert.equal(await count(env, "orders"), 0);
+});
+
+test("Start again after the money has already arrived shows the code, not a second form", async () => {
+  const e = withStripe();
+  const a = await holding("a", e);
+  fake.expire = "down";
+  fake.sessions.cs_test_1 = paidPage(a.checkout);
+  const back = await a.again(a.checkout.id);
+  assert.equal(back.body.paid_checkout, a.checkout.id, JSON.stringify(back.body));
+  assert.equal(await count(env, "orders"), 1);
+});
+
+test("with no payment page yet the place is given up after the same ten minutes", async () => {
+  await lineMax(1);
+  const a = await guest("a");
+  await a.pay((await a.open()).checkout.id);
+  const b = await guest("b");
+  assert.equal((await b.open()).error, "line_full");
+  await tenMinutesOn();
+  assert.equal((await b.open()).ok, true);
+});

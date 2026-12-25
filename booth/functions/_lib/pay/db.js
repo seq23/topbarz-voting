@@ -73,8 +73,8 @@ export async function clearCheckoutPromo(env, id, { price_cents, price_source })
 const places = (booth, self, now) => `((SELECT COUNT(*) FROM access_codes a WHERE a.booth_id = ${booth} AND a.state IN ('unused', 'door_opened', 'active'))
   + (SELECT COUNT(*) FROM checkouts h WHERE h.booth_id = ${booth} AND h.id != ${self} AND h.state = 'open' AND h.customer_name IS NOT NULL AND h.expires_at > ${now}))`;
 
-export async function firstHoldEnds(env, booth_id, now) {
-  const row = await env.DB.prepare("SELECT MIN(expires_at) AS at FROM checkouts WHERE booth_id = ?1 AND state = 'open' AND customer_name IS NOT NULL AND expires_at > ?2").bind(booth_id, now).first();
+export async function firstHoldTaken(env, booth_id, now) {
+  const row = await env.DB.prepare("SELECT MIN(held_at) AS at FROM checkouts WHERE booth_id = ?1 AND state = 'open' AND customer_name IS NOT NULL AND expires_at > ?2").bind(booth_id, now).first();
   return row.at;
 }
 
@@ -83,20 +83,36 @@ export async function lineFull(env, booth_id, { line_max, now }) {
   return Number(row.n) >= line_max;
 }
 
+// Unpaid places older than the hold, oldest first, that Stripe has not just been asked about.
+export async function staleHolds(env, booth_id, { now, held_before, checked_before, limit }) {
+  const res = await env.DB.prepare(
+    `SELECT * FROM checkouts WHERE booth_id = ?1 AND state = 'open' AND customer_name IS NOT NULL AND expires_at > ?2 AND held_at <= ?3
+       AND (checked_at IS NULL OR checked_at <= ?4) ORDER BY held_at LIMIT ?5`,
+  ).bind(booth_id, now, held_before, checked_before, limit).all();
+  return res.results || [];
+}
+
+export async function claimHoldCheck(env, id, { now, checked_before }) {
+  const r = await env.DB.prepare("UPDATE checkouts SET checked_at = ?2 WHERE id = ?1 AND state = 'open' AND (checked_at IS NULL OR checked_at <= ?3)").bind(id, now, checked_before).run();
+  return r.meta.changes === 1;
+}
+
 // Going on to pay takes a place in the line, and it is counted and taken in one statement: two people cannot both get the last one.
-// The place is held until hold_until. It never moves once a Stripe page exists, so a second tap asks Stripe for that same page.
+// The Stripe page ends at hold_until and never moves once it exists, so a second tap asks Stripe for that same page. The place
+// itself is counted from held_at, and _lib/pay/hold.js closes it after unpaid_minutes.
 export async function setCheckoutCustomer(env, id, { name, email, consents, terms_version, line_max, now, hold_floor, hold_until }) {
   const r = await env.DB.prepare(
-    `UPDATE checkouts SET released_at = NULL, customer_name = ?2, customer_email = ?3, consents = ?4, terms_version = ?9, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
-     WHERE id = ?1 AND state = 'open' AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5
+    `UPDATE checkouts SET released_at = NULL, held_at = COALESCE(held_at, ?6), customer_name = ?2, customer_email = ?3, consents = ?4, terms_version = ?9, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
+     WHERE id = ?1 AND state = 'open' AND expires_at > ?6 AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5
        AND (price_source != 'promo' OR ${usable("checkouts.promo_code", "checkouts.id", "?6")})`,
   ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until, terms_version).run();
   return r.meta.changes === 1;
 }
 
-// The place is given up: without these three the checkout cannot be paid here again. Never called while a Stripe page could still take money.
+// The place is given up and the checkout ends now: it cannot be paid again, and a new page starts a new one. Never called while
+// a Stripe page could still take money.
 export async function releaseCheckout(env, id, now) {
-  await env.DB.prepare("UPDATE checkouts SET released_at = ?2, customer_name = NULL, customer_email = NULL, consents = NULL WHERE id = ?1 AND state = 'open'").bind(id, now).run();
+  await env.DB.prepare("UPDATE checkouts SET released_at = ?2, expires_at = ?2, customer_name = NULL, customer_email = NULL, consents = NULL WHERE id = ?1 AND state = 'open'").bind(id, now).run();
 }
 
 export async function setCheckoutStripe(env, id, stripe_session_id) {

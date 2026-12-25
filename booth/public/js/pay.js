@@ -169,6 +169,7 @@ const known = q.get("checkout");
 if (known) watch(known);
 else {
   const o = await post("/api/checkout/open", { booth: slug, ...(q.get("release") ? { release: q.get("release") } : {}) });
-  if (!o.ok) stopped(o.message || (o.status === 0 ? "No internet. Try again." : "The pay page did not open. Try again."), o.venue_name);
+  if (o.paid_checkout) location.replace(`/pay/${slug}?${new URLSearchParams({ checkout: o.paid_checkout, ...(here ? { here: "1" } : {}), paid: "1" })}`);
+  else if (!o.ok) stopped(o.message || (o.status === 0 ? "No internet. Try again." : "The pay page did not open. Try again."), o.venue_name);
   else form(o);
 }

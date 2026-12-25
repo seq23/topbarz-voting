@@ -97,6 +97,9 @@ async function openBar(page) {
   await page.getByLabel("Password", { exact: true }).fill(OWNER.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/venue$/);
+  // The bar's iPad is on. A booth that was closed or went silent (as an earlier journey leaves it) takes no payment.
+  const ipad = await page.context().newPage();
+  await Promise.all([ipad.waitForResponse((r) => r.url().endsWith("/api/device/heartbeat") && r.ok()), ipad.goto(`/booth/${booth}?screen=door`)]);
 }
 
 const live = async (page) => (await page.request.get("/api/venue/live")).json();

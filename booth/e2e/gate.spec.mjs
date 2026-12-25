@@ -23,7 +23,14 @@ test("a guest whose link will not open gets a plain page that says what to do, n
         expect(res.status()).toBe(401);
         await expect(page).not.toHaveURL(/\/login/);
         await expect(page.getByRole("heading")).toBeVisible();
-        await expect(page.getByText(/ask the bar staff/)).toBeVisible();
+        // A song link is the one thing the bar staff cannot fetch: it sends the singer to the lost-song page instead.
+        if (name === "song") {
+          await expect(page.getByText(/Open the full link you were given again/)).toBeVisible();
+          await expect(page.getByText(/bar staff/)).toHaveCount(0);
+          const lost = page.getByRole("link", { name: "Lost your song?" });
+          await expect(lost).toHaveAttribute("href", "/lost");
+          expect((await lost.boundingBox()).height).toBeGreaterThanOrEqual(44);
+        } else await expect(page.getByText(/ask the bar staff/)).toBeVisible();
         await expect(page.locator("input")).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
         expect((await page.getByRole("link", { name: "Booth staff: sign in" }).boundingBox()).height).toBeGreaterThanOrEqual(44);

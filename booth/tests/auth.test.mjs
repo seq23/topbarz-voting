@@ -51,7 +51,11 @@ test("a guest link with no proof, a run-out pass or another thing's pass gets a 
     }
     const info = await send(env, { path: `/s/${"0".repeat(64)}/info` });
     assert.equal(info.status, 401);
-    assert.match(info.body.message, /Scan the code on the booth screen again/);
+    assert.equal(info.body.message, "This song link has run out, or it is not complete. Open the full link you were given again.");
+    const dead = await send(env, { path: `/s/${"0".repeat(64)}` });
+    assert.match(dead.text, /<a href="\/lost">Lost your song\?<\/a>/, "a dead song link offers the way back");
+    assert.doesNotMatch(dead.text, /bar staff/, "the bar staff cannot fetch a song link");
+    for (const path of ["/pay/sample", "/vote/abc"]) assert.doesNotMatch((await send(env, { path })).text, /href="\/lost"/, path);
     for (const path of ["/api/state?booth=sample", "/api/checkout/status?checkout=x"]) assert.match((await send(env, { path })).body.message, /Scan the code on the booth screen again/, path);
     assert.equal((await send(env, { path: "/api/device/heartbeat", method: "POST" })).body.message, "sign in first", "a staff route keeps its own words");
     // Nothing widened: the booth and staff pages still ask for the password.

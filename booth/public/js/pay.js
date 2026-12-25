@@ -88,6 +88,7 @@ function form(o) {
     if (o.kept.promoUsed !== undefined) promo.dataset.used = o.kept.promoUsed;
   }
   const applyPromo = async () => {
+    if (!promo.value.trim()) { say("Type your promo code, then tap Apply."); promo.focus(); return false; }
     say("");
     const r = await post("/api/checkout/promo", { checkout: o.checkout.id, code: promo.value });
     if (!r.ok) { say(r.message || "That promo code did not work."); return false; }

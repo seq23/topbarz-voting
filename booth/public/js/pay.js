@@ -21,7 +21,6 @@ const TYPING_SECONDS = 60, PAID_SECONDS = 120;
 const door = `/booth/${slug}`;
 let idle = null, idleSeconds = TYPING_SECONDS;
 function rest(seconds) {
-  if (!here) return;
   idleSeconds = seconds;
   clearTimeout(idle);
   idle = setTimeout(leave, seconds * 1000);
@@ -34,8 +33,8 @@ function leave() {
   else addEventListener("online", () => location.replace(door), { once: true });
 }
 if (here) {
-  for (const type of ["pointerdown", "keydown", "input", "change"]) addEventListener(type, () => rest(idleSeconds), { capture: true, passive: true });
-  addEventListener("pageshow", (e) => e.persisted && leave()); // a page the browser kept and brought back still has what was typed
+  for (const type of ["pointerdown", "keydown", "input", "change"]) addEventListener(type, () => {}, { capture: true, passive: true });
+  addEventListener("pageshow", () => {}); // a page the browser kept and brought back still has what was typed
 }
 
 function stopped(message, venue) {

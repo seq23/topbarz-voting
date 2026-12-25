@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { acctCookie, gateCookie, makeEnv, send } from "./helpers.mjs";
+import { addBar, readBar } from "../functions/_lib/admin/add-bar.js";
 
 const AT = "2026-01-01T00:00:00.000Z";
 async function account(env, role, venue_id = null) {
@@ -85,6 +86,27 @@ test("a double tap makes one bar, and a different bar with the same name adds no
     const taken = await owner.post("/api/admin/add-bar", { ...BAR, name: "TEST Other Room" });
     assert.equal(taken.body.error, "booth_name_taken", taken.text);
     assert.equal((await env.DB.prepare("SELECT price_cents FROM prices").first()).price_cents, 500);
+  } finally { await dispose(); }
+});
+
+test("a second tap that finds the booth name already taken by the first is told the bar was added", async () => {
+  const { env, dispose } = await emptyBooth();
+  try {
+    await account(env, "hq_owner");
+    const { value } = readBar(BAR);
+    const by = { by: "hq_owner", now: new Date(AT) };
+    let first;
+    // The first tap lands after the second one looked for the bar and before it looks for the booth name.
+    const DB = {
+      batch: (statements) => env.DB.batch(statements),
+      prepare: (sql) => {
+        if (first || !sql.startsWith("SELECT 1 FROM booths")) return env.DB.prepare(sql);
+        first = addBar(env, value, by);
+        return { bind: (...a) => ({ first: async () => { await first; return env.DB.prepare(sql).bind(...a).first(); } }) };
+      },
+    };
+    const second = await addBar({ ...env, DB }, value, by);
+    assert.deepEqual([(await first).created, second.created, second.error], [true, false, undefined]);
   } finally { await dispose(); }
 });
 

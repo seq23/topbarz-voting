@@ -315,6 +315,11 @@ html[data-mode="live"] .tag-test { display: none; }
 .venue-logo { display: block; margin: var(--space-4) auto 0; max-width: min(200px, 60vw); max-height: 72px; object-fit: contain; }
 .v-check { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
 
+/* The pay page on the booth's iPad, asking before it forgets a guest. */
+.still-there { width: min(30rem, calc(100vw - 32px)); padding: var(--space-6); border: 2px solid var(--color-rule); border-radius: 24px; background: var(--color-paper-2); color: var(--color-ink); text-align: center; }
+.still-there[open] { display: grid; gap: var(--space-4); }
+.still-there::backdrop { background: rgb(0 0 0 / 0.8); }
+
 /* Who is next at a booth, on the bar's dashboard and Headquarters. */
 .line-card, .line-undo { display: grid; gap: var(--space-3); justify-items: start; min-width: 0; }
 .line-next { font-size: var(--text-label); font-weight: 700; overflow-wrap: anywhere; }

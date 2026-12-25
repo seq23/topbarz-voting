@@ -32,15 +32,65 @@ const payHere = async (page) => {
 test("the booth iPad forgets a half-filled form a minute after the last touch", async ({ page }) => {
   await payHere(page);
   await page.getByLabel("First name").fill("Dee");
-  await page.clock.fastForward(45_000);
+  await page.clock.fastForward(40_000);
   await page.getByLabel("Email").fill("dee@example.invalid"); // still here: the minute starts again
-  await page.clock.fastForward(45_000);
+  await page.clock.fastForward(40_000);
   await expect(page.getByLabel("First name")).toHaveValue("Dee");
   await page.clock.fastForward(20_000);
   await expect(page).toHaveURL(door);
   await page.locator("[data-action=pay-here]").click();
   await expect(page.getByLabel("First name")).toHaveValue("");
   await expect(page.getByLabel("Email")).toHaveValue("");
+});
+
+const asked = (page) => page.getByRole("alertdialog", { name: "Still there?" });
+
+test("the booth iPad asks before it forgets, and a tap keeps everything", async ({ page }, info) => {
+  await payHere(page);
+  await page.getByLabel("First name").fill("Dee");
+  await page.clock.fastForward(40_000);
+  await expect(asked(page)).toHaveCount(0);
+  await page.clock.fastForward(6_000);
+  await expect(asked(page)).toContainText("This screen clears in 15 seconds.");
+  await pictures(page, info, "still-there");
+  await page.getByRole("button", { name: "Yes, keep going" }).click();
+  await expect(asked(page)).toHaveCount(0);
+  await page.clock.fastForward(40_000); // 86 seconds since the name was typed: only the tap can have kept it
+  await expect(page.getByLabel("First name")).toHaveValue("Dee");
+  await expect(asked(page)).toHaveCount(0);
+  await page.clock.fastForward(6_000);
+  await expect(asked(page)).toBeVisible();
+  // A tap anywhere counts, and it does not press whatever is under the prompt.
+  let sent = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/api/checkout/pay")) sent += 1; });
+  const under = await page.locator(".pay-form button[type=submit]").boundingBox();
+  await page.mouse.click(under.x + under.width / 2, under.y + under.height / 2);
+  await expect(asked(page)).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(sent).toBe(0);
+  await page.clock.fastForward(46_000);
+  await expect(asked(page)).toBeVisible();
+  await page.clock.fastForward(16_000); // asked and not answered
+  await expect(page).toHaveURL(door);
+});
+
+test("the booth iPad asks on the code screen too, 15 seconds before its two minutes", async ({ page }) => {
+  await payHere(page);
+  await fillPay(page, { name: "Dee", promo: "FREETEST" });
+  await page.getByRole("button", { name: "Get my code, free" }).click();
+  await expect(page.locator("[data-code]")).toHaveText(/^\d{4}$/);
+  const code = (await page.locator("[data-code]").textContent()).trim();
+  await page.clock.fastForward(100_000);
+  await expect(asked(page)).toHaveCount(0);
+  await page.clock.fastForward(6_000);
+  await expect(asked(page)).toBeVisible();
+  await page.getByRole("button", { name: "Yes, keep going" }).click();
+  await expect(page.locator("[data-code]")).toHaveText(code);
+  // Give the place back, so the tests after this one find the booth free.
+  await page.getByRole("button", { name: "Enter the booth" }).click();
+  await expect(page.getByRole("heading", { name: "WELCOME, DEE" })).toBeVisible({ timeout: 15000 });
+  await page.locator("[data-action=leave]").click();
+  await expect(page.locator("[data-action=code]")).toBeVisible({ timeout: 15000 });
 });
 
 test("the booth iPad leaves the card screen a minute after the last touch", async ({ page }) => {
@@ -104,6 +154,8 @@ test("a guest's own phone keeps what they typed however long they take", async (
   await page.clock.install();
   await signIn(page, `/pay/${booth}`);
   await page.getByLabel("First name").fill("Dee");
+  await page.clock.fastForward(46_000);
+  await expect(asked(page)).toHaveCount(0); // nothing to ask on a phone
   await page.clock.fastForward(600_000);
   await expect(page.getByLabel("First name")).toHaveValue("Dee");
   await expect(page).toHaveURL(new RegExp(`/pay/${booth}$`));
@@ -122,6 +174,7 @@ test("with no internet the iPad still wipes the form, and goes to the door when 
   await context.setOffline(true);
   await page.clock.fastForward(61_000);
   await expect(page.getByRole("link", { name: "Back to the door" })).toBeVisible();
+  await expect(asked(page)).toHaveCount(0); // the wiped screen is not left behind a question
   await expect(page.getByLabel("First name")).toHaveCount(0);
   await pictures(page, info, "offline");
   await context.setOffline(false);

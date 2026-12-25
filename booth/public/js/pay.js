@@ -18,12 +18,14 @@ if (here) import("/js/heartbeat.js").catch(() => {});
 // The booth's iPad is shared, so a screen there that nobody touches goes back to the door: the next guest never sees the last
 // one's name, email or door code. A guest's own phone never does. Typing screens get one minute, screens after paying two.
 // Somebody still reading is asked first, so they are not wiped mid-sentence.
-const TYPING_SECONDS = 60, PAID_SECONDS = 120, WARN_SECONDS = 15;
+const TYPING_SECONDS = 60, PAID_SECONDS = 120, WARN_SECONDS = 15, READING_SECONDS = 300;
 const door = `/booth/${slug}`;
-let idle = null, warn = null, stillThere = null, idleSeconds = TYPING_SECONDS;
+let idle = null, warn = null, stillThere = null, idleSeconds = TYPING_SECONDS, reading = null;
 function clock(seconds) {
   clearTimeout(idle);
   clearTimeout(warn);
+  // The wait stops while the Terms are open. A panel nobody touches still closes in the end, and the usual wait starts.
+  if (reading) return void (idle = setTimeout(shut, READING_SECONDS * 1000));
   idle = setTimeout(leave, seconds * 1000);
   warn = setTimeout(ask, (seconds - WARN_SECONDS) * 1000);
 }
@@ -31,6 +33,8 @@ function rest(seconds) {
   if (!here) return;
   idleSeconds = seconds;
   stillThere?.close(); // a new screen is not the one that was asked about
+  reading?.remove();
+  reading = null;
   clock(seconds);
 }
 function ask() {
@@ -44,16 +48,48 @@ function ask() {
   document.body.append(stillThere); // beside the page, not in it: a code screen redraws itself while the line moves
   stillThere.showModal();
 }
+function shut() {
+  if (!reading) return;
+  reading.remove();
+  reading = null;
+  clock(idleSeconds);
+}
+// On the shared iPad a new tab would strand the next guest, so Terms, Refunds and Privacy open over this page.
+async function read(path, name) {
+  const text = h("div", { class: "policy-text" }, h("p", { class: "muted", role: "status" }, "Opening\u2026"));
+  reading = h("dialog", { class: "policy-panel", "aria-label": name, onclose: shut }, text, h("button", { class: "btn btn-huge", type: "button", onclick: shut }, "Close"));
+  document.body.append(reading);
+  reading.showModal();
+  clock(idleSeconds);
+  try {
+    const page = await fetch(path);
+    if (!page.ok) throw new Error(String(page.status));
+    const words = [...new DOMParser().parseFromString(await page.text(), "text/html").querySelectorAll("main.shell > :not(h1, .tap-link)")];
+    if (!words.length) throw new Error("empty");
+    for (const link of words.flatMap((el) => [...el.querySelectorAll("a")])) link.replaceWith(link.textContent); // a link would take the iPad away
+    text.replaceChildren(...words);
+  } catch {
+    text.replaceChildren(h("p", { class: "form-error", role: "alert" }, "This did not open. Tap Close and try again."));
+  }
+}
 function leave() {
   clearTimeout(idle);
   clearTimeout(warn);
   stillThere?.close();
+  reading?.remove();
+  reading = null;
   stopWatching?.();
   draw(title("Top Barz booth"), h("a", { class: "btn btn-huge", href: door }, "Back to the door")); // wiped first: with no internet the door may not load
   if (navigator.onLine) location.replace(door); // replace: going back never brings the last guest's page up again
   else addEventListener("online", () => location.replace(door), { once: true });
 }
 if (here) {
+  addEventListener("click", (e) => {
+    const link = e.target.closest("[data-policies] a");
+    if (!link) return;
+    e.preventDefault();
+    read(link.getAttribute("href"), link.textContent);
+  });
   for (const type of ["pointerdown", "keydown", "input", "change"]) addEventListener(type, () => clock(idleSeconds), { capture: true, passive: true });
   addEventListener("pageshow", (e) => e.persisted && leave()); // a page the browser kept and brought back still has what was typed
 }

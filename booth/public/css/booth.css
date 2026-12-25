@@ -324,6 +324,12 @@ html[data-mode="live"] .tag-test { display: none; }
 .still-there[open] { display: grid; gap: var(--space-4); }
 .still-there::backdrop { background: rgb(0 0 0 / 0.8); }
 
+/* Terms, Refunds and Privacy on the booth's iPad: the words scroll, Close stays in view. */
+.policy-panel { width: min(40rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: var(--space-6); border: 2px solid var(--color-rule); border-radius: 24px; background: var(--color-paper-2); color: var(--color-ink); text-align: center; }
+.policy-panel[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--space-4); }
+.policy-panel::backdrop { background: rgb(0 0 0 / 0.8); }
+.policy-text { display: grid; align-content: start; gap: var(--space-3); overflow-y: auto; overscroll-behavior: contain; text-align: left; overflow-wrap: anywhere; }
+
 /* Who is next at a booth, on the bar's dashboard and Headquarters. */
 .line-card, .line-undo { display: grid; gap: var(--space-3); justify-items: start; min-width: 0; }
 .line-next { font-size: var(--text-label); font-weight: 700; overflow-wrap: anywhere; }

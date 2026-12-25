@@ -29,6 +29,12 @@ const run = (...args) => {
   if (r.status !== 0) throw new Error(`setup failed: ${r.stderr || r.stdout}`);
 };
 const sql = (command) => run("npx", "wrangler", "d1", "execute", "topbarz-booth", "--local", "--command", command);
+// Reads the server's own records back: the first row of one query.
+const query = (command) => {
+  const r = spawnSync("npx", ["wrangler", "d1", "execute", "topbarz-booth", "--local", "--json", "--command", command], { cwd: ROOT, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`read failed: ${r.stderr || r.stdout}`);
+  return JSON.parse(r.stdout)[0].results[0];
+};
 
 // Codes and part-paid orders left by earlier journeys hold places in the booth's line of ten: a later guest would be told it is full.
 const emptyLine = () => {
@@ -243,7 +249,8 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
   expect(mails.length, "nothing has gone before the song is saved").toBe(0);
   holding = false;
   for (const route of held.splice(0)) await route.continue();
-  await expect(saving).toHaveText(`Sent to ${email}.`, { timeout: 30000 });
+  // The booth's screen never repeats the whole address: the next person in line can read it.
+  await expect(saving).toHaveText(`Sent to ${email[0]}•••@${email.split("@")[1]}.`, { timeout: 30000 });
   await shot(page, info, "booth-send-sent", saving, { kiosk: true });
   await expect.poll(() => mails.filter((m) => m.to.includes(email)).length).toBeGreaterThan(0);
   const songUrl = await page.locator("[data-song-url]").getAttribute("data-song-url");
@@ -291,11 +298,46 @@ test("guest in the booth: three takes, keeps one, the song plays its real length
   await shot(lost, info, "lost-songs", lost.getByRole("link", { name: "Play or download" }));
   const link = await lost.getByRole("link", { name: "Play or download" }).first().getAttribute("href");
 
+  // Delete. What a screen says is not proof, so the server is read before and after.
+  const songId = new URL(songUrl, origin).pathname.split("/")[2];
+  const serves = async () => {
+    const codes = [];
+    for (const part of ["", "/info", "/audio"]) codes.push((await phone.request.get(`${origin}/s/${songId}${part}`)).status());
+    return codes;
+  };
+  const records = () => query(`SELECT
+    (SELECT COUNT(*) FROM orders WHERE lower(customer_email) = '${email}') AS orders_with_email,
+    (SELECT COUNT(*) FROM checkouts WHERE lower(customer_email) = '${email}') AS checkouts_with_email,
+    (SELECT COUNT(*) FROM contest_entries WHERE song_id = '${songId}') AS entries,
+    (SELECT COUNT(*) FROM songs g JOIN takes t ON t.id = g.take_id WHERE g.id = '${songId}' AND g.deleted_at IS NULL AND t.mix_key IS NOT NULL) AS playable`);
+  expect(await serves(), "the song page, its words and its audio are served before deletion").toEqual([200, 200, 200]);
+  const before = records();
+  expect(before.orders_with_email).toBeGreaterThan(0);
+  expect(before.entries).toBeGreaterThan(0);
+  expect(before.playable).toBe(1);
+
+  // The guest's phone never signed in, so it proves the address again and only then sees the delete button.
   await phone.goto(here(new URL(link, origin).href));
   await phone.getByRole("link", { name: "Delete my song and details" }).click();
+  await shot(phone, info, "delete-sign-in", phone.getByRole("heading", { name: "Delete your details" }));
+  sql("DELETE FROM lost_codes"); // the three sizes share one network's hourly limit on codes
+  mails.length = 0;
+  await phone.getByLabel("Email").fill(email);
+  await phone.getByRole("button", { name: "Send my code" }).click();
+  await expect.poll(() => mails.filter((m) => m.subject === "TEST: Your Top Barz code").length).toBe(1);
+  await phone.getByLabel("6-digit code").fill(mails.find((m) => m.subject === "TEST: Your Top Barz code").text.match(/code is (\d{6})/)[1]);
+  await phone.getByRole("button", { name: "Open my songs" }).click();
+  await shot(phone, info, "delete-my-songs", phone.getByRole("button", { name: "Delete my song and details" }));
+  await phone.getByRole("button", { name: "Delete my song and details" }).click();
   await shot(phone, info, "delete-ask", phone.getByRole("button", { name: "Yes, delete it all" }));
   await phone.getByRole("button", { name: "Yes, delete it all" }).click();
   await shot(phone, info, "deleted", phone.getByRole("heading", { name: "Deleted" }));
+
+  expect(await serves(), "nothing of the song is served after deletion").toEqual([404, 404, 404]);
+  expect(records()).toEqual({ orders_with_email: 0, checkouts_with_email: 0, entries: 0, playable: 0 });
+  const after = await ok(await lost.request.get("/api/lost/songs"));
+  expect(after.songs, "a phone that proved the address earlier finds nothing").toEqual([]);
+  expect(after.anything).toBe(false);
   await phone.goto(here(songUrl));
   await expect(phone.locator("audio")).toHaveCount(0);
   await Promise.all([phone, voter, lost, bar].map((p) => p.context().close()));

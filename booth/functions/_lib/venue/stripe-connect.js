@@ -15,7 +15,10 @@ export async function readAccountState(env, account_id) {
   return r.ok && r.body.id === account_id ? stateOf(r.body) : null;
 }
 
-export async function createAccount(env, venue_id) {
+// { id } or, when there is none, { refused } with what Stripe said (a 4xx: most likely Connect is not switched on in our own Stripe
+// account) or null when it did not answer. The key names the hour: a double tap is one account, and a refusal Stripe remembers for
+// a day does not outlive the hour it was fixed in.
+export async function createAccount(env, venue_id, now = new Date()) {
   const form = new URLSearchParams({
     "controller[stripe_dashboard][type]": "express",
     "controller[fees][payer]": "application",
@@ -23,8 +26,10 @@ export async function createAccount(env, venue_id) {
     "capabilities[transfers][requested]": "true",
     "metadata[venue_id]": venue_id,
   });
-  const r = await stripeRequest(env, "POST", "/v1/accounts", { form, idempotencyKey: `booth-connect-${venue_id}` }); // the same tap twice is one account
-  return r.ok && typeof r.body.id === "string" ? r.body.id : null;
+  const r = await stripeRequest(env, "POST", "/v1/accounts", { form, idempotencyKey: `booth-connect-${venue_id}-${now.toISOString().slice(0, 13)}` });
+  if (r.ok && typeof r.body.id === "string") return { id: r.body.id };
+  const said = r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 409;
+  return { refused: said ? String(r.body?.error?.message || `status ${r.status}`).slice(0, 300) : null };
 }
 
 // A setup link works once and for a few minutes, so it is made on the press and handed only to the signed-in owner, never emailed.

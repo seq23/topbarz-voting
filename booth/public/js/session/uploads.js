@@ -68,7 +68,7 @@ async function pump() {
         status = (await fetch(`/api/session/takes/upload?session=${row.session}&take=${row.take}&part=${row.part}`, { method: "PUT", body: row.wav, headers: { "content-type": "audio/wav" } })).status;
       } catch { /* no internet */ }
       if (status === 200) await drop(row.key);
-      else if ([400, 404, 413].includes(status)) { // it can never be accepted: stop asking, keep it a day for the team
+      else if ([400, 404, 409, 413].includes(status)) { // it can never be accepted: stop asking, keep it a day for the team
         await put({ ...row, refused: status });
       } else {
         const now = Date.now(), stopped = now - (row.failing_since || now) >= DAY;

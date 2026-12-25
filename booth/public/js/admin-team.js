@@ -18,12 +18,13 @@ function showLink(box, link) {
 
 function inviteForm(r, draw) {
   const role = h("select", { name: "role", "aria-label": "Role" }, roleOptions(r, "hq_viewer"));
-  const venue = h("select", { name: "venue", "aria-label": "Bar", hidden: true }, venueOptions(r));
+  const venue = h("select", { name: "venue", "aria-label": "Bar" }, venueOptions(r));
+  const venueField = h("label", { class: "a-field", hidden: true }, "Bar", venue); // hidden whole: no "Bar" heading over nothing
   const name = h("input", { name: "name", type: "text", maxlength: "80", autocomplete: "off", required: true });
   const email = h("input", { name: "email", type: "email", maxlength: "254", autocomplete: "off", required: true });
   const words = h("p", { class: "a-soft", "data-role-words": "" });
   const linkBox = h("div", { "data-link": "" });
-  const sync = () => { venue.hidden = !role.value.startsWith("venue_"); words.textContent = r.roles.find((x) => x.id === role.value).words; };
+  const sync = () => { venueField.hidden = !role.value.startsWith("venue_"); words.textContent = r.roles.find((x) => x.id === role.value).words; };
   role.addEventListener("change", sync);
   sync();
   const form = h("form", { class: "a-stack", "data-invite": "", onsubmit: async (e) => {
@@ -33,7 +34,7 @@ function inviteForm(r, draw) {
     if (res.ok) { name.value = ""; email.value = ""; if (res.link) showLink(linkBox, res.link); await draw(); }
   } },
   h("h3", {}, "Invite someone"),
-  h("div", { class: "a-row" }, h("label", { class: "a-field" }, "Name", name), h("label", { class: "a-field" }, "Email", email), h("label", { class: "a-field" }, "Role", role), h("label", { class: "a-field", hidden: false }, "Bar", venue)),
+  h("div", { class: "a-row" }, h("label", { class: "a-field" }, "Name", name), h("label", { class: "a-field" }, "Email", email), h("label", { class: "a-field" }, "Role", role), venueField),
   words,
   h("div", { class: "a-row" }, h("button", { class: "btn btn-small", type: "submit" }, "Send invite")),
   linkBox);

@@ -12,12 +12,8 @@ name: journeys
 # The tool is pinned to seq-bin PR #429's commit (the scroll check, SCROLL_JUMP and WALK_ERROR) because it has not
 # landed yet. After it lands, change BOTH the `uses:` ref and `tool_ref` of each job to the seq-bin tag or sha that has it.
 on:
+  # EVERY pull request, with no `paths` filter: a change to the site is what the walk exists to catch.
   pull_request:
-    paths:
-      - journeys.json
-      - journeys-local.json
-      - scripts/walk-server.mjs
-      - .github/workflows/journeys.yml
   schedule:
     - cron: "23 9 * * 1" # Monday 03:23 Central: a weekly walk
   workflow_dispatch:

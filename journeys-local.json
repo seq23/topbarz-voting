@@ -32,10 +32,11 @@
         { "go": "/" },
         { "see": "Ben Walker" },
         { "fill": { "Find a song by artist": "Ben" } },
-        { "see": "Ben Walker" },
+        { "see": "1 song of 4 matches." },
+        { "see": "Showing songs in a fresh shuffle. Ben Walker 0:00 / 0:01 1 0 Share The prize" },
         { "fill": { "Find a song by artist": "" } },
         { "tap": "button=Top Voted" },
-        { "see": "Dee Walker" }
+        { "see": "Showing the most-voted songs first. Dee Walker 0:00 / 0:01 3 0 Share Cy Walker" }
       ]
     },
     {

@@ -13,6 +13,7 @@
         { "go": "/" },
         { "see": "JUMP IN THE BOOTH" },
         { "tap": "button=Top Voted" },
+        { "see": "Showing the most-voted songs first." },
         { "go": "/privacy" },
         { "see": "Privacy note" },
         { "go": "/holiday-rules" },

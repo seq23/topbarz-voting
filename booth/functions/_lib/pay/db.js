@@ -70,7 +70,7 @@ export async function clearCheckoutPromo(env, id, { price_cents, price_source })
 }
 
 // Places taken at one booth: everyone with a code who has not finished, plus every other checkout that has gone on to pay and can still do it.
-const places = (booth, self, now) => `((SELECT COUNT(*) FROM access_codes a WHERE a.booth_id = ${booth} AND a.state IN ('unused', 'door_opened', 'active'))
+const places = (booth, self, now) => `((SELECT COUNT(*) FROM access_codes a WHERE a.booth_id = ${booth} AND a.state IN ('unused', 'door_opened', 'active') AND a.skipped_at IS NULL)
   + (SELECT COUNT(*) FROM checkouts h WHERE h.booth_id = ${booth} AND h.id != ${self} AND h.state = 'open' AND h.customer_name IS NOT NULL AND h.expires_at > ${now}))`;
 
 export async function firstHoldTaken(env, booth_id, now) {
@@ -126,7 +126,7 @@ export async function noteStripeEvent(env, { id, type, now }) {
 export async function orderWithCode(env, order_id) {
   return env.DB.prepare(
     `SELECT o.id, o.booth_id, o.venue_id, o.price_cents, o.payment_kind, o.status, o.stripe_session_id, o.customer_name,
-            c.id AS code_id, c.code, c.state AS code_state, c.expires_at AS code_expires_at, c.created_at AS code_created_at
+            c.id AS code_id, c.code, c.state AS code_state, c.expires_at AS code_expires_at, c.created_at AS code_created_at, c.skipped_at AS code_skipped_at
      FROM orders o JOIN access_codes c ON c.order_id = o.id WHERE o.id = ?1`,
   ).bind(order_id).first();
 }

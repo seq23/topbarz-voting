@@ -34,7 +34,7 @@ async function get({ request, env, data }) {
     remedy: { made_good: Boolean(remedy?.made_good), can_refund: Boolean(remedy?.made_good && remedy.can_refund), can_replace: await canReplace(env, checkout.order_id, await replacementCutoff(env, booth, now)) },
     booth_down: line.broken,
     refunds: (await refundsOf(env, checkout.order_id)).map(publicRefund),
-    code: { value: order.code, state: order.code_state, expires_at: order.code_expires_at, people_ahead: before, wait_minutes: await waitMinutes(env, booth, before), busy: Boolean(line.inside) },
+    code: { value: order.code, state: order.code_state, expires_at: order.code_expires_at, passed_over: order.code_state === "unused" && Boolean(order.code_skipped_at), people_ahead: before, wait_minutes: await waitMinutes(env, booth, before), busy: Boolean(line.inside) },
   });
 }
 

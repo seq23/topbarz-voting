@@ -2,7 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { team } from "./admin-kit.mjs";
+import { send } from "./helpers.mjs";
 import { age, count, customer, sharedEnv } from "./journey.mjs";
+import { account, as, OTHER } from "./venue-facts.mjs";
 
 const KEY = ["sk", "test", "x"].join("_");
 let ctx, env, server, fake;
@@ -306,4 +309,105 @@ test("with no payment page yet the place is given up after the same ten minutes"
   assert.equal((await b.open()).error, "line_full");
   await tenMinutesOn();
   assert.equal((await b.open()).ok, true);
+});
+
+// "Not here, next guest": the first guest in line has left the bar.
+const boothLine = async (bar) => (await bar.get("/api/venue/live?view=live")).body.booths.find((b) => b.slug === "sample").line;
+const press = (who, path, code_id, extra = {}) => who.post(path, { booth: "sample", code_id, ...extra });
+const skippedCodes = () => count(env, "access_codes", "skipped_at IS NOT NULL");
+const twoWaiting = async () => {
+  const [a, b] = [await guest("a"), await guest("b")];
+  const one = await a.buy({ email: a.email });
+  const two = await b.buy({ email: b.email });
+  return { a, b, one, two, t: await team(env) };
+};
+
+test("the bar passes over a guest who left: one press, the next guest is up, the code is not spent and no money moves", async () => {
+  await lineMax(2);
+  const { a, one, two, t } = await twoWaiting();
+  const c = await guest("c");
+  assert.equal((await c.open()).error, "line_full");
+
+  const before = await boothLine(t.bar);
+  assert.equal(before.waiting, 2);
+  assert.equal(before.next.ending, one.code.slice(-2));
+  assert.doesNotMatch(JSON.stringify(before), new RegExp(`"${one.code}"|"${two.code}"`), "the whole code opens the door and is never sent to the bar");
+
+  const done = await press(t.bar, "/api/venue/line", before.next.id);
+  assert.equal(done.status, 200, done.text);
+  assert.equal(done.body.line.next.ending, two.code.slice(-2));
+  assert.equal(done.body.line.undo.id, before.next.id);
+  const log = await env.DB.prepare("SELECT * FROM audit_log WHERE action = 'guest_not_here'").all();
+  assert.equal(log.results.length, 1);
+  assert.ok(log.results[0].actor_account_id, "who pressed it");
+  assert.equal((await env.DB.prepare("SELECT skipped_by FROM access_codes WHERE id = ?1").bind(before.next.id).first()).skipped_by, log.results[0].actor_account_id);
+
+  const status = await a.status(one.checkout);
+  assert.equal(status.code.state, "unused");
+  assert.equal(status.code.passed_over, true);
+  assert.equal(await count(env, "orders", "state = 'refunded'"), 0);
+  assert.equal((await c.open()).ok, true, "the place is free for somebody else");
+
+  const again = await press(t.bar, "/api/venue/line", before.next.id);
+  assert.equal(again.status, 409, "a second press moves nobody");
+  assert.equal(await skippedCodes(), 1);
+
+  assert.equal((await a.post("/api/checkout/rejoin", { checkout: one.checkout })).status, 200);
+  const after = await boothLine(t.bar);
+  assert.equal(after.next.ending, two.code.slice(-2), "back at the end of the line, not the front");
+  assert.equal((await a.status(one.checkout)).code.passed_over, false);
+  assert.equal((await a.status(one.checkout)).code.people_ahead, 1);
+});
+
+test("a passed-over code still works at the keypad: it joins the end, and with nobody waiting it opens the door", async () => {
+  const { a, b, one, t } = await twoWaiting();
+  await press(t.bar, "/api/venue/line", (await boothLine(t.bar)).next.id);
+  const early = await a.unlock(one.code);
+  assert.equal(early.status, 409);
+  assert.equal(early.body.error, "rejoined");
+  assert.equal(early.body.ahead, 1);
+  assert.equal(await count(env, "access_codes", "state = 'unused'"), 2, "nothing was used up");
+
+  await press(t.bar, "/api/venue/line", (await boothLine(t.bar)).next.id); // now the other one is not here
+  assert.equal((await b.door()).ok, true);
+  assert.equal((await a.unlock(one.code)).body.ok, true);
+});
+
+test("only the bar and headquarters can press it: no guest, sponsor, look-only account or other bar", async () => {
+  const { a, t } = await twoWaiting();
+  const id = (await boothLine(t.bar)).next.id;
+  const other = await as(env, await account(env, { email: "other@booth.invalid", role: "venue_owner", venue_id: OTHER }));
+  const nobody = { post: (path, body) => send(env, { method: "POST", path, body }) };
+  // A sponsor holds a report address and the booth password, the same standing as a guest at the gate.
+  for (const [who, caller] of [["a guest or sponsor", a], ["no sign-in at all", nobody], ["another bar", other], ["a look-only account", t.viewer]]) {
+    for (const path of ["/api/venue/line", "/api/admin/line"]) {
+      const r = await press(caller, path, id);
+      assert.notEqual(r.status, 200, `${who} on ${path}: ${r.text}`);
+      assert.equal(await skippedCodes(), 0, `${who} on ${path}`);
+    }
+  }
+  assert.equal((await press(t.bar, "/api/admin/line", id)).status, 403, "a bar is not headquarters");
+  const look = (await t.viewer.get("/api/admin/booth?booth=sample")).body.line;
+  assert.deepEqual({ ...look }, { waiting: 2, next: null, undo: null }, "a look-only account sees no names");
+  assert.equal((await press(t.support, "/api/admin/line", id)).status, 200);
+  assert.equal(await count(env, "audit_log", "action = 'guest_not_here' AND actor_role = 'hq_support'"), 1);
+});
+
+test("undo puts the guest back at the front, for one minute and for this bar only", async () => {
+  const { one, t } = await twoWaiting();
+  const id = (await boothLine(t.bar)).next.id;
+  const other = await as(env, await account(env, { email: "other@booth.invalid", role: "venue_owner", venue_id: OTHER }));
+  await press(t.bar, "/api/venue/line", id);
+  assert.notEqual((await press(other, "/api/venue/line", id, { undo: true })).status, 200);
+  const back = await press(t.bar, "/api/venue/line", id, { undo: true });
+  assert.equal(back.status, 200, back.text);
+  assert.equal(back.body.line.next.ending, one.code.slice(-2));
+  assert.equal(back.body.line.undo, null);
+
+  await press(t.owner, "/api/admin/line", id);
+  await age(env, "access_codes", ["skipped_at"], 61);
+  const late = await press(t.owner, "/api/admin/line", id, { undo: true });
+  assert.equal(late.status, 409);
+  assert.match(late.body.message, /too late/);
+  assert.equal(await skippedCodes(), 1);
 });

@@ -2,6 +2,7 @@
 // and closes incidents and the booth's down alert through the same function (health/alerts.js).
 import { readMeta } from "../core/db.js";
 import { requireIntSetting } from "../core/settings.js";
+import { lineView } from "../door/skip.js";
 import { payBooth } from "../pay/db.js";
 import { quote } from "../pay/quote.js";
 import { paymentsMode } from "../pay/stripe.js";
@@ -105,6 +106,8 @@ export async function boothDetail(env, booth, { sample, when, role, now, visit =
   ]);
   const mine = sales.find((r) => r.booth_id === booth.id) || ZERO;
   return {
+    // Look-only accounts see how long the line is, never who is in it.
+    line: sample ? null : await lineView(env, booth.slug, { now, names: canSeeContacts(role) }),
     now: iso, booth: { slug: booth.slug, name: booth.name, venue: booth.venue_name, city: `${booth.city}, ${booth.state}`, timezone: booth.timezone, made_up: Boolean(booth.sample_health), paused: booth.sales_paused === 1 },
     health, checks, sims, commands, last_run: run ? { at: run.created_at, results: parse(run.results) } : null,
     // Ids the iPad's last check-in named. Only this booth's own unfinished recordings are listed, whatever it claims.

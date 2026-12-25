@@ -9,8 +9,8 @@ export async function doorBooth(env, slug) {
 
 export async function liveCodes(env, booth_id) {
   const res = await env.DB.prepare(
-    `SELECT c.id, c.code, c.state, c.order_id, c.turn_started_at, c.expires_at, c.created_at, c.updated_at, s.id AS session_id, s.started_at AS session_started_at
-     FROM access_codes c LEFT JOIN sessions s ON s.code_id = c.id WHERE c.booth_id = ?1 AND c.state IN ${LIVE} ORDER BY c.created_at ASC, c.id ASC`,
+    `SELECT c.id, c.code, c.state, c.order_id, c.turn_started_at, c.expires_at, c.created_at, c.updated_at, c.skipped_at, c.line_at, s.id AS session_id, s.started_at AS session_started_at
+     FROM access_codes c LEFT JOIN sessions s ON s.code_id = c.id WHERE c.booth_id = ?1 AND c.state IN ${LIVE} ORDER BY COALESCE(c.line_at, c.created_at) ASC, c.id ASC`,
   ).bind(booth_id).all();
   return res.results || [];
 }
@@ -40,7 +40,7 @@ export async function turnEmailFacts(env, order_id) {
 // The door opens for one unused, unexpired code, and only while nobody is inside: checked and written in one statement.
 export async function openDoorWith(env, { id, booth_id, now }) {
   return changed(await env.DB.prepare(
-    `UPDATE access_codes SET state = 'door_opened', updated_at = ?3 WHERE id = ?1 AND state = 'unused' AND (expires_at IS NULL OR expires_at > ?3)
+    `UPDATE access_codes SET state = 'door_opened', updated_at = ?3 WHERE id = ?1 AND state = 'unused' AND skipped_at IS NULL AND (expires_at IS NULL OR expires_at > ?3)
        AND NOT EXISTS (SELECT 1 FROM orders_now n WHERE n.id = access_codes.order_id AND n.status_now = 'refunded')
        AND NOT EXISTS (SELECT 1 FROM access_codes o WHERE o.booth_id = ?2 AND o.state IN ('door_opened', 'active'))`,
   ).bind(id, booth_id, now).run());
@@ -54,7 +54,7 @@ export async function pauseWaitingClocks(env, booth_id, now, since = now) {
 
 export async function codeAtBooth(env, booth_id, code) {
   return env.DB.prepare(
-    `SELECT c.id, c.state, c.expires_at, c.updated_at, o.customer_name, o.id AS order_id FROM access_codes c JOIN orders o ON o.id = c.order_id
+    `SELECT c.id, c.state, c.expires_at, c.updated_at, c.skipped_at, o.customer_name, o.id AS order_id FROM access_codes c JOIN orders o ON o.id = c.order_id
      WHERE c.booth_id = ?1 AND c.code = ?2 ORDER BY CASE WHEN c.state IN ${LIVE} THEN 0 ELSE 1 END, c.updated_at DESC LIMIT 1`,
   ).bind(booth_id, code).first();
 }
@@ -151,4 +151,36 @@ export async function remedyFacts(env, order_id) {
 
 export async function canReplace(env, order_id, cutoff) {
   return Boolean(await env.DB.prepare(`SELECT 1 AS yes FROM orders_now o JOIN access_codes c ON c.order_id = o.id WHERE ${REPLACEABLE}`).bind(order_id, cutoff).first());
+}
+
+// "Not here, next guest" (_lib/door/skip.js). Passed over is not used up: the code leaves the line and its clock, and keeps its money.
+const changedOne = (r) => r.meta.changes === 1;
+
+export async function codeWithName(env, code_id) {
+  return env.DB.prepare("SELECT c.id, c.code, o.customer_name AS name FROM access_codes c JOIN orders o ON o.id = c.order_id WHERE c.id = ?1").bind(code_id).first();
+}
+
+export async function lastSkipped(env, booth_id, since) {
+  return env.DB.prepare(
+    `SELECT c.id, c.code, o.customer_name AS name FROM access_codes c JOIN orders o ON o.id = c.order_id
+     WHERE c.booth_id = ?1 AND c.state = 'unused' AND c.skipped_at > ?2 ORDER BY c.skipped_at DESC, c.id DESC LIMIT 1`,
+  ).bind(booth_id, since).first();
+}
+
+export async function markSkipped(env, { id, booth_id, by, now }) {
+  return changedOne(await env.DB.prepare(
+    "UPDATE access_codes SET skipped_at = ?3, skipped_by = ?4, turn_started_at = NULL, expires_at = NULL, updated_at = ?3 WHERE id = ?1 AND booth_id = ?2 AND state = 'unused' AND skipped_at IS NULL",
+  ).bind(id, booth_id, now, by).run());
+}
+
+export async function unmarkSkipped(env, { id, booth_id, since, now }) {
+  return changedOne(await env.DB.prepare(
+    "UPDATE access_codes SET skipped_at = NULL, skipped_by = NULL, updated_at = ?3 WHERE id = ?1 AND booth_id = ?2 AND state = 'unused' AND skipped_at > ?4",
+  ).bind(id, booth_id, now, since).run());
+}
+
+export async function backInLine(env, { id, booth_id, now }) {
+  return changedOne(await env.DB.prepare(
+    "UPDATE access_codes SET skipped_at = NULL, skipped_by = NULL, line_at = ?3, updated_at = ?3 WHERE id = ?1 AND booth_id = ?2 AND state = 'unused' AND skipped_at IS NOT NULL",
+  ).bind(id, booth_id, now).run());
 }

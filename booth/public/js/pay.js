@@ -149,6 +149,22 @@ function codeScreen(s, id) {
   const fixes = s.remedy || {};
   const refund = fixes.can_refund && fix(id, "refund", "Give me my money back instead", `Tap again for ${money(s.checkout.price_cents)} back. Your code stops.`);
   const back = (s.refunds || []).map((r) => h("p", { class: "notice", "data-refund": r.state, role: "status" }, `${money(r.amount_cents)}: ${r.message}`));
+  if (c.state === "unused" && c.passed_over) {
+    const [back2, error] = [h("button", { class: "btn btn-huge", type: "button", "data-im-back": "" }, "I'M BACK"), h("p", { class: "error", role: "alert", hidden: true })];
+    back2.addEventListener("click", async () => {
+      back2.disabled = true;
+      error.hidden = true;
+      const r = await post("/api/checkout/rejoin", { checkout: id });
+      if (r.ok) return;
+      error.textContent = r.message || "That did not reach us. Try again.";
+      error.hidden = false;
+      back2.disabled = false;
+    });
+    return draw(title(s.booth.venue_name),
+      h("p", { class: "door-line", "data-passed-over": "", role: "status" }, "Your turn came and you were not there, so the next guest went ahead."),
+      h("p", { class: "door-line" }, "You lose nothing: your code still works. Tap I'M BACK and you join the end of the line."),
+      h("p", { class: "door-line" }, "YOUR DOOR CODE"), h("p", { class: "code", "data-code": "" }, c.value), back2, error, refund, back);
+  }
   if (c.state === "unused") {
     const until = c.expires_at && new Date(c.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return draw(title(s.booth.venue_name),

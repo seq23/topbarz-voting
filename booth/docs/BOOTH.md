@@ -101,7 +101,7 @@ Secrets (Pages secrets, never in a file): `BOOTH_SESSION_SECRET`, `BOOTH_GATE_PA
 | `/api/checkout/rejoin` `{checkout}` | POST | gate or pass `b` | no-show | built: "I'm back"; a passed-over code joins the end of the line, once however often it is pressed; 409 `not_paid` |
 | `/api/stripe/webhook` | POST | Stripe signature | P1 | built: payments, refunds and disputes; 400 `bad_signature`, `amount_mismatch`, `live_event_refused`; 503 `webhook_unconfigured` |
 | `/api/stripe/connect-webhook` | POST | Stripe signature (its own secret) | money | built: `account.updated` from connected (test) accounts |
-| `/api/door/state?booth=` | GET | gate | P1 | built: `state` idle, occupied, finishing or down; price, contest, health, `pay_url` (the QR) |
+| `/api/door/state?booth=` | GET | gate | P1 | built: `state` idle, occupied, finishing or down; price, contest, health, `shut` (`closed` or `no_beats`: the door says so in place of the price), `pay_url` (the QR) |
 | `/api/door/unlock` `{booth, code}` | POST | gate | P1 | built: 403 invalid, 410 expired, 409 occupied, 429 `cooldown` |
 | `/api/session/current?booth=` | GET | gate | P2 | built: `phase` none, door_opened or active; takes, beats, limits |
 | `/api/session/start` `{booth}`, `/finish` `{booth, session?}` | POST | gate | P2 | built |

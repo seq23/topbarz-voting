@@ -137,7 +137,7 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
     await expect(hqPage.getByText(said)).toBeVisible({ timeout: 15000 });
   };
   await saveHours("17:00", "02:00", "Saved. Sales stop at closing, and down alerts wait for opening hours.");
-  await expect(hqPage.getByText("Mon 17:00 to 02:00")).toBeVisible({ timeout: 15000 });
+  await expect(hqPage.getByText("Mon 5:00 PM to 2:00 AM")).toBeVisible({ timeout: 15000 });
   await hours.locator("summary").click();
   await expect(hours.getByLabel("Monday opens")).toHaveValue("17:00");
   await noOverflow(hqPage);
@@ -146,6 +146,6 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   expect(await hqPage.locator(".btn:visible").evaluateAll((els) => els.length > 0 && els.every((e) => !getComputedStyle(e).borderTopLeftRadius.endsWith("%")))).toBe(true);
   await hours.locator("summary").click();
   await saveHours("", "", "Saved. No opening hours are set, so sales never stop for the time.");
-  await expect(hqPage.getByText("Mon 17:00 to 02:00")).toHaveCount(0);
+  await expect(hqPage.getByText("Mon 5:00 PM to 2:00 AM")).toHaveCount(0);
   await hqPage.context().close();
 });

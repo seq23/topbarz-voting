@@ -8,7 +8,7 @@ import { BAR, OTHER, OWNER, account, as, entry, insert, order, song } from "./ve
 import { boothStatus, busiestHours, feedLine } from "../functions/_lib/venue/report.js";
 import { nextMonday, parseWall, periodStarts, wallToUtc } from "../functions/_lib/venue/zone.js";
 import { salesSince } from "../functions/_lib/venue/db.js";
-import { ago, busiestLine, dollarsToCents, timeLeft } from "../public/js/venue-format.js";
+import { ago, busiestLine, clockLabel, dollarsToCents, timeLeft, typedWhen } from "../public/js/venue-format.js";
 
 const NY = "America/New_York";
 async function withBar(fn, extra) {
@@ -311,4 +311,10 @@ test("page helpers: dollars, hours, time left", () => {
   assert.equal(timeLeft("2026-12-23T01:30:00Z", "2026-12-23T00:00:00Z"), "1 h 30 min left");
   assert.equal(timeLeft("2026-12-23T00:00:00Z", "2026-12-23T00:00:00Z"), "Ended");
   assert.equal(ago("2026-12-23T00:00:00Z", "2026-12-23T00:00:03Z"), "just now");
+});
+
+test("times read the way a bar says them", () => {
+  assert.deepEqual(["00:00", "09:05", "12:00", "17:00", "23:59"].map(clockLabel), ["12:00 AM", "9:05 AM", "12:00 PM", "5:00 PM", "11:59 PM"]);
+  assert.equal(typedWhen("2026-12-26T14:00"), "Sat, Dec 26 at 2:00 PM");
+  assert.equal(typedWhen("2027-01-01T00:30"), "Fri, Jan 1 at 12:30 AM");
 });

@@ -1,6 +1,7 @@
 // All songs, and all locations. Also the one song row and the one location card the booth page shows.
 import { h, post } from "/js/common.js";
 import { act, ask, dollars, load, toast, when } from "/js/admin-ui.js";
+import { clockLabel } from "/js/venue-format.js";
 
 const MAIL = { accepted: "Sent", team_only: "Not sent (test mode, team only)", unconfigured: "Not sent (email is not set up)", failed: "Not delivered", cap: "Not sent (daily test limit)", waiting_upload: "Waiting for the upload", sending: "Sending" };
 const REASONS = ["Customer asked for help", "Checking sound quality", "Checking a reported song"];
@@ -96,7 +97,7 @@ export function locationCard(v, role, again, open = false) {
   const form = (title, fields, onsend) => { const inputs = fields.map(([k, label, value, kids]) => [k, kids || h("input", { type: "text", value: value || "", maxlength: "1000" }), label]);
     return h("details", {}, h("summary", {}, title), h("form", { class: "a-form", onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(Object.fromEntries(inputs.map(([k, el]) => [k, el.value]))); } }, inputs.map(([, el, label]) => h("label", { class: "a-field" }, label, el)), h("button", { class: "btn btn-small", type: "submit" }, "Save"))); };
   const summary = h("summary", {}, v.name, h("small", {}, ` ${v.city}, ${v.state}${v.made_up ? ". SAMPLE, do not call" : ""}`));
-  const week = v.hours.map((d) => `${DAYS[d.weekday].slice(0, 3)} ${d.open} to ${d.close}`).join(", ");
+  const week = v.hours.map((d) => `${DAYS[d.weekday].slice(0, 3)} ${clockLabel(d.open)} to ${clockLabel(d.close)}`).join(", ");
   const parts = [v.missing.length > 0 && h("p", { class: "a-warn" }, `Missing ${v.missing.join(" and ")}.`), !v.made_up && !week && h("p", { class: "a-warn" }, "No opening hours set. The booth sells at any time, and a booth page closed by hand is only reported after a full day."), h("ul", { class: "a-list" }, v.contacts.map(person)),
     h("dl", { class: "a-facts" }, [...FIELDS.map(([k, l]) => [l, v[k]]), ["Alerts wait for", week], ["Time zone", v.timezone], ["The bar's share", `${v.venue_share_bps / 100}%`], ["Bank", BANK[v.bank_state]], v.owed_cents !== null && ["Next payout", dollars(Math.max(0, v.owed_cents))]].filter((x) => x && x[1]).map(([k, t]) => h("div", {}, h("dt", {}, k), h("dd", {}, t)))),
     v.address && h("a", { href: `geo:0,0?q=${encodeURIComponent(`${v.address}, ${v.city}, ${v.state}`)}` }, "Get directions"),

@@ -1,10 +1,17 @@
 // The price at a booth right now, and what the pay page may see of a checkout.
 import { resolvePrice } from "../core/price.js";
+import { brandPaysFor } from "../door/db.js";
 import { priceRows } from "./db.js";
 
 export async function quote(env, booth, now = new Date(), promo = null) {
   const { base_cents, schedules, specials } = await priceRows(env, booth.id, now.toISOString());
   return resolvePrice({ base_cents, schedules, specials, promo, now, timeZone: booth.timezone, testMode: env.BOOTH_MODE === "test" });
+}
+
+// What one turn costs a person now. A live brand challenge whose brand pays makes it free; the door screen and the pay page both ask here.
+export async function turnPrice(env, booth, now, contest) {
+  const sponsor = contest?.kind === "brand" ? await brandPaysFor(env, contest.id) : null;
+  return sponsor ? { price_cents: 0, source: "brand", campaign_id: sponsor.id } : { ...(await quote(env, booth, now)), campaign_id: null };
 }
 
 export const checkoutView = (c) => ({

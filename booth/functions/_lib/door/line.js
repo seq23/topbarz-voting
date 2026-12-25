@@ -8,6 +8,8 @@ import { recordEvent } from "../core/events.js";
 import { sendMail } from "../core/mail.js";
 import { requireIntSetting } from "../core/settings.js";
 import { sendDue } from "../health/alerts.js";
+import { isLive } from "../core/guard.js";
+import { saleStop } from "../live/gate.js";
 import { closeOutage, hoursOf, openOutage, openOutageOf, simsAt } from "../health/db.js";
 import { closesAt } from "../health/hours.js";
 import { reachability } from "../health/rules.js";
@@ -31,6 +33,7 @@ async function tellTurn(env, booth, code, now) {
     if (!facts?.customer_email) return await noteTurnEmail(env, key, "no_address");
     const by = new Intl.DateTimeFormat("en-US", { timeZone: facts.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(code.expires_at));
     const sent = await sendMail(env, {
+      kind: "turn",
       to: facts.customer_email, is_sample: facts.is_sample, now,
       subject: `It is your turn at ${facts.venue_name}`,
       text: `It is your turn in the booth at ${facts.venue_name}. Your door code is ${code.code}. Use it by ${by}.`,
@@ -130,7 +133,7 @@ export async function boothHealth(env, booth, now = new Date()) {
 export async function salesStop(env, booth, now = new Date()) {
   if ((await boothHealth(env, booth, now)).state === "down") return { error: "booth_down", message: "This booth is down right now, so we are not taking payments. Back soon." };
   if (booth.sales_paused) return { error: "sales_paused", message: "This booth is not selling sessions right now. Back soon." };
-  return null;
+  return isLive(env) ? saleStop(env, booth, { now }) : null;
 }
 
 // line_max is the most people a booth takes at once. Asked before anyone types a thing; the pay route takes the place itself.

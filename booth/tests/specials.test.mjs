@@ -195,3 +195,28 @@ test("a special that is stopped while someone is paying does not change the pric
   assert.equal((await env.DB.prepare("SELECT price_cents FROM checkouts WHERE id = ?1").bind(checkout.id).first()).price_cents, 50);
   assert.deepEqual(await price(), [100, "base"], "the next person pays the normal price");
 });
+
+test("a code stopped after the Stripe page was made: that page is closed first, and only then does the price go back", async () => {
+  await promo({ price_cents: 50, max_uses: 2 });
+  const { id } = await withCode("FRIDAY");
+  // The guest went to Stripe's page with the code and came back; then the bar stopped the code.
+  await env.DB.prepare("UPDATE checkouts SET stripe_session_id = 'cs_test_old', customer_name = 'Marcus', customer_email = 'marcus@example.com' WHERE id = ?1").bind(id).run();
+  await env.DB.prepare("UPDATE promo_codes SET active = 0 WHERE code = 'FRIDAY'").run();
+  const guest = await customer({ ...env, STRIPE_SECRET_KEY: "sk_test_not_real", STRIPE_WEBHOOK_SECRET: "whsec_not_real" });
+  guest.cookies.booth_gate = me.cookies.booth_gate;
+  const row = () => env.DB.prepare("SELECT price_cents, price_source, stripe_session_id FROM checkouts WHERE id = ?1").bind(id).first();
+  const real = globalThis.fetch, calls = [];
+  let answer = new Response("{}", { status: 500 });
+  globalThis.fetch = async (url, init) => (String(url).startsWith("https://api.stripe.com/") ? (calls.push(String(url)), answer) : real(url, init));
+  try {
+    const open = await guest.pay(id);
+    assert.equal(open.body.error, "payment_open", "Stripe did not say the page is closed");
+    assert.deepEqual(await row(), { price_cents: 50, price_source: "promo", stripe_session_id: "cs_test_old" });
+    answer = Response.json({ id: "cs_test_old", status: "expired" });
+    const gone = await guest.pay(id);
+    assert.equal(gone.body.error, "promo_stopped");
+    assert.equal(gone.body.checkout.price_cents, 100);
+    assert.deepEqual(await row(), { price_cents: 100, price_source: "base", stripe_session_id: null });
+  } finally { globalThis.fetch = real; }
+  assert.deepEqual(calls, Array(2).fill("https://api.stripe.com/v1/checkout/sessions/cs_test_old/expire"));
+});

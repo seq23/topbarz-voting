@@ -20,7 +20,7 @@ export function startLook(root, { refresh, say }) {
     }
     const r = await post("/api/venue/look", { name: name.value, accent: own.checked ? accent.value : null, ...extra });
     if (!r.ok) return fail(r);
-    say(msg, own.checked && !r.accent_used ? "Saved. That colour is too dark to read on the booth's screens, so they keep their own colour. Try a lighter one." : "Saved. Your guests see it on their next screen.", false);
+    say(msg, own.checked && !r.accent_used ? "Saved. That color is too dark to read on the booth's screens, so they keep their own color. Try a lighter one." : "Saved. Your guests see it on their next screen.", false);
     drawn = "";
     refresh();
   };
@@ -28,11 +28,11 @@ export function startLook(root, { refresh, say }) {
   accent.addEventListener("input", () => { own.checked = true; });
   const form = h("form", { class: "v-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); save(); } },
     h("label", { class: "field" }, h("span", {}, "Your bar's name"), name),
-    h("label", { class: "v-check" }, own, " Use my own colour"),
-    h("label", { class: "field" }, h("span", {}, "Your colour"), accent),
+    h("label", { class: "v-check" }, own, " Use my own color"),
+    h("label", { class: "field" }, h("span", {}, "Your color"), accent),
     h("label", { class: "field" }, h("span", {}, "Your logo (PNG or JPEG, under 1.5 MB)"), logo),
     h("button", { class: "btn btn-ghost", type: "submit" }, "Save my look"));
-  root.append(h("div", { class: "card" }, h("p", { class: "v-small" }, "Your name, logo and colour show on the pay screen, the booth, song pages and your contests. A brand's contest keeps the brand's look."), picture, remove, form, msg));
+  root.append(h("div", { class: "card" }, h("p", { class: "v-small" }, "Your name, logo and color show on the pay screen, the booth, song pages and your contests. A brand's contest keeps the brand's look."), picture, remove, form, msg));
   let drawn = "";
   return {
     update(r) {

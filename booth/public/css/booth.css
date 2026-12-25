@@ -212,12 +212,13 @@ button:disabled { cursor: not-allowed; }
 
 /* ── The customer's screens (P1, P2): door, pay, recording, song. A dark, loud room: always the dark colours, big targets, one action. ── */
 .kiosk { --color-paper: #000; --color-paper-2: hsl(0 0% 5.1%); --color-paper-3: hsl(210 7.41% 10.59%); --color-ink: hsl(60 9.09% 97.84%); --color-ink-2: #b3aeaa; --color-accent: hsl(16.91 100% 56.86%); --color-accent-ink: hsl(210 7.41% 10.59%); --color-warm: hsl(31.65 90.1% 80.2%); --color-warm-ink: hsl(0 0% 5.1%); --color-rule: hsl(16.91 100% 56.86% / 0.5); --color-field-line: #86807c; --color-error: #ff9d8a; --color-focus: hsl(31.65 90.1% 80.2%); color-scheme: dark; background: var(--color-paper); color: var(--color-ink); }
+html[data-mode="live"] .tag-test { display: none; }
 .kiosk .test-label { background: var(--color-warm); color: var(--color-warm-ink); }
 .kiosk .shell { gap: var(--space-6); text-align: center; }
 .kiosk .shell.pay { gap: var(--space-4); padding-top: var(--space-5); }
 .kiosk h1:focus { outline: none; }
 .muted { color: var(--color-ink-2); }
-.tap-link a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.tap-link a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); min-width: var(--tap); }
 .small { font-size: var(--text-sm); }
 .eyebrow { color: var(--color-ink-2); text-transform: uppercase; letter-spacing: 0.06em; font-size: var(--text-sm); }
 .tag-test { justify-self: center; display: inline-block; padding: var(--space-1) var(--space-3); border: 2px solid var(--color-warm); color: var(--color-warm); text-transform: uppercase; font-size: var(--text-sm); }

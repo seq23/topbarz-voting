@@ -44,7 +44,7 @@ export async function makeLink(env, { by, kind, email, name, role, venue_id = nu
     : `${by.name} invited you to the Top Barz booth team as: ${ROLE_WORDS[role]}.\n\nSet your own password here (one use, good for ${hours} hours):\n${link}\n\nIf you did not expect this, ignore it: nothing changes until the link is opened.`;
   let status = "failed";
   try {
-    status = (await sendMail(env, { to: email, subject: kind === "reset" ? "your new sign-in link" : "you are invited to the booth team", text, is_sample: 0, now })).status;
+    status = (await sendMail(env, { to: email, subject: kind === "reset" ? "your new sign-in link" : "you are invited to the booth team", text, kind: "staff", is_sample: 0, now })).status;
   } catch { status = "failed"; }
   try { await db.setMailStatus(env, id, status); } catch { /* the link still works */ }
   return { id, mail_status: status, expires_at, link: status === "accepted" ? null : link };

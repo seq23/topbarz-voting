@@ -24,7 +24,10 @@ export async function buildSeedSql(data, { passwords = {}, emails = {}, now = ne
   const priceRow = (boothId) =>
     `INSERT INTO prices (id, booth_id, price_cents, effective_from, set_by, is_sample, created_at) VALUES (${q(`price-${boothId}`)}, ${q(boothId)}, ${q(data.pricing.test_price_cents)}, '1970-01-01T00:00:00.000Z', 'seed', ${sample}, ${q(now)}) ON CONFLICT(id) DO UPDATE SET price_cents = excluded.price_cents`;
 
-  out.push(`INSERT INTO meta (key, value, updated_at) VALUES ('mode', 'test', ${q(now)}) ON CONFLICT(key) DO UPDATE SET value = 'test', updated_at = excluded.updated_at`);
+  // Seeding a live database fails on this first statement (meta.value may not be NULL), so none of the file runs; and the mode
+  // row is only ever written when there is none, never put back to 'test' over a 'live' one.
+  out.push(`INSERT INTO meta (key, value, updated_at) SELECT 'seed_refused_live_database', NULL, ${q(now)} WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'mode' AND value = 'live')`);
+  out.push(`INSERT INTO meta (key, value, updated_at) VALUES ('mode', 'test', ${q(now)}) ON CONFLICT(key) DO NOTHING`);
   const venueId = `venue-${idOf(v.name)}`;
   out.push(venueRow(venueId, v));
   out.push(boothRow(data.booth.id, venueId, data.booth, slugOf(data.booth.route, idOf(data.booth.name))));

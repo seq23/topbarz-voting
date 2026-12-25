@@ -141,7 +141,7 @@ test("outside test mode the bar's page and every one of its routes answer the na
   const rows = async () => (await env.DB.prepare("SELECT (SELECT COUNT(*) FROM payout_records) AS payouts, (SELECT COUNT(*) FROM prices) AS prices, (SELECT COUNT(*) FROM contests) AS contests, (SELECT COUNT(*) FROM price_schedules) AS schedules, (SELECT SUM(sales_paused) FROM booths) AS paused").first());
   const before = await rows();
   const live_key = `sk_${"li" + "ve"}_${"x".repeat(24)}`; // built here, so this file never holds a live key's shape
-  for (const [change, stop] of [[{ STRIPE_SECRET_KEY: live_key, STRIPE_WEBHOOK_SECRET: "w" }, "BOOTH_LIVE_KEY_REFUSED"], [{ BOOTH_MODE: "live" }, "BOOTH_MODE_NOT_TEST"], [{ APP_ENV: "production" }, "BOOTH_ENV_PRODUCTION"]]) {
+  for (const [change, stop] of [[{ STRIPE_SECRET_KEY: live_key, STRIPE_WEBHOOK_SECRET: "w" }, "BOOTH_LIVE_KEY_REFUSED"], [{ BOOTH_MODE: "live" }, "BOOTH_LIVE_NOT_PRODUCTION"], [{ APP_ENV: "production" }, "BOOTH_ENV_PRODUCTION"]]) {
     const there = await as({ ...env, ...change }, OWNER);
     for (const path of ["/venue", "/api/venue/live", "/api/venue/song?take=x", "/api/connect"]) {
       const r = await there.get(path);

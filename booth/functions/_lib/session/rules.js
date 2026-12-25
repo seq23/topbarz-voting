@@ -35,9 +35,11 @@ export function maskEmail(email) {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export function songEmail({ name, title, venue_name, url, days }) {
-  const text = `${name}, your song "${title}" from ${venue_name} is ready.\n\nHear it, download it and share it here:\n${url}\n\nThis private link opens your song for ${days} days. Anyone you give it to can listen.\n\nTop Barz. JUMP IN THE BOOTH.`;
+  const site = url.split("/s/")[0];
+  const policies = [["Terms", "terms"], ["Refunds", "refunds"], ["Privacy", "privacy"]];
+  const text = `${name}, your song "${title}" from ${venue_name} is ready.\n\nHear it, download it and share it here:\n${url}\n\nThis private link opens your song for ${days} days. Anyone you give it to can listen.\n\n${policies.map(([word, path]) => `${word}: ${site}/${path}`).join("\n")}\n\nTop Barz. JUMP IN THE BOOTH.`;
   const html = `<div style="font:16px/1.5 Arial,sans-serif;color:#111;max-width:480px"><p>${esc(name)}, your song <strong>${esc(title)}</strong> from ${esc(venue_name)} is ready.</p>` +
     `<p><a href="${esc(url)}" style="display:inline-block;padding:14px 24px;background:#ff6e24;color:#111;text-decoration:none;font-weight:bold">HEAR YOUR SONG</a></p>` +
-    `<p>This private link opens your song for ${days} days. Anyone you give it to can listen.</p><p>Top Barz. JUMP IN THE BOOTH.</p></div>`;
+    `<p>This private link opens your song for ${days} days. Anyone you give it to can listen.</p><p>${policies.map(([word, path]) => `<a href="${esc(site)}/${path}">${word}</a>`).join(" &middot; ")}</p><p>Top Barz. JUMP IN THE BOOTH.</p></div>`;
   return { subject: `Your song "${title}" is ready`, text, html };
 }

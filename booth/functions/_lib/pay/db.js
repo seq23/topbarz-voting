@@ -3,7 +3,7 @@ import { settleMoney } from "../money/db.js";
 
 export async function payBooth(env, slug) {
   return env.DB.prepare(
-    `SELECT b.id, b.slug, b.name, b.device_mode, b.sales_paused, b.venue_id, v.name AS venue_name, v.timezone, v.venue_share_bps, v.share_basis, v.fee_payer
+    `SELECT b.id, b.slug, b.name, b.device_mode, b.sales_paused, b.is_sample, b.venue_id, v.name AS venue_name, v.timezone, v.venue_share_bps, v.share_basis, v.fee_payer
      FROM booths b JOIN venues v ON v.id = b.venue_id WHERE b.slug = ?1 AND b.active = 1 AND v.active = 1`,
   ).bind(slug).first();
 }
@@ -80,12 +80,12 @@ export async function lineFull(env, booth_id, { line_max, now }) {
 
 // Going on to pay takes a place in the line, and it is counted and taken in one statement: two people cannot both get the last one.
 // The place is held until hold_until. It never moves once a Stripe page exists, so a second tap asks Stripe for that same page.
-export async function setCheckoutCustomer(env, id, { name, email, consents, line_max, now, hold_floor, hold_until }) {
+export async function setCheckoutCustomer(env, id, { name, email, consents, terms_version, line_max, now, hold_floor, hold_until }) {
   const r = await env.DB.prepare(
-    `UPDATE checkouts SET released_at = NULL, customer_name = ?2, customer_email = ?3, consents = ?4, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
+    `UPDATE checkouts SET released_at = NULL, customer_name = ?2, customer_email = ?3, consents = ?4, terms_version = ?9, expires_at = CASE WHEN stripe_session_id IS NULL AND expires_at < ?7 THEN ?8 ELSE expires_at END
      WHERE id = ?1 AND state = 'open' AND ${places("checkouts.booth_id", "checkouts.id", "?6")} < ?5
        AND (price_source != 'promo' OR ${usable("checkouts.promo_code", "checkouts.id", "?6")})`,
-  ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until).run();
+  ).bind(id, name, email, JSON.stringify(consents), line_max, now, hold_floor, hold_until, terms_version).run();
   return r.meta.changes === 1;
 }
 
@@ -110,6 +110,11 @@ export async function orderWithCode(env, order_id) {
   ).bind(order_id).first();
 }
 
+// The bar's saved tax answer, or null: no answer is not a rate of zero (a live booth refuses to sell without one).
+export async function venueTax(env, venue_id) {
+  return env.DB.prepare("SELECT answer, rate_bps FROM venue_tax WHERE venue_id = ?1").bind(venue_id).first();
+}
+
 // One transaction: the order, its ledger row, its code, its consents and the checkout's "paid". Any conflict (the order exists already, the code is
 // live at this booth) rolls all of it back and throws; fulfil() then looks at which it was.
 export async function insertPaidOrder(env, { order, code, consents, checkout_id, now, sponsorship = null }) {
@@ -117,10 +122,10 @@ export async function insertPaidOrder(env, { order, code, consents, checkout_id,
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO orders (id, venue_id, booth_id, campaign_id, customer_name, customer_email, payment_kind, price_cents, price_source, promo_code, venue_share_bps, share_basis, fee_payer,
-         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at, stripe_payment_intent)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20, ?21)`,
+         fee_cents, venue_cents, platform_cents, stripe_event_id, stripe_session_id, status, is_sample, created_at, stripe_payment_intent, stripe_livemode, tax_cents, terms_version)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'paid', ?19, ?20, ?21, ?22, ?23, ?24)`,
     ).bind(o.id, o.venue_id, o.booth_id, o.campaign_id, o.customer_name, o.customer_email, o.payment_kind, o.price_cents, o.price_source, o.promo_code, o.venue_share_bps, o.share_basis, o.fee_payer,
-      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now, o.stripe_payment_intent ?? null),
+      o.fee_cents, o.venue_cents, o.platform_cents, o.stripe_event_id, o.stripe_session_id, o.is_sample, now, o.stripe_payment_intent ?? null, o.stripe_livemode ?? null, o.tax_cents ?? 0, o.terms_version ?? null),
     settleMoney(env, {
       ref: `sale:${o.id}`, order_id: o.id, venue_id: o.venue_id, booth_id: o.booth_id, kind: "sale",
       gross_cents: o.price_cents, fee_cents: o.fee_cents, venue_cents: o.venue_cents, platform_cents: o.platform_cents, is_sample: o.is_sample, now,
@@ -141,4 +146,10 @@ export async function insertPaidOrder(env, { order, code, consents, checkout_id,
 
 export async function campaignById(env, id) {
   return env.DB.prepare("SELECT id, brand_name, brand_pays_cents, venue_share_bps, session_paid_by, status FROM campaigns WHERE id = ?1").bind(id).first();
+}
+
+// The bar's own Stripe account, only while it can receive money. A practice (simulated) account is never one.
+export async function venueStripeAccount(env, venue_id) {
+  const row = await env.DB.prepare("SELECT stripe_account_id FROM connect_accounts WHERE venue_id = ?1 AND simulated = 0 AND state IN ('ready', 'paid')").bind(venue_id).first();
+  return row?.stripe_account_id || null;
 }

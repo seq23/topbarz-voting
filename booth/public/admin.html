@@ -12,12 +12,12 @@
 <body>
 <header class="a-top">
   <h1>Headquarters</h1>
-  <nav aria-label="Headquarters"><a href="#/">Booths</a><a href="#/songs">Songs</a><a href="#/beats">Beats</a><a href="#/locations">Locations</a><a href="#/customers">Customers</a><a href="#/team" data-team-link hidden>Team</a><a href="#/activity" data-audit-link hidden>Activity</a><a href="/admin/demo">Test controls</a></nav>
+  <nav aria-label="Headquarters"><a href="#/">Booths</a><a href="#/songs">Songs</a><a href="#/beats">Beats</a><a href="#/locations">Locations</a><a href="#/customers">Customers</a><a href="#/team" data-team-link hidden>Team</a><a href="#/golive" data-golive-link hidden>Go live</a><a href="#/activity" data-audit-link hidden>Activity</a><a href="/admin/demo">Test controls</a></nav>
 </header>
 <main class="a-main">
   <div class="a-controls">
     <label class="a-pick"><span>Dates</span><select data-range><option value="today">Today</option><option value="week" selected>This week</option><option value="month">This month</option><option value="all">All time</option><option value="custom">Custom</option></select></label>
-    <label class="a-pick"><span>Data</span><select data-view><option value="live" selected>Live test data</option><option value="sample">Sample data</option></select></label>
+    <label class="a-pick"><span>Data</span><select data-view><option value="live" selected data-live-text="Live data">Live test data</option><option value="sample">Sample data</option></select></label>
     <span class="a-custom" data-custom hidden><label class="a-pick"><span>From</span><input type="date" data-from></label><label class="a-pick"><span>To</span><input type="date" data-to></label></span>
   </div>
   <p class="a-sample" data-sample hidden>SAMPLE DATA: made-up booths and sales</p>

@@ -42,14 +42,16 @@ export async function settingRows(env, key, scopes) {
 }
 
 // ── Email log ───────────────────────────────────────────────────────────────────────────────
-export async function countAcceptedEmailsSince(env, sinceIso) {
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_log WHERE status = 'accepted' AND created_at >= ?1").bind(sinceIso).first();
-  return Number(row?.n ?? 0);
+export async function acceptedEmailsSince(env, sinceIso) {
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, SUM(kind IN ('turn', 'code')) AS turn_and_code, SUM(kind = 'staff') AS staff FROM email_log WHERE status = 'accepted' AND created_at >= ?1",
+  ).bind(sinceIso).first();
+  return { total: Number(row?.total ?? 0), turnAndCode: Number(row?.turn_and_code ?? 0), staff: Number(row?.staff ?? 0) };
 }
 
-export async function logEmail(env, { id, to_hash, subject, status, now, is_sample }) {
-  await env.DB.prepare("INSERT INTO email_log (id, to_hash, subject, status, created_at, is_sample) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
-    .bind(id, to_hash, subject, status, now, is_sample).run();
+export async function logEmail(env, { id, to_hash, subject, status, now, is_sample, kind = "" }) {
+  await env.DB.prepare("INSERT INTO email_log (id, to_hash, subject, status, created_at, is_sample, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+    .bind(id, to_hash, subject, status, now, is_sample, kind).run();
 }
 
 // ── Booth events ────────────────────────────────────────────────────────────────────────────

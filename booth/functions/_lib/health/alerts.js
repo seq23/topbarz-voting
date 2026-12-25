@@ -51,7 +51,7 @@ export async function sendDue(env, now = new Date()) {
   const out = { tried: 0, failed: 0 };
   for (const row of rows) {
     if (!(await db.claimAlert(env, row, now.toISOString()))) continue;
-    const { status } = await sendMail(env, { to: row.email, ...alertText(row), is_sample: 0, now });
+    const { status } = await sendMail(env, { to: row.email, ...alertText(row), kind: "staff", is_sample: 0, now });
     await db.alertResult(env, row.id, status);
     out.tried++;
     if (status !== "accepted" && status !== "team_only") out.failed++;

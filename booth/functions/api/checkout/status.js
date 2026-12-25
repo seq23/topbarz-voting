@@ -2,7 +2,7 @@
 // every 2 seconds. Whoever holds the checkout id (32 random bytes) sees this one code; nothing else is answered.
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { canReplace, remedyFacts } from "../../_lib/door/db.js";
+import { canReplace, liveContest, remedyFacts } from "../../_lib/door/db.js";
 import { settleBooth, waitMinutes } from "../../_lib/door/line.js";
 import { replacementCutoff } from "../../_lib/door/remedy.js";
 import { refundsOf } from "../../_lib/money/db.js";
@@ -11,13 +11,13 @@ import { orderWithCode } from "../../_lib/pay/db.js";
 import { loadCheckout } from "../../_lib/pay/load.js";
 import { checkoutView } from "../../_lib/pay/quote.js";
 import { paymentsMode } from "../../_lib/pay/stripe.js";
-import { lookOf } from "../../_lib/venue/look.js";
+import { screenLook } from "../../_lib/venue/look.js";
 
 async function get({ request, env, data }) {
   const found = await loadCheckout(env, data, new URL(request.url).searchParams.get("checkout"));
   if (found.response) return found.response;
   const { checkout, booth } = found;
-  const base = { ok: true, checkout: checkoutView(checkout), payments: paymentsMode(env), booth: { slug: booth.slug, venue_name: booth.venue_name }, look: await lookOf(env, booth.venue_id, `/api/checkout/logo?booth=${booth.slug}`) };
+  const base = { ok: true, checkout: checkoutView(checkout), payments: paymentsMode(env), booth: { slug: booth.slug, venue_name: booth.venue_name }, look: await screenLook(env, booth.venue_id, `/api/checkout/logo?booth=${booth.slug}`, await liveContest(env, booth.venue_id, new Date().toISOString(), booth.id)) };
   const now = new Date();
   if (checkout.state !== "paid") return json({ ...base, expired: checkout.expires_at <= now.toISOString() });
   const line = await settleBooth(env, booth, now);

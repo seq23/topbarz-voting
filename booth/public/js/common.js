@@ -1,4 +1,4 @@
-// Shared by every screen: the TEST MODE label (always on), the sign-in error words, a safe fetch and a poll that never stacks.
+// Shared by every screen: the TEST MODE label (every screen but a live one), the sign-in error words, a safe fetch and a poll that never stacks.
 export const ERRORS = {
   wrong: "That did not work. Check it and try again.",
   locked: "Too many tries. Wait a few minutes.",
@@ -9,7 +9,13 @@ export const ERRORS = {
   unavailable: "The booth cannot check that right now. Try again in a minute.",
 };
 
+export const liveMode = (doc = document) => doc.documentElement?.dataset?.mode === "live";
+
 export function showTestLabel(doc = document) {
+  if (liveMode(doc)) {
+    for (const el of doc.querySelectorAll("[data-live-text]")) el.textContent = el.dataset.liveText;
+    return;
+  }
   if (doc.querySelector(".test-label")) return;
   const el = doc.createElement("div");
   el.className = "test-label";
@@ -35,6 +41,12 @@ export const post = (path, body) => api(path, { method: "POST", headers: { "cont
 export const money = (cents) => `$${(cents / 100).toFixed(2)}`;
 
 // h("button", { class: "btn", onclick: fn }, "Go"): text is always text, never markup.
+// Terms, refunds and privacy, by the pay button and on the song page. A new tab, so nothing typed is lost.
+export function policyLinks() {
+  const to = (path, word) => h("a", { href: path, target: "_blank", rel: "noopener" }, word);
+  return h("p", { class: "muted small tap-link", "data-policies": "" }, to("/terms", "Terms"), " \u00b7 ", to("/refunds", "Refunds"), " \u00b7 ", to("/privacy", "Privacy"));
+}
+
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {

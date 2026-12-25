@@ -89,6 +89,8 @@ async function hqSignIn(page) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
   await page.goto("/admin#/customers");
+  await page.reload();
+  await expect(page.locator("[data-golive-link]")).toBeVisible({ timeout: 15000 }); // a reload away from home keeps the owner's links
 }
 
 test("a lost song comes back by email, and the details are deleted by the singer and by headquarters", async ({ page, browser }, info) => {

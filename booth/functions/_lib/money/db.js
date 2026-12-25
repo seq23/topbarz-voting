@@ -79,7 +79,7 @@ const HELD = "COALESCE((SELECT SUM(amount_cents) FROM refunds WHERE order_id = o
 
 export async function moneyOrder(env, order_id) {
   return env.DB.prepare(
-    `SELECT o.id, o.venue_id, o.booth_id, o.price_cents, o.payment_kind, o.status, o.status_now, o.stripe_session_id, o.stripe_payment_intent, o.is_sample, o.customer_name, o.customer_email,
+    `SELECT o.id, o.venue_id, o.booth_id, o.price_cents, o.payment_kind, o.status, o.status_now, o.stripe_session_id, o.stripe_payment_intent, o.is_sample, o.customer_name, o.customer_email, o.stripe_livemode, o.venue_cents,
             o.price_cents - (${HELD}) AS remaining_cents, c.state AS code_state
      FROM orders_now o LEFT JOIN access_codes c ON c.order_id = o.id WHERE o.id = ?1`,
   ).bind(order_id).first();

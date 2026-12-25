@@ -13,7 +13,8 @@ export const cleanEmail = (v) => {
   return e.length <= 200 && EMAIL.test(e) ? e : null;
 };
 
-export const SENT_SAY = "If that address has a song here, a code is on its way. It works for {minutes} minutes. In TEST mode, email only goes to the team.";
+export const SENT_SAY = "If that address has a song here, a code is on its way. It works for {minutes} minutes.";
+const TEST_SAY = " In TEST mode, email only goes to the team.";
 const BAD_CODE = "That code did not work. Check it, or ask for a new one.";
 export { ME_COOKIE, ME_SECONDS };
 
@@ -33,7 +34,7 @@ export function codeEmail({ code, minutes }) {
 export async function requestCode({ env, request, waitUntil }, email, now = new Date()) {
   const addr = cleanEmail(email);
   if (!addr) return refuse("bad_email", 400, "Type the email you used at the booth.");
-  if (!(await mailReady(env, now))) return refuse("mail_down", 503, "We cannot send email right now, so we cannot send a code. Try again later.");
+  if (!(await mailReady(env, now, "code"))) return refuse("mail_down", 503, "We cannot send email right now, so we cannot send a code. Try again later.");
   const [minutes, perAddress, perNetwork] = await Promise.all(["lost_code_minutes", "lost_codes_per_address_hour", "lost_codes_per_network_hour"].map((k) => requireIntSetting(env, k)));
   const email_hash = await sha256Hex(addr);
   const known = await hasOrders(env, addr);
@@ -45,8 +46,8 @@ export async function requestCode({ env, request, waitUntil }, email, now = new 
   });
   if (!added) return refuse("too_many", 429, "Too many codes were asked for. Wait an hour and try again.");
   // Sent after the answer, so a known address takes no longer to answer than an unknown one.
-  if (known) waitUntil(sendMail(env, { to: addr, ...codeEmail({ code, minutes }), is_sample: 0, now }).catch(() => {}));
-  return json({ ok: true, message: SENT_SAY.replace("{minutes}", minutes) });
+  if (known) waitUntil(sendMail(env, { to: addr, ...codeEmail({ code, minutes }), kind: "code", is_sample: 0, now }).catch(() => {}));
+  return json({ ok: true, message: SENT_SAY.replace("{minutes}", minutes) + (env.BOOTH_MODE === "test" ? TEST_SAY : "") });
 }
 
 // Returns the address when the code is right, else null.

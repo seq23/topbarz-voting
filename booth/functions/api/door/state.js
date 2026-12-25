@@ -5,9 +5,9 @@ import { methods } from "../../_lib/core/router.js";
 import { doorBooth, liveContest } from "../../_lib/door/db.js";
 import { boothHealth, settleBooth, wrappingUp } from "../../_lib/door/line.js";
 import { payBooth } from "../../_lib/pay/db.js";
-import { SLUG, quote } from "../../_lib/pay/quote.js";
+import { SLUG, turnPrice } from "../../_lib/pay/quote.js";
 import { paymentsMode } from "../../_lib/pay/stripe.js";
-import { lookOf } from "../../_lib/venue/look.js";
+import { screenLook } from "../../_lib/venue/look.js";
 
 const BUCKET_MS = 15 * 60000; // the QR changes every 15 minutes, not every poll; each one still opens the page for 1 h 45 min or more
 
@@ -25,8 +25,8 @@ async function get({ request, env }) {
   return json({
     ok: true, state, inside: line.inside ? line.inside.state : null, waiting: line.waiting.length,
     booth: { slug: booth.slug, name: booth.name, venue_name: booth.venue_name, device_mode: booth.device_mode },
-    price_cents: (await quote(env, await payBooth(env, booth.slug), now)).price_cents, sales_paused: booth.sales_paused === 1,
-    health: { state: health.state, reason: health.reason }, payments: paymentsMode(env), contest: contest || null, look: await lookOf(env, booth.venue_id, `/api/door/logo?booth=${booth.slug}`), pay_url: `${url.origin}/pay/${booth.slug}?pass=${pass}`,
+    price_cents: (await turnPrice(env, await payBooth(env, booth.slug), now, contest)).price_cents, sales_paused: booth.sales_paused === 1,
+    health: { state: health.state, reason: health.reason }, payments: paymentsMode(env), contest: contest || null, look: await screenLook(env, booth.venue_id, `/api/door/logo?booth=${booth.slug}`, contest), pay_url: `${url.origin}/pay/${booth.slug}?pass=${pass}`,
   });
 }
 

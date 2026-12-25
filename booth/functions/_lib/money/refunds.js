@@ -3,7 +3,7 @@
 //   2. The ledger records a refund only when the card company confirms it (webhook). Until then it is "on its way", never "refunded".
 //   3. With no card company involved (a simulated or free payment) the refund is labelled SIMULATED: no money moved.
 // Docs: docs.stripe.com/api/refunds/create, docs.stripe.com/refunds, docs.stripe.com/api/idempotent_requests.
-import { requireTestMode } from "../core/guard.js";
+import { requireOpenMode } from "../core/guard.js";
 import { recordEvent } from "../core/events.js";
 import { newId } from "../core/http.js";
 import { getSetting } from "../core/settings.js";
@@ -83,7 +83,7 @@ const unsure = async (env, refund, now) => {
 };
 
 export async function sendRefund(env, refund, now = new Date().toISOString(), { retry = false } = {}) {
-  await requireTestMode(env);
+  await requireOpenMode(env);
   if (refund.simulated) return confirm(env, refund, null, now);
   if (!env.STRIPE_SECRET_KEY) return unsure(env, refund, now);
   const order = await moneyOrder(env, refund.order_id);
@@ -97,6 +97,8 @@ export async function sendRefund(env, refund, now = new Date().toISOString(), { 
     if (known) return apply(env, refund, known, now);
   }
   const form = new URLSearchParams({ payment_intent: intent, amount: String(refund.amount_cents), "metadata[refund_id]": refund.id, "metadata[order_id]": refund.order_id });
+  // A live sale sent the bar its share: the refund takes that share back, in proportion (panel decisions 15 and 30).
+  if (order.stripe_livemode === 1 && order.venue_cents > 0) form.set("reverse_transfer", "true");
   const r = await stripeRequest(env, "POST", "/v1/refunds", { form, idempotencyKey: `booth-refund-${refund.id}` });
   if (r.ok && r.body?.id) {
     // The answer to our own request never books money, even when it says "succeeded": the webhook does that.
@@ -111,7 +113,7 @@ export async function sendRefund(env, refund, now = new Date().toISOString(), { 
 
 // Ask for money back. amount_cents null means everything left. Returns { refund } or { error }.
 export async function requestRefund(env, { order_id, amount_cents = null, request_key, asked_by, now = new Date().toISOString() }) {
-  await requireTestMode(env);
+  await requireOpenMode(env);
   await settleMissing(env);
   const order = await moneyOrder(env, order_id);
   if (!order) return { error: "no_order" };

@@ -5,10 +5,11 @@ import { retryErasures } from "../customers/erase.js";
 import { healthOfAll } from "../admin/report.js";
 import { settleBooth } from "../door/line.js";
 import { sendDue } from "../health/alerts.js";
+import { watch } from "../live/watch.js";
 import { sendUnsent } from "../money/refunds.js";
 import { saveClockRun } from "../health/db.js";
 
-export async function tick(env, now = new Date()) {
+export async function tick(env, now = new Date(), origin = "") {
   const list = await booths(env, 0);
   const failed = [];
   for (const b of list) {
@@ -37,6 +38,12 @@ export async function tick(env, now = new Date()) {
     if (!(await sendUnsent(env, now.toISOString()))) failed.push("refunds");
   } catch {
     failed.push("refunds");
+  }
+  // Live only: a paid page with no order, the daily compare with Stripe, the payment check.
+  try {
+    if (!(await watch(env, { now, origin }))) failed.push("money checks");
+  } catch {
+    failed.push("money checks");
   }
   const run = { at: now.toISOString(), ok: failed.length === 0, booths: list.length, failed };
   await saveClockRun(env, JSON.stringify(run), run.at);

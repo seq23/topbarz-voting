@@ -93,7 +93,7 @@ export function diagnostics({ last, details, sims = [], limits, stuckUploads = 0
   rows.push(!emailLast ? { name: "Email delivery", status: "unknown", text: "No email has been tried yet.", at: null }
     : emailLast.status === "accepted" ? { name: "Email delivery", status: "ok", text: `Last email accepted ${ago(emailLast.created_at, now)}.`, at: emailLast.created_at }
       : emailLast.status === "team_only" ? { name: "Email delivery", status: "unknown", text: "Test mode: email goes to the team only, so the last one was not sent.", at: emailLast.created_at }
-        : { name: "Email delivery", status: "problem", text: emailLast.status === "cap" ? "Today's limit of test emails is used up." : "The last email was not accepted.", at: emailLast.created_at });
+        : { name: "Email delivery", status: "problem", text: emailLast.status === "cap" ? "Today's email limit is used up." : "The last email was not accepted.", at: emailLast.created_at });
   for (const name of ["Door lock", "Door sensor", "Lights", "Raspberry Pi"]) rows.push({ name, status: "simulated", text: "SIMULATED: this test has no real one.", at: null });
   rows.push({ name: "iPad battery and charging", status: "unavailable", text: "Not available: a web page cannot read this.", at: null });
   return rows;

@@ -1,8 +1,8 @@
-// Stripe, test keys only (the guard refuses anything else before a route runs). Two ways to pay share one road:
+// Stripe, with the key of the mode this deployment is in (the guard refuses anything else before a route runs). Two ways to pay share one road:
 //   stripe_test  Stripe's hosted Checkout page; Stripe then calls /api/stripe/webhook (a bar's account: /api/stripe/connect-webhook)
 //   simulated    no key yet: this server writes the same kind of event and signs it with its own secret
 // Both events go through verifySignature() and fulfil(). Docs: docs.stripe.com/webhooks/signature, docs.stripe.com/api/checkout/sessions
-import { testSecretKey } from "../core/guard.js";
+import { isLive, stripeSecretKey } from "../core/guard.js";
 import { safeEqual, sha256Hex } from "../core/http.js";
 
 const TOLERANCE_SECONDS = 300;
@@ -31,10 +31,10 @@ export async function verifySignature(payload, header, secret, now = new Date())
   return false;
 }
 
-// Every other Stripe call. A key that is not a test key throws before anything is sent; otherwise it never throws: no answer is
+// Every other Stripe call. A key that is not this mode's key throws before anything is sent; otherwise it never throws: no answer is
 // status 0, which every caller treats as "unknown", never as done.
 export async function stripeRequest(env, method, path, { form, idempotencyKey } = {}) {
-  const key = testSecretKey(env);
+  const key = stripeSecretKey(env);
   try {
     const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}${path}`, {
       method,
@@ -61,7 +61,7 @@ export async function expireCheckoutSession(env, session_id) {
 
 const CHECKOUT_API_VERSION = "2026-09-30.endive";
 
-export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here }) {
+export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here, transfer = null }) {
   const back = new URL(`/pay/${slug}`, origin);
   back.searchParams.set("checkout", checkout.id);
   if (here) back.searchParams.set("here", "1");
@@ -84,10 +84,18 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
     "line_items[0][price_data][unit_amount]": String(checkout.price_cents),
     "line_items[0][price_data][product_data][name]": `Top Barz booth session, ${venueName}`,
   });
+  // A destination charge: the guest pays Top Barz, Stripe sends the bar its share, and Top Barz pays Stripe's fee.
+  if (transfer) {
+    form.set("payment_intent_data[transfer_data][destination]", transfer.destination);
+    form.set("payment_intent_data[transfer_data][amount]", String(transfer.amount));
+    form.set("metadata[venue_cents]", String(transfer.amount));
+  }
+  // Real money: Stripe emails the receipt, and later any refund receipt. It sends none for a test payment.
+  if (isLive(env)) form.set("payment_intent_data[receipt_email]", checkout.customer_email);
   const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${testSecretKey(env)}`,
+      authorization: `Bearer ${stripeSecretKey(env)}`,
       // Pinned, so the account's own default version cannot decide whether the card-only line above is understood.
       "stripe-version": CHECKOUT_API_VERSION,
       "content-type": "application/x-www-form-urlencoded",

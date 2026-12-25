@@ -1,8 +1,9 @@
 // Every request passes here first: (1) the test-mode guard, (2) the route policy (gate, pass, role), (3) the handler.
 // All answers carry X-Robots-Tag: noindex. The only route that skips the gate is Stripe's webhook (it signs its own calls), and
 // even that route goes through the guard first.
+import { stopSales } from "./_lib/live/gate.js";
 import { ACCT_COOKIE, PASS_COOKIE, PASS_SECONDS, authenticate, decide, normalizePath, policyFor } from "./_lib/core/auth.js";
-import { checkGuard, STOPS } from "./_lib/core/guard.js";
+import { checkGuard, isLive, STOPS } from "./_lib/core/guard.js";
 import { NOINDEX, cookieHeader, isApiPath, json, redirect, stopResponse } from "./_lib/core/http.js";
 
 const page = (title, body, status) =>
@@ -19,6 +20,20 @@ const withNoindex = (res) => {
   return out;
 };
 
+// A mismatch between the key, the environment, the secrets and the database latches the switch off: a person turns it on again.
+// A database that did not answer only refuses that request; a long outage stops sales through the dead-clock rule.
+const LATCHES = new Set([STOPS.LIVE_KEY, STOPS.LIVE_ENV, STOPS.KEY_NOT_LIVE, STOPS.WEBHOOK_SECRET_MISSING, STOPS.META_MISSING, STOPS.DB_NOT_LIVE]);
+
+// A live page says it is live in its own <html> tag, so no screen calls real money a test. No mark means test.
+const markLive = async (res) => {
+  // 204, 205, 304 and an empty answer are never rebuilt: a new Response with a body on those statuses throws.
+  if (!res.body || [204, 205, 304].includes(res.status) || !(res.headers.get("content-type") || "").startsWith("text/html")) return res;
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  headers.delete("etag"); // the test page and the live page are not the same page
+  return new Response((await res.text()).replace("<html", '<html data-mode="live"'), { status: res.status, headers });
+};
+
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -27,6 +42,7 @@ export async function onRequest(context) {
   // 1. The guard, first on every route.
   const guard = await checkGuard(env);
   if (!guard.ok) {
+    if (env.BOOTH_MODE === "live" && LATCHES.has(guard.stop)) context.waitUntil?.(stopSales(env, `the safety check failed (${guard.stop})`).catch(() => false));
     if (guard.stop === STOPS.CLOSED && !api) return page("Coming soon", "The Top Barz booth is on its way.", 200);
     return stopResponse(guard.stop, guard.status, guard.reason);
   }
@@ -63,5 +79,6 @@ export async function onRequest(context) {
     return redirect(clean.pathname + clean.search, 302, { "set-cookie": cookieHeader(PASS_COOKIE, new URL(request.url).searchParams.get("pass"), { maxAgeSeconds: seconds, url: request.url }) });
   }
 
-  return withNoindex(await context.next());
+  const res = await context.next();
+  return withNoindex(isLive(env) ? await markLive(res) : res);
 }

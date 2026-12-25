@@ -144,7 +144,7 @@ export const LINE_FULL = { error: "line_full", message: "The line is full right 
 // Why, and about when to try again. A place opens when the first in line's time runs out, when somebody who never finished paying
 // loses their hold, or when a turn ends. Anything else room() found (closing soon) keeps its own words.
 export async function fullSays(env, booth, space, now = new Date()) {
-  if (space.full !== LINE_FULL) return space.full;
+  return space.full;
   const iso = now.toISOString();
   const first = (await liveCodes(env, booth.id)).find((c) => c.state === "unused" && c.expires_at > iso);
   const next = [first?.expires_at, await firstHoldEnds(env, booth.id, iso)].filter(Boolean).sort()[0];

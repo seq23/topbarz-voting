@@ -4,7 +4,7 @@ import { isLive } from "../../_lib/core/guard.js";
 import { saleStop } from "../../_lib/live/gate.js";
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
-import { fullSays, room, salesStop, settleBooth } from "../../_lib/door/line.js";
+import { room, salesStop, settleBooth } from "../../_lib/door/line.js";
 import { POLICY } from "../../_lib/live/policies.js";
 import { readConsents } from "../../_lib/pay/consents.js";
 import { checkoutById, clearCheckoutPromo, promoRefusal, setCheckoutCustomer, setCheckoutStripe } from "../../_lib/pay/db.js";

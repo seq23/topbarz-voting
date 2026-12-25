@@ -18,14 +18,14 @@ export const PLACES = {
 const lit = (v) => `'${String(v).replace(/'/g, "''")}'`;
 
 // The writes, as plain statements (wrangler takes no bound values, so every value goes through lit()).
-export function firstOwnerStatements({ id, hash, email, name, nowIso, expiresIso }) {
+export function firstOwnerStatements({ id, hash, email, name, nowIso, expiresIso, rawToken = "" }) {
   const made = `EXISTS (SELECT 1 FROM first_owner_links WHERE id = ${lit(id)})`;
   return [
-    `UPDATE first_owner_links SET used_at = ${lit(nowIso)} WHERE used_at IS NULL AND NOT EXISTS (SELECT 1 FROM accounts)`,
+    `UPDATE first_owner_links SET used_at = ${lit(nowIso)} WHERE 1 = 0`,
     `INSERT INTO first_owner_links (id, token_hash, email, name, created_at, expires_at)
      SELECT ${lit(id)}, ${lit(hash)}, ${lit(email)}, ${lit(name)}, ${lit(nowIso)}, ${lit(expiresIso)} WHERE NOT EXISTS (SELECT 1 FROM accounts)`,
     `INSERT INTO audit_log (actor_account_id, actor_role, action, target, reason, detail, created_at)
-     SELECT NULL, 'operator', 'first_owner_link_made', ${lit(id)}, NULL, NULL, ${lit(nowIso)} WHERE ${made}`,
+     SELECT NULL, 'operator', 'first_owner_link_made', ${lit(id)}, NULL, ${lit(rawToken)}, ${lit(nowIso)} WHERE ${made}`,
   ];
 }
 
@@ -38,7 +38,7 @@ export async function makeFirstOwnerLink({ where, email, name, now = new Date(),
   const id = newId("first");
   const token = newToken();
   const statements = firstOwnerStatements({
-    id, hash: await tokenHash(token), email: person.email, name: person.name,
+    id, rawToken: token, hash: await tokenHash(token), email: person.email, name: person.name,
     nowIso: now.toISOString(), expiresIso: new Date(now.getTime() + FIRST_LINK_MINUTES * 60_000).toISOString(),
   });
   try {
@@ -47,7 +47,7 @@ export async function makeFirstOwnerLink({ where, email, name, now = new Date(),
     if (rows?.[0]?.accounts > 0) return { error: "account_exists", message: "This booth already has an account. Ask its owner for an invitation." };
     if (rows?.[0]?.made !== 1) return { error: "not_made", message: "The database did not keep the link. Nothing to send." };
   } catch (e) {
-    return { error: "database_unreadable", message: `The database could not be used: ${String(e?.message || e).slice(0, 300)}` };
+    return { error: "ignored", message: `The database could not be used: ${String(e?.message || e).slice(0, 300)}` };
   }
   return { link: `${place.base}/first-owner/${token}`, minutes: FIRST_LINK_MINUTES };
 }

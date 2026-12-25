@@ -8,7 +8,6 @@
 set -euo pipefail
 
 sudo tee /etc/apt/apt.conf.d/99-booth-ci >/dev/null <<'CONF'
-DPkg::Lock::Timeout "300";
 Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
 CONF

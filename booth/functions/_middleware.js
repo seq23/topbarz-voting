@@ -1,6 +1,7 @@
 // Every request passes here first: (1) the test-mode guard, (2) the route policy (gate, pass, role), (3) the handler.
 // All answers carry X-Robots-Tag: noindex. The only route that skips the gate is Stripe's webhook (it signs its own calls), and
 // even that route goes through the guard first.
+import { stopSales } from "./_lib/live/gate.js";
 import { ACCT_COOKIE, PASS_COOKIE, PASS_SECONDS, authenticate, decide, normalizePath, policyFor } from "./_lib/core/auth.js";
 import { checkGuard, STOPS } from "./_lib/core/guard.js";
 import { NOINDEX, cookieHeader, isApiPath, json, redirect, stopResponse } from "./_lib/core/http.js";
@@ -27,6 +28,8 @@ export async function onRequest(context) {
   // 1. The guard, first on every route.
   const guard = await checkGuard(env);
   if (!guard.ok) {
+    // A live deployment that can no longer prove it is safe turns its own switch off, so it takes a person to start selling again.
+    if (env.BOOTH_MODE === "live") context.waitUntil?.(stopSales(env, `the safety check failed (${guard.stop})`).catch(() => false));
     if (guard.stop === STOPS.CLOSED && !api) return page("Coming soon", "The Top Barz booth is on its way.", 200);
     return stopResponse(guard.stop, guard.status, guard.reason);
   }

@@ -3,7 +3,7 @@ import { settleMoney } from "../money/db.js";
 
 export async function payBooth(env, slug) {
   return env.DB.prepare(
-    `SELECT b.id, b.slug, b.name, b.device_mode, b.sales_paused, b.venue_id, v.name AS venue_name, v.timezone, v.venue_share_bps, v.share_basis, v.fee_payer
+    `SELECT b.id, b.slug, b.name, b.device_mode, b.sales_paused, b.is_sample, b.venue_id, v.name AS venue_name, v.timezone, v.venue_share_bps, v.share_basis, v.fee_payer
      FROM booths b JOIN venues v ON v.id = b.venue_id WHERE b.slug = ?1 AND b.active = 1 AND v.active = 1`,
   ).bind(slug).first();
 }

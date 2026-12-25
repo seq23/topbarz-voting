@@ -1,5 +1,7 @@
 // POST /api/checkout/pay { checkout, name, email, consents: { recording_terms, age_21, marketing }, here? }
 // Answers next: "code" ($0, the order is made here and Stripe is never called), "stripe" (go to url) or "simulate" (the labelled test page).
+import { isLive } from "../../_lib/core/guard.js";
+import { saleStop } from "../../_lib/live/gate.js";
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
 import { room, salesStop, settleBooth } from "../../_lib/door/line.js";
@@ -60,6 +62,11 @@ async function post(context) {
   const held = await setCheckoutCustomer(env, found.checkout.id, { ...customer.value, consents: consents.value, line_max: space.max, now: now.toISOString(), hold_floor: at(HOLD_FLOOR_MINUTES), hold_until: at(HOLD_MINUTES) });
   if (!held) return refused(env, booth, found.checkout.id, space, now);
   const checkout = await checkoutById(env, found.checkout.id);
+  // Real money is asked again with the price it would take: no free codes, the booth's daily limit, and whose Stripe account it is.
+  if (isLive(env)) {
+    const held_back = await saleStop(env, booth, { price_cents: checkout.price_cents, now });
+    if (held_back) return json({ ok: false, ...held_back }, 409);
+  }
 
   if (checkout.price_cents === 0) {
     await fulfil(env, { checkout_id: checkout.id, payment_kind: checkout.price_source === "brand" ? "brand" : "freetest" });

@@ -6,6 +6,7 @@ import { $, act, ago, change, clockLine, csv, dollars, download, load, pill } fr
 import { boothPage } from "/js/admin-booth.js";
 import { locationsPage, songsPage } from "/js/admin-lists.js";
 import { teamPage } from "/js/admin-team.js";
+import { goLivePage } from "/js/admin-golive.js";
 import { auditPage } from "/js/admin-audit.js";
 import { customersPage } from "/js/admin-customers.js";
 
@@ -99,11 +100,11 @@ async function tick() {
   const key = `${location.hash}|${query()}`;
   if (page === "") {
     const r = await load(`/api/admin/overview?${query()}`);
-    if (r && key === `${location.hash}|${query()}`) { data = r; current = null; $("[data-team-link]").hidden = r.me?.role !== "hq_owner"; $("[data-audit-link]").hidden = r.me?.role === "hq_viewer"; drawHome(); slots.root.dataset.shown = query().get("range"); }
+    if (r && key === `${location.hash}|${query()}`) { data = r; current = null; $("[data-team-link]").hidden = $("[data-golive-link]").hidden = r.me?.role !== "hq_owner"; $("[data-audit-link]").hidden = r.me?.role === "hq_viewer"; drawHome(); slots.root.dataset.shown = query().get("range"); }
     return;
   }
   if (current?.key === key) return void (await current.refresh?.());
-  const make = { beats: () => beatsPage(box), booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box), customers: () => customersPage(box, { query }) }[page];
+  const make = { golive: () => goLivePage(box), beats: () => beatsPage(box), booth: () => boothPage(box, { slug: a, tab: b || "overview", query }), songs: () => songsPage(box, { query }), locations: () => locationsPage(box, { query, open: a }), team: () => teamPage(box), activity: () => auditPage(box), customers: () => customersPage(box, { query }) }[page];
   if (!make) { location.hash = "#/"; return; }
   current = { key };
   const refresh = await make();

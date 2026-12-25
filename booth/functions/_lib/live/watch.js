@@ -62,7 +62,7 @@ export async function paymentCheck(env, { now = new Date(), origin }) {
 async function settle(env, s, booked, now) {
   if (s.payment_status !== "paid" || !s.metadata?.checkout_id || booked.has(s.id) || s.payment_intent?.latest_charge?.refunded === true) return true;
   const checkout = await checkoutById(env, String(s.metadata.checkout_id));
-  if (!checkout) return true; // not a booth checkout
+  if (!checkout || checkout.stripe_session_id !== s.id) return true;
   await stopSales(env, "a paid session has no booth order", now);
   try {
     if (!pageMatches(s, checkout)) return await giveBack(env, s);

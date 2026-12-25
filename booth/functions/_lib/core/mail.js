@@ -27,7 +27,7 @@ function liveRoom(kind, used) {
 
 const liveMail = (env) => env.BOOTH_MODE === "live" && env.APP_ENV === "production";
 const capFor = (env) => (liveMail(env) ? LIVE_DAILY_EMAIL_CAP : DAILY_EMAIL_CAP);
-const hasRoom = (env, kind, used) => (liveMail(env) ? liveRoom(kind, used) : used.total < DAILY_EMAIL_CAP);
+const hasRoom = (env, kind, used) => used.total < capFor(env);
 export const DEFAULT_ENDPOINT = "https://api.resend.com/emails";
 
 export function allowed(to, allowList) {

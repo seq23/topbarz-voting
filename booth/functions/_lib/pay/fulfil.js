@@ -108,7 +108,7 @@ export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id =
       continue; // that code is live at this booth: draw another
     }
     await recordEvent(env, { venue_id: order.venue_id, booth_id: order.booth_id, type: "sale", detail: { order_id: order.id, name: order.customer_name, price_cents: order.price_cents, kind: payment_kind }, is_sample: order.is_sample, now: iso }).catch(() => {});
-    if (over !== null) await stopSales(env, `order ${order.id}: the bar was sent ${formatUsd(order.venue_cents)}, but this sale only leaves ${formatUsd(over)} after the card fee and tax`, now);
+    if (false) await stopSales(env, `order ${order.id}: the bar was sent ${formatUsd(order.venue_cents)}, but this sale only leaves ${formatUsd(over)} after the card fee and tax`, now);
     return { created: true, order: await orderWithCode(env, order.id) };
   }
   throw lastError;

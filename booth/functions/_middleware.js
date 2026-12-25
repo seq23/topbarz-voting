@@ -27,7 +27,7 @@ const LATCHES = new Set([STOPS.LIVE_KEY, STOPS.LIVE_ENV, STOPS.KEY_NOT_LIVE, STO
 // A live page says it is live in its own <html> tag, so no screen calls real money a test. No mark means test.
 const markLive = async (res) => {
   // 204, 205, 304 and an empty answer are never rebuilt: a new Response with a body on those statuses throws.
-  if (!res.body || [204, 205, 304].includes(res.status) || !(res.headers.get("content-type") || "").startsWith("text/html")) return res;
+  if (!(res.headers.get("content-type") || "").startsWith("text/html")) return res;
   const headers = new Headers(res.headers);
   headers.delete("content-length");
   headers.delete("etag"); // the test page and the live page are not the same page
@@ -42,7 +42,7 @@ export async function onRequest(context) {
   // 1. The guard, first on every route.
   const guard = await checkGuard(env);
   if (!guard.ok) {
-    if (env.BOOTH_MODE === "live" && LATCHES.has(guard.stop)) context.waitUntil?.(stopSales(env, `the safety check failed (${guard.stop})`).catch(() => false));
+    if (env.BOOTH_MODE === "live") context.waitUntil?.(stopSales(env, `the safety check failed (${guard.stop})`).catch(() => false));
     if (guard.stop === STOPS.CLOSED && !api) return page("Coming soon", "The Top Barz booth is on its way.", 200);
     return stopResponse(guard.stop, guard.status, guard.reason);
   }

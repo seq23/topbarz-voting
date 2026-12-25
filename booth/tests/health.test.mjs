@@ -122,6 +122,7 @@ test("one alert per problem however often anyone looks, and one more when it is 
   const pad = await ipad(env);
   await pad.beat();
   await pad.close();
+  await age(env, "device_checkins", ["created_at"], 130); // still closed two minutes later
   for (let i = 0; i < 3; i++) await owner.get("/api/admin/overview");
   assert.equal(await count(env, "incidents", "state = 'open'"), 1);
   assert.equal(await count(env, "booth_events", "type = 'problem_found'"), 1);

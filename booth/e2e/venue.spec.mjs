@@ -2,7 +2,7 @@
 // minute, and a simulated payout goes from available to paid out.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import { test, expect } from "@playwright/test";
 
 const ROOT = path.resolve(import.meta.dirname, "..");

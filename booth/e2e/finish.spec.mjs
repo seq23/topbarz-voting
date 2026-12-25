@@ -1,7 +1,7 @@
 // What the finish round added, seen by a person: the sponsor's words and starter ideas at the booth, one visit's timeline and the
 // clock line in headquarters. Set BOOTH_PICTURES to a folder to keep a picture of each screen.
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import { test, expect } from "@playwright/test";
 import { SHORT_TAKES } from "./short-takes.mjs";
 import { FAKE_MIC } from "../walk/lib.mjs";

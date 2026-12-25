@@ -3,7 +3,7 @@
 // (package.json and playwright.config.mjs point the server at it). Set BOOTH_PICTURES to a folder to keep a picture of each screen.
 import http from "node:http";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import { test, expect } from "@playwright/test";
 import { SHORT_TAKES } from "./short-takes.mjs";
 import { emptyBooth, noOverflow, signIn } from "./steps.mjs";

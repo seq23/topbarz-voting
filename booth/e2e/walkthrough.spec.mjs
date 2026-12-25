@@ -2,7 +2,7 @@
 // side. Contests, voting and the brand challenge join this file when their pages land.
 import path from "node:path";
 import fs from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import { test, expect } from "@playwright/test";
 import { GATE, emptyBooth, fillPay, noOverflow, signIn } from "./steps.mjs";
 

@@ -7,7 +7,7 @@ import { methods } from "../../_lib/core/router.js";
 import { room, salesStop, settleBooth } from "../../_lib/door/line.js";
 import { readConsents } from "../../_lib/pay/consents.js";
 import { checkoutById, clearCheckoutPromo, promoRefusal, setCheckoutCustomer, setCheckoutStripe } from "../../_lib/pay/db.js";
-import { fulfil } from "../../_lib/pay/fulfil.js";
+import { fulfil, transferFor } from "../../_lib/pay/fulfil.js";
 import { loadOpenCheckout } from "../../_lib/pay/load.js";
 import { checkoutView, quote, readCustomer } from "../../_lib/pay/quote.js";
 import { createCheckoutSession, expireCheckoutSession, paymentsMode } from "../../_lib/pay/stripe.js";
@@ -76,7 +76,7 @@ async function post(context) {
   if (paymentsMode(env) === "simulated") return json({ ok: true, next: "simulate" });
   let session;
   try {
-    session = await createCheckoutSession(env, { checkout, venueName: booth.venue_name, origin: new URL(request.url).origin, slug: booth.slug, here: body.here === true });
+    session = await createCheckoutSession(env, { checkout, venueName: booth.venue_name, origin: new URL(request.url).origin, slug: booth.slug, here: body.here === true, transfer: await transferFor(env, checkout) });
   } catch {
     return json({ ok: false, error: "payment_unavailable", message: "The payment page did not open. Nothing was charged. Try again." }, 502);
   }

@@ -7,6 +7,9 @@ import { CONSENT, customer } from "./journey.mjs";
 import { saleStop, setSwitch, switchState } from "../functions/_lib/live/gate.js";
 import { POLICY } from "../functions/_lib/live/policies.js";
 import { payBooth } from "../functions/_lib/pay/db.js";
+import { handlePaymentEvent } from "../functions/_lib/pay/fulfil.js";
+import { signPayload } from "../functions/_lib/pay/stripe.js";
+import { requestRefund } from "../functions/_lib/money/refunds.js";
 
 // Keys built at run time, so this file never holds a live-key literal.
 const key = `sk_${"li" + "ve"}_${"x".repeat(24)}`;
@@ -19,7 +22,7 @@ const clockNow = (env, at = new Date()) => run(env, "INSERT OR REPLACE INTO meta
 async function liveBar(fn) {
   const made = await makeEnv({ RESEND_API_KEY: "test-key-not-real", BOOTH_EMAIL_FROM: "booth@team.invalid" });
   const paid = made.env; // still in test mode: one simulated sale, so disputes and refunds have an order to belong to
-  const stripe = { account: ACCOUNT, down: false, expired: [] };
+  const stripe = { account: ACCOUNT, down: false, expired: [], sessions: [], refunds: [] };
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     const u = String(url);
@@ -27,6 +30,8 @@ async function liveBar(fn) {
     if (!u.includes("api.stripe.com")) return real(url, init);
     if (stripe.down) return new Response("nope", { status: 500 });
     if (u.endsWith("/v1/account")) return Response.json({ id: stripe.account });
+    if (u.endsWith("/v1/checkout/sessions")) { stripe.sessions.push(String(init.body)); return Response.json({ id: `cs_live_${stripe.sessions.length}`, url: "https://checkout.invalid/pay" }); }
+    if (u.endsWith("/v1/refunds") && init.method === "POST") { stripe.refunds.push(String(init.body)); return Response.json({ id: `re_${stripe.refunds.length}`, status: "pending" }); }
     const expire = u.match(/sessions\/([^/]+)\/expire$/);
     if (expire) { stripe.expired.push(expire[1]); return Response.json({ status: "expired" }); }
     return new Response("{}", { status: 404 });
@@ -195,4 +200,44 @@ test("a paid session asks again with its price: a free code is refused at pay", 
   await run(paid, "UPDATE checkouts SET price_cents = 0 WHERE id = ?1", opened.checkout.id);
   const r = await me.pay(opened.checkout.id, { consents: CONSENT });
   assert.equal(r.body.error, "no_free_live", r.text);
+}));
+
+test("a live sale sends the bar its share to its own account, the ledger books what was sent, and a refund takes it back", () => liveBar(async ({ env, paid, stripe }) => {
+  await on(env);
+  const me = await customer(env);
+  const { checkout } = await me.open();
+  const paying = await me.pay(checkout.id);
+  assert.equal(paying.body.next, "stripe", paying.text);
+  const form = new URLSearchParams(stripe.sessions.at(-1));
+  assert.equal(form.get("payment_intent_data[transfer_data][destination]"), "acct_bar000000001");
+  const sent = Number(form.get("payment_intent_data[transfer_data][amount]"));
+  assert.equal(form.get("metadata[venue_cents]"), String(sent));
+  const price = Number(form.get("line_items[0][price_data][unit_amount]"));
+  assert.ok(sent > 0 && sent < price, `sent ${sent} of ${price}`);
+
+  // The share is edited while the guest is on Stripe's page: the ledger still says what Stripe was told to send.
+  await run(paid, "UPDATE venues SET venue_share_bps = venue_share_bps - 500");
+  const payload = JSON.stringify({ id: "evt_live_share", type: "checkout.session.completed", livemode: true, data: { object: {
+    id: "cs_live_1", payment_status: "paid", payment_intent: "pi_live_1", amount_total: price, currency: "usd", metadata: { checkout_id: checkout.id, venue_cents: String(sent) },
+  } } });
+  const booked = await handlePaymentEvent(env, { payload, signature: await signPayload(payload, "whsec_payments"), secret: "whsec_payments", payment_kind: "stripe_test" });
+  assert.equal(booked.status, 200, JSON.stringify(booked.body));
+  const order = await env.DB.prepare("SELECT venue_cents, platform_cents, fee_cents, price_cents, stripe_livemode FROM orders WHERE id = ?1").bind(booked.body.order_id).first();
+  assert.equal(order.venue_cents, sent);
+  assert.equal(order.venue_cents + order.platform_cents + order.fee_cents, order.price_cents);
+  assert.equal(order.stripe_livemode, 1);
+
+  const asked = await requestRefund(env, { order_id: booked.body.order_id, amount_cents: 100, request_key: "hq:live-refund-1", asked_by: "acct-hq-owner" });
+  assert.ok(asked.refund, JSON.stringify(asked));
+  assert.equal(new URLSearchParams(stripe.refunds.at(-1)).get("reverse_transfer"), "true");
+}));
+
+test("a live booth whose bar account is gone opens no payment page and takes nothing", () => liveBar(async ({ env, paid, stripe }) => {
+  await on(env);
+  const me = await customer(env);
+  const { checkout } = await me.open();
+  await run(paid, "UPDATE connect_accounts SET stripe_account_id = NULL WHERE simulated = 0");
+  const paying = await me.pay(checkout.id);
+  assert.equal(paying.body.ok, false, paying.text);
+  assert.equal(stripe.sessions.length, 0);
 }));

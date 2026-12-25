@@ -147,3 +147,9 @@ export async function insertPaidOrder(env, { order, code, consents, checkout_id,
 export async function campaignById(env, id) {
   return env.DB.prepare("SELECT id, brand_name, brand_pays_cents, venue_share_bps, session_paid_by, status FROM campaigns WHERE id = ?1").bind(id).first();
 }
+
+// The bar's own Stripe account, only while it can receive money. A practice (simulated) account is never one.
+export async function venueStripeAccount(env, venue_id) {
+  const row = await env.DB.prepare("SELECT stripe_account_id FROM connect_accounts WHERE venue_id = ?1 AND simulated = 0 AND state IN ('ready', 'paid')").bind(venue_id).first();
+  return row?.stripe_account_id || null;
+}

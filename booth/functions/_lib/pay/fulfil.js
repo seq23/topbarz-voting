@@ -8,7 +8,7 @@ import { splitSale } from "../core/money.js";
 import { handleDisputeObject, handleRefundObject } from "../money/refunds.js";
 import { requireIntSetting } from "../core/settings.js";
 import { consentRows } from "./consents.js";
-import { campaignById, checkoutById, insertPaidOrder, noteStripeEvent, orderWithCode, payBoothById, venueTax } from "./db.js";
+import { campaignById, checkoutById, insertPaidOrder, noteStripeEvent, orderWithCode, payBoothById, venueTax, venueStripeAccount } from "./db.js";
 import { verifySignature } from "./stripe.js";
 
 const CODE_DRAWS = 40;
@@ -33,6 +33,31 @@ export function estimateFee({ price_cents, venue_share_bps, bps, fixed_cents }) 
 // campaign cannot be read is refused, never given a code for free.
 export const taxInside = (price_cents, tax) => (tax?.answer === "rate" ? price_cents - Math.round((price_cents * 10000) / (10000 + tax.rate_bps)) : 0);
 
+// The one sum for a sale: the tax inside the price first, then the split of the rest. Checkout sends Stripe the bar's share
+// from here, and fulfil writes the ledger from here.
+export async function saleSplit(env, checkout, booth, charged) {
+  const scope = { booth_id: booth.id, venue_id: booth.venue_id };
+  const fee_cents = charged
+    ? estimateFee({ price_cents: checkout.price_cents, venue_share_bps: booth.venue_share_bps, bps: await requireIntSetting(env, "card_fee_bps", scope), fixed_cents: await requireIntSetting(env, "card_fee_fixed_cents", scope) })
+    : 0;
+  // The price on screen is the total. A bar's confirmed tax rate is inside it: taken out first, and the split is on the rest.
+  // The ledger still adds up to the price, the tax held on the platform's side.
+  const tax_cents = charged ? taxInside(checkout.price_cents, await venueTax(env, booth.venue_id)) : 0;
+  const net = splitSale({ price_cents: checkout.price_cents - tax_cents, venue_share_bps: booth.venue_share_bps, share_basis: booth.share_basis, fee_payer: booth.fee_payer, fee_cents });
+  return { tax_cents, net };
+}
+
+// Live only (panel decision 30): the bar's share goes to its own Stripe account with the charge. No account, no page.
+export async function transferFor(env, checkout) {
+  if (!isLive(env)) return null;
+  const booth = await payBoothById(env, checkout.booth_id);
+  const { net } = await saleSplit(env, checkout, booth, true);
+  if (net.venue_cents === 0) return null;
+  const destination = await venueStripeAccount(env, booth.venue_id);
+  if (!destination) throw new Error("NO_BAR_ACCOUNT");
+  return { destination, amount: net.venue_cents };
+}
+
 export async function sponsorshipFor(env, checkout) {
   if (checkout.price_source !== "brand") return null;
   const campaign = checkout.campaign_id ? await campaignById(env, checkout.campaign_id) : null;
@@ -40,7 +65,7 @@ export async function sponsorshipFor(env, checkout) {
   return { id: newId("spn"), campaign_id: campaign.id, label: campaign.brand_name, brand_cents: campaign.brand_pays_cents, amount_cents: Math.floor((campaign.brand_pays_cents * campaign.venue_share_bps) / 10000) };
 }
 
-export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id = null, stripe_session_id = null, stripe_payment_intent = null, stripe_livemode = null, now = new Date(), draw = drawCode }) {
+export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id = null, stripe_session_id = null, stripe_payment_intent = null, stripe_livemode = null, transfer_cents = null, now = new Date(), draw = drawCode }) {
   await requireOpenMode(env);
   const checkout = await checkoutById(env, checkout_id);
   if (!checkout) throw new Error("FULFIL_NO_CHECKOUT");
@@ -49,15 +74,13 @@ export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id =
 
   const booth = await payBoothById(env, checkout.booth_id);
   if (!booth) throw new Error("FULFIL_NO_BOOTH");
-  const scope = { booth_id: booth.id, venue_id: booth.venue_id };
   const charged = payment_kind === "simulated" || payment_kind === "stripe_test";
-  const fee_cents = charged
-    ? estimateFee({ price_cents: checkout.price_cents, venue_share_bps: booth.venue_share_bps, bps: await requireIntSetting(env, "card_fee_bps", scope), fixed_cents: await requireIntSetting(env, "card_fee_fixed_cents", scope) })
-    : 0;
-  // The price on screen is the total. A bar's confirmed tax rate is inside it: taken out first, and the split is on the rest.
-  // The ledger still adds up to the price, the tax held on the platform's side.
-  const tax_cents = charged ? taxInside(checkout.price_cents, await venueTax(env, booth.venue_id)) : 0;
-  const net = splitSale({ price_cents: checkout.price_cents - tax_cents, venue_share_bps: booth.venue_share_bps, share_basis: booth.share_basis, fee_payer: booth.fee_payer, fee_cents });
+  const { tax_cents, net } = await saleSplit(env, checkout, booth, charged);
+  // In live the bar's share left with the charge itself. The ledger writes down what was sent, even if a share was edited meanwhile.
+  if (stripe_livemode === 1 && Number.isInteger(transfer_cents) && transfer_cents >= 0 && transfer_cents <= net.venue_cents + net.platform_cents) {
+    net.platform_cents += net.venue_cents - transfer_cents;
+    net.venue_cents = transfer_cents;
+  }
   const split = { ...net, price_cents: checkout.price_cents, platform_cents: net.platform_cents + tax_cents };
   const consents = (await consentRows(JSON.parse(checkout.consents || "{}"))).map((c) => ({ ...c, id: newId("con") }));
   const order = {
@@ -112,7 +135,8 @@ export async function handlePaymentEvent(env, { payload, signature, secret, paym
     await recordEvent(env, { venue_id: checkout.venue_id, booth_id: checkout.booth_id, type: "payment_mismatch", detail: { order_id: checkout.order_id, paid_cents: s.amount_total, price_cents: checkout.price_cents }, is_sample: checkout.is_sample });
     return { status: 400, body: { ok: false, error: "amount_mismatch" } };
   }
-  const r = await fulfil(env, { checkout_id: checkout.id, payment_kind, stripe_event_id: event.id, stripe_session_id: s.id || null, stripe_payment_intent: typeof s.payment_intent === "string" ? s.payment_intent : null, stripe_livemode: payment_kind === "stripe_test" ? Number(event.livemode) : null, now });
+  const r = await fulfil(env, { checkout_id: checkout.id, payment_kind, stripe_event_id: event.id, stripe_session_id: s.id || null, stripe_payment_intent: typeof s.payment_intent === "string" ? s.payment_intent : null, stripe_livemode: payment_kind === "stripe_test" ? Number(event.livemode) : null,
+    transfer_cents: /^\d+$/.test(s.metadata?.venue_cents || "") ? Number(s.metadata.venue_cents) : null, now });
   if (!r.created && s.id && r.order.stripe_session_id && r.order.stripe_session_id !== s.id) {
     // Two Stripe pages paid for one checkout: one order stands, and the second payment is written down so it can be refunded.
     await recordEvent(env, { venue_id: checkout.venue_id, booth_id: checkout.booth_id, type: "payment_duplicate", detail: { order_id: r.order.id, stripe_session_id: s.id }, is_sample: checkout.is_sample });

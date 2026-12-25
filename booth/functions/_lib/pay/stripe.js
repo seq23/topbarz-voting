@@ -61,7 +61,7 @@ export async function expireCheckoutSession(env, session_id) {
 
 const CHECKOUT_API_VERSION = "2026-09-30.endive";
 
-export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here }) {
+export async function createCheckoutSession(env, { checkout, venueName, origin, slug, here, transfer = null }) {
   const back = new URL(`/pay/${slug}`, origin);
   back.searchParams.set("checkout", checkout.id);
   if (here) back.searchParams.set("here", "1");
@@ -84,6 +84,12 @@ export async function createCheckoutSession(env, { checkout, venueName, origin, 
     "line_items[0][price_data][unit_amount]": String(checkout.price_cents),
     "line_items[0][price_data][product_data][name]": `Top Barz booth session, ${venueName}`,
   });
+  // A destination charge: the guest pays Top Barz, Stripe sends the bar its share, and Top Barz pays Stripe's fee.
+  if (transfer) {
+    form.set("payment_intent_data[transfer_data][destination]", transfer.destination);
+    form.set("payment_intent_data[transfer_data][amount]", String(transfer.amount));
+    form.set("metadata[venue_cents]", String(transfer.amount));
+  }
   const res = await fetch(`${env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
     method: "POST",
     headers: {

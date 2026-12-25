@@ -1,51 +1,15 @@
-# The booth app's own merge gate. It runs only for changes under booth/ (and its own workflows); the voting site's Validate ignores
-# booth/** and this one ignores nothing else, so the two apps never run each other's checks or deploy each other.
-#   test    every rule the booth keeps (booth/tests/*.test.mjs, in-memory D1 and R2, no network, no Stripe)
-#   e2e     the gate and the door screen in real browsers (iPad, iPhone, 320 px) against `wrangler pages dev` on a seeded local DB
-#   preview a same-repo pull request is deployed to its own preview URL (preview database, TEST mode) and the URL is commented
-# A green run on `main` fires booth-deploy.yml (staging). Production is never fired from here.
+# PROOF ONLY, never merged: the browser install while another root process holds apt's lock.
 name: Booth validate
 on:
-  pull_request:
-    paths:
-      - "booth/**"
-      - ".github/workflows/booth-*.yml"
-  push:
-    branches: [main]
-    paths:
-      - "booth/**"
-      - ".github/workflows/booth-*.yml"
   workflow_dispatch:
-concurrency:
-  group: booth-validate-${{ github.ref }}
-  cancel-in-progress: true
 permissions:
   contents: read
 defaults:
   run:
     working-directory: booth
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    # The rules run 6 to 10 minutes depending on the runner; at 10 a slow one was cancelled with every test passed.
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: booth/package-lock.json
-      - run: npm ci --ignore-scripts
-      - name: No name used without being defined or imported
-        env:
-          ESLINT: "10.17.0"
-        run: npx --yes "eslint@$ESLINT" --config eslint.no-undef.config.mjs functions
-      - name: Rules (guard, auth, data, device, money, seed, hygiene)
-        run: npm test
-
-  e2e:
-    runs-on: ubuntu-latest
+  lockproof:
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -55,113 +19,11 @@ jobs:
           cache: npm
           cache-dependency-path: booth/package-lock.json
       - run: npm ci --ignore-scripts
-      - name: Migrate and seed the local database (placeholder sample bar, one test beat, short takes)
-        run: npm run -s e2e:prepare
-      - name: Browsers
-        # Waits for apt's lock and never kills apt from outside: see the script. The step's limit is what bounds it.
+      - name: Hold apt's lock for three minutes, as a left-behind apt-get would
+        run: |
+          sudo setsid -f python3 scripts/ci-hold-lock.py 180
+          for i in $(seq 30); do test -f /tmp/lock-held && break; sleep 1; done
+          echo "lock held by process $(cat /tmp/lock-held)"
+      - name: Browsers (new way)
         timeout-minutes: 15
         run: bash scripts/ci-browsers.sh chromium webkit
-      - name: Journeys (gate, pay, door, record, song link, bar, headquarters)
-        run: npm run test:e2e
-        env:
-          BOOTH_PICTURES: ${{ github.workspace }}/booth/pictures
-      - name: Keep the pictures of this round's screens (320, 390 and iPad)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: booth-pictures
-          path: booth/pictures/
-          retention-days: 14
-
-  walk:
-    # The customer walk, a real end-to-end journey: gate, price, simulated checkout, door code, Start, beats, three takes, mix, download,
-    # song link on a phone, in WebKit AND Chromium at phone 390, tablet 820, the booth's iPad 1024 and desktop 1440, plus the first
-    # screens at 320. Every screen gets the scroll check (SCROLL_JUMP), the tap-target, text-size, sideways-scroll and console checks.
-    # The filmstrip (filmstrip.html), every screenshot, the report and a video per walk are kept as the booth-walk artifact.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: booth/package-lock.json
-      - run: npm ci --ignore-scripts
-      - name: Migrate and seed the local database
-        run: npm run -s e2e:prepare
-      - name: Browsers
-        # Waits for apt's lock and never kills apt from outside: see the script. The step's limit is what bounds it.
-        timeout-minutes: 15
-        run: bash scripts/ci-browsers.sh chromium webkit
-      - name: Walk
-        run: npm run test:walk
-      - name: Build the filmstrip
-        if: always()
-        run: npm run -s walk:filmstrip
-      - name: Keep the walk (filmstrip, screenshots, report, video)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: booth-walk
-          path: booth/walk-out
-          retention-days: 30
-
-  preview:
-    # A pull request from a fork gets no secrets, so only same-repo pull requests deploy a preview.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: [test]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      PR: ${{ github.event.pull_request.number }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: booth/package-lock.json
-      - run: npm ci --ignore-scripts
-      - name: Refuse to run without the deploy token (named stop)
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::NAMED STOP: repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing. See booth/docs/BOOTH.md, Deploy."
-            exit 1
-          fi
-      - name: Migrate the PREVIEW database (additive migrations only)
-        run: npm run -s migrate:preview
-      - name: Seed the placeholder sample bar into the preview database
-        run: node scripts/seed.mjs --target preview
-      - name: Deploy the preview (Pages preview bindings, TEST mode)
-        id: deploy
-        run: |
-          npx wrangler pages deploy public --project-name topbarz-booth --branch "booth-pr-${PR}" --commit-dirty=true 2>&1 | tee /tmp/deploy.log | tail -5
-          url=$(grep -Eo 'https://[a-z0-9.-]+\.topbarz-booth\.pages\.dev' /tmp/deploy.log | head -1)
-          test -n "$url" || { echo "::error::NAMED STOP: wrangler printed no preview url"; exit 1; }
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-      - name: Prove the preview is gated and in test mode (no password needed)
-        run: |
-          url="${{ steps.deploy.outputs.url }}"
-          # A new address answers 404 from some edge servers for a few seconds after the deploy, so every request waits up to a minute
-          # for a 404 or no answer, and for nothing else. The code and the body are read from the same answer.
-          get() {
-            for _ in $(seq 1 20); do
-              code=$(curl -s -m 10 -o /tmp/answer -w '%{http_code}' "$url$1" || true)
-              case "$code" in 404|000) sleep 3 ;; *) return 0 ;; esac
-            done
-          }
-          get /api/state
-          test "$code" = "401" || { echo "::error::expected 401 BOOTH_GATE_CLOSED from $url/api/state, got $code"; exit 1; }
-          grep -q BOOTH_GATE_CLOSED /tmp/answer || { echo "::error::$url/api/state answered 401 without BOOTH_GATE_CLOSED"; exit 1; }
-          get /login
-          test "$code" = "200" || { echo "::error::expected the sign-in page at $url/login, got $code"; exit 1; }
-      - name: Comment the preview address
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Booth preview (TEST mode, behind the booth password) ${{ steps.deploy.outputs.url }}"

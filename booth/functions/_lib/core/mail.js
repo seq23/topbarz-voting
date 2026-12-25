@@ -41,7 +41,7 @@ export async function sendMail(env, { to, subject, text, html, kind, is_sample, 
   if (!live && env.BOOTH_MODE !== "test") return { status: "failed", reason: "mail_closed" };
   if (is_sample !== 0 && is_sample !== 1) throw new Error("MAIL_NEEDS_IS_SAMPLE");
   if (live && !LIVE_KINDS.includes(kind)) return { status: "failed", reason: "kind_not_sent_live" };
-  const fullSubject = live ? subject : `TEST: ${subject}`;
+  const fullSubject = `TEST: ${subject}`;
   const iso = now.toISOString();
   const to_hash = await sha256Hex(String(to || "").trim().toLowerCase());
   const log = (status) => logEmail(env, { id: newId("eml"), to_hash, subject: fullSubject, status, now: iso, is_sample });

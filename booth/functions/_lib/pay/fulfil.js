@@ -4,7 +4,8 @@
 import { isLive, requireOpenMode } from "../core/guard.js";
 import { recordEvent } from "../core/events.js";
 import { newId } from "../core/http.js";
-import { splitSale } from "../core/money.js";
+import { formatUsd, splitSale } from "../core/money.js";
+import { stopSales } from "../live/gate.js";
 import { handleDisputeObject, handleRefundObject } from "../money/refunds.js";
 import { requireIntSetting } from "../core/settings.js";
 import { consentRows } from "./consents.js";
@@ -76,9 +77,13 @@ export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id =
   if (!booth) throw new Error("FULFIL_NO_BOOTH");
   const charged = payment_kind === "simulated" || payment_kind === "stripe_test";
   const { tax_cents, net } = await saleSplit(env, checkout, booth, charged);
-  // In live the bar's share left with the charge itself. The ledger writes down what was sent, even if a share was edited meanwhile.
-  if (stripe_livemode === 1 && Number.isInteger(transfer_cents) && transfer_cents >= 0 && transfer_cents <= net.venue_cents + net.platform_cents) {
-    net.platform_cents += net.venue_cents - transfer_cents;
+  // In live the bar's share left with the charge itself. The ledger writes down what was sent, even if a share, a tax rate or a
+  // card fee was edited meanwhile. More sent than the sale leaves puts the platform below zero, and stops sales (below).
+  let over = null;
+  if (stripe_livemode === 1 && Number.isInteger(transfer_cents) && transfer_cents >= 0) {
+    const left = net.venue_cents + net.platform_cents;
+    if (transfer_cents > left) over = left;
+    net.platform_cents = left - transfer_cents;
     net.venue_cents = transfer_cents;
   }
   const split = { ...net, price_cents: checkout.price_cents, platform_cents: net.platform_cents + tax_cents };
@@ -103,6 +108,7 @@ export async function fulfil(env, { checkout_id, payment_kind, stripe_event_id =
       continue; // that code is live at this booth: draw another
     }
     await recordEvent(env, { venue_id: order.venue_id, booth_id: order.booth_id, type: "sale", detail: { order_id: order.id, name: order.customer_name, price_cents: order.price_cents, kind: payment_kind }, is_sample: order.is_sample, now: iso }).catch(() => {});
+    if (over !== null) await stopSales(env, `order ${order.id}: the bar was sent ${formatUsd(order.venue_cents)}, but this sale only leaves ${formatUsd(over)} after the card fee and tax`, now);
     return { created: true, order: await orderWithCode(env, order.id) };
   }
   throw lastError;
@@ -126,7 +132,7 @@ export async function giveBack(env, s) {
 export async function bookPaidPage(env, s, checkout, { payment_kind, stripe_event_id = null, now }) {
   const r = await fulfil(env, {
     checkout_id: checkout.id, payment_kind, stripe_event_id, stripe_session_id: s.id || null, stripe_payment_intent: intentOf(s),
-    stripe_livemode: payment_kind === "stripe_test" ? Number(s.livemode === true) : null, transfer_cents: /^\d+$/.test(s.metadata?.venue_cents || "") ? Number(s.metadata.venue_cents) : null, now,
+    stripe_livemode: payment_kind === "stripe_test" ? Number(s.livemode === true) : null, transfer_cents: /^\d+$/.test(s.metadata?.venue_cents || "") ? Number(s.metadata.venue_cents) : 0, now,
   });
   if (r.created || !s.id || r.order.stripe_session_id === s.id) return r;
   // The order was not made by this page (two pages paid for one checkout): it stands and this payment goes back.

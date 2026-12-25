@@ -302,6 +302,34 @@ test("a live sale sends the bar its share to its own account, the ledger books w
   assert.equal(new URLSearchParams(stripe.refunds.at(-1)).get("reverse_transfer"), "true");
 }));
 
+test("a bar sent more than the sale leaves is booked as sent, the platform goes below zero, and sales stop", () => liveBar(async ({ env, paid, stripe }) => {
+  await run(paid, "UPDATE venues SET venue_share_bps = 8500, share_basis = 'net_of_fees', fee_payer = 'platform'");
+  await on(env);
+  const me = await customer(env);
+  const { checkout } = await me.open();
+  const paying = await me.pay(checkout.id);
+  assert.equal(paying.body.next, "stripe", paying.text);
+  const form = new URLSearchParams(stripe.sessions.at(-1));
+  const sent = Number(form.get("payment_intent_data[transfer_data][amount]"));
+  const price = Number(form.get("line_items[0][price_data][unit_amount]"));
+
+  // The bar's tax rate is raised while the guest is on Stripe's page: the sale now leaves less than the share already set.
+  await run(paid, "UPDATE venue_tax SET rate_bps = 2999");
+  const payload = JSON.stringify({ id: "evt_live_over", type: "checkout.session.completed", livemode: true, data: { object: {
+    id: "cs_live_1", payment_status: "paid", payment_intent: "pi_live_1", amount_total: price, currency: "usd", metadata: { checkout_id: checkout.id, venue_cents: String(sent) },
+  } } });
+  const booked = await handlePaymentEvent(env, { payload, signature: await signPayload(payload, hookKey("payments")), secret: hookKey("payments"), payment_kind: "stripe_test" });
+  assert.equal(booked.status, 200, JSON.stringify(booked.body));
+  const order = await env.DB.prepare("SELECT venue_cents, platform_cents, fee_cents, price_cents FROM orders WHERE id = ?1").bind(booked.body.order_id).first();
+  assert.equal(order.venue_cents, sent);
+  assert.equal(order.venue_cents + order.platform_cents + order.fee_cents, price);
+  const line = await env.DB.prepare("SELECT venue_cents, platform_cents FROM ledger WHERE ref = ?1").bind(`sale:${booked.body.order_id}`).first();
+  assert.deepEqual(line, { venue_cents: sent, platform_cents: order.platform_cents });
+  const after = await switchState(env);
+  assert.equal(after.state, "stopped");
+  assert.match(after.reason, /the bar was sent \$\d+\.\d\d, but this sale only leaves \$\d+\.\d\d/);
+}));
+
 test("a live booth whose bar account is gone opens no payment page and takes nothing", () => liveBar(async ({ env, paid, stripe }) => {
   await on(env);
   const me = await customer(env);
@@ -368,7 +396,7 @@ async function lost(paid, n, { session = null, released = null, email = "guest@p
 }
 const sold = (n, price, { id = `cs_${n}`, intent = `pi_${n}`, refunded = false, amount = price } = {}) => ({
   id, livemode: true, payment_status: "paid", currency: "usd", amount_total: amount,
-  payment_intent: { id: intent, latest_charge: { refunded } }, metadata: { checkout_id: `co_${n}`, venue_cents: "100" },
+  payment_intent: { id: intent, latest_charge: { refunded } }, metadata: { checkout_id: `co_${n}`, venue_cents: "40" },
 });
 const orderOf = (paid, n) => paid.DB.prepare("SELECT stripe_session_id, stripe_livemode, venue_cents FROM orders WHERE id = ?1").bind(`ord_${n}`).first();
 const look = (env) => watch(env, { origin: "https://booth.invalid" });
@@ -378,10 +406,11 @@ test("a page paid after the guest gave up, or whose checkout was released or mov
   const price = await lost(paid, "gaveup");
   await lost(paid, "released", { released: new Date().toISOString(), email: null });
   await lost(paid, "moved", { session: "cs_newer" });
-  stripe.paid = [[sold("gaveup", price)], [sold("released", price), sold("moved", price)]];
+  // The third page carries no share: Stripe sent the bar nothing with it, so the ledger says nothing.
+  stripe.paid = [[sold("gaveup", price)], [sold("released", price), { ...sold("moved", price), metadata: { checkout_id: "co_moved" } }]];
   assert.equal(await look(env), true);
   assert.equal((await switchState(env)).reason, "a paid session has no booth order");
-  for (const n of ["gaveup", "released", "moved"]) assert.deepEqual(await orderOf(paid, n), { stripe_session_id: `cs_${n}`, stripe_livemode: 1, venue_cents: 100 }, n);
+  for (const [n, sent] of [["gaveup", 40], ["released", 40], ["moved", 0]]) assert.deepEqual(await orderOf(paid, n), { stripe_session_id: `cs_${n}`, stripe_livemode: 1, venue_cents: sent }, n);
   assert.equal(stripe.refunds.length, 0);
   assert.match(stripe.listed[0], /status=complete&limit=100&created\[gte\]=\d+&created\[lte\]=\d+/);
   assert.match(stripe.listed[1], /starting_after=cs_gaveup$/);

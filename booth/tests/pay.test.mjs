@@ -95,6 +95,11 @@ test("a booth that is down or paused takes no payment, at the start or in the mi
   assert.equal((await me.open()).error, "sales_paused");
   assert.equal((await me.pay(checkout.id)).body.error, "sales_paused");
   await env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE slug = 'sample'").run();
+  // A bar with nothing to record over sells nothing, not even a free session.
+  await env.DB.prepare("UPDATE venue_beats SET active = 0 WHERE venue_id = (SELECT venue_id FROM booths WHERE slug = 'sample')").run();
+  assert.equal((await me.open()).error, "no_beats");
+  assert.equal((await me.pay(checkout.id)).body.error, "no_beats");
+  await env.DB.prepare("UPDATE venue_beats SET active = 1 WHERE venue_id = (SELECT venue_id FROM booths WHERE slug = 'sample')").run();
   const checkin = (id, kind, ago) => env.DB.prepare("INSERT INTO device_checkins (id, booth_id, kind, created_at, is_sample) VALUES (?1, 'booth-sample-1', ?2, ?3, 0)").bind(id, kind, new Date(Date.now() - ago * 1000).toISOString()).run();
   await checkin("c1", "heartbeat", 1000);
   assert.equal((await me.open()).error, "booth_down");

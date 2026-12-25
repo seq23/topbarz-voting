@@ -102,7 +102,10 @@ test("a test contest switches on and off; five test votes are marked and count f
   const s = await me.enter();
   const take = (await me.take(s)).body.take;
   await me.post("/api/session/song", { session: s.session, take, title: "Vote me" });
-  await env.DB.prepare("INSERT INTO contest_entries (id, contest_id, song_id, venue_id, entered_at, is_sample) SELECT 'e1', c.id, g.id, g.venue_id, ?1, 0 FROM contests c, songs g").bind(new Date().toISOString()).run();
+  // Through the guest's own button, never straight into the database: a contest number the button refused went unseen (25 Dec 2026).
+  const { id: contest } = await env.DB.prepare("SELECT id FROM contests").first();
+  const entered = await me.post("/api/contest/enter", { session: s.session, contest, public_ok: true });
+  assert.equal(entered.status, 200, JSON.stringify(entered.body));
   assert.equal((await run(owner, { action: "votes", booth: "sample" })).status, 200);
   assert.equal(await count(env, "vote_events", "flag = 'test_vote' AND first_name LIKE 'Test vote%'"), 5);
   assert.equal((await owner.get("/api/admin/songs")).body.songs[0].votes, 5);

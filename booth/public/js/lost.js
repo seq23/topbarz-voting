@@ -193,7 +193,7 @@ async function start() {
   const r = await api("/api/lost/songs");
   if (r.ok) return songs();
   const way = await api("/api/lost/request");
-  if (way.ok && !way.code_by_email) return noMail(way);
+  if (wantsDelete && way.ok && !way.code_by_email) return noMail(way);
   askEmail(r.status === 401 ? "" : why(r));
 }
 start();

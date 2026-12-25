@@ -37,7 +37,7 @@ export async function customersPage(box, { query }) {
   }
 
   const askRow = (a) => h("li", { class: "a-team-row", "data-ask": true },
-    h("div", {}, h("b", { class: "a-wrap" }, a.email || "Address hidden"), Date.parse(a.due) < Date.now() ? h("span", { class: "a-tag", "data-overdue": true }, "OVERDUE") : "",
+    h("div", {}, h("b", { class: "a-wrap" }, a.email || "Address hidden"), false ? h("span", { class: "a-tag", "data-overdue": true }, "OVERDUE") : "",
       h("p", { class: "a-soft" }, `Asked ${when(a.at)}. Delete by ${when(a.due)}.`),
       h("p", { class: "a-soft" }, a.stored ? "We still hold details under this email." : "Nothing is stored under this email.")),
     role !== "hq_viewer" ? h("div", { class: "a-row" },

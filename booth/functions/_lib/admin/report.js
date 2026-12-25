@@ -107,6 +107,8 @@ export async function boothDetail(env, booth, { sample, when, role, now, visit =
   return {
     now: iso, booth: { slug: booth.slug, name: booth.name, venue: booth.venue_name, city: `${booth.city}, ${booth.state}`, timezone: booth.timezone, made_up: Boolean(booth.sample_health), paused: booth.sales_paused === 1 },
     health, checks, sims, commands, last_run: run ? { at: run.created_at, results: parse(run.results) } : null,
+    // Ids the iPad's last check-in named. Only this booth's own unfinished recordings are listed, whatever it claims.
+    kept: await db.keptTakes(env, booth.id, parse((await hdb.newestCheckins(env)).find((c) => c.booth_id === booth.id)?.details)?.kept),
     clock: await clockState(env, now), alerts: alerts.map((a) => ({ kind: a.kind, status: a.status, at: a.created_at, role: a.role, name: canSeeContacts(role) ? a.name : null, retry: RETRYABLE.includes(a.status) && now.getTime() - Date.parse(a.created_at) < RETRY_HOURS * 3600000 })),
     revenue_cents: Number(mine.revenue_cents), sessions: Number(mine.sessions), hours: busiestHours(hours, booth.timezone),
     price_cents: real ? (await quote(env, real, now)).price_cents : null, live_now: contests.find((c) => c.venue_id === booth.venue_id || c.venue_id === null)?.name || null,

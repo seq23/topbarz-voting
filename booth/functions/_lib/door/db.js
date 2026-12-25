@@ -47,8 +47,9 @@ export async function openDoorWith(env, { id, booth_id, now }) {
 }
 
 // Waiting for someone else to finish never counts: everyone still in line gets a fresh clock when their turn comes.
-export async function pauseWaitingClocks(env, booth_id, now) {
-  await env.DB.prepare("UPDATE access_codes SET turn_started_at = NULL, expires_at = NULL, updated_at = ?2 WHERE booth_id = ?1 AND state = 'unused' AND expires_at > ?2").bind(booth_id, now).run();
+// `since` is the last moment the booth is known to have worked: a clock that ran out after that ran out on a broken booth.
+export async function pauseWaitingClocks(env, booth_id, now, since = now) {
+  await env.DB.prepare("UPDATE access_codes SET turn_started_at = NULL, expires_at = NULL, updated_at = ?2 WHERE booth_id = ?1 AND state = 'unused' AND expires_at > ?3").bind(booth_id, now, since).run();
 }
 
 export async function codeAtBooth(env, booth_id, code) {
@@ -68,7 +69,7 @@ export async function recentAttempts(env, booth_id, limit, since) {
 }
 
 export async function lastCheckin(env, booth_id) {
-  return env.DB.prepare("SELECT kind, created_at FROM device_checkins WHERE booth_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(booth_id).first();
+  return env.DB.prepare("SELECT kind, details, created_at FROM device_checkins WHERE booth_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(booth_id).first();
 }
 
 export async function lastEndedSession(env, booth_id) {
@@ -102,4 +103,52 @@ export async function brandPaysFor(env, contest_id) {
   return env.DB.prepare(
     `SELECT c.id FROM contests k JOIN campaigns c ON c.id = k.campaign_id WHERE k.id = ?1 AND k.kind = 'brand' AND c.session_paid_by = 'brand' AND c.status = 'live'`,
   ).bind(contest_id).first();
+}
+
+// -- Lost turns: the make-good (the booth broke) and the replacement (the guest's one new code) --
+
+// Paid for, and not handed back: money promised back counts as gone, the same rule the admin's "new code" uses.
+const STILL_PAID = "o.status_now = 'paid' AND (o.price_cents = 0 OR o.price_cents > (SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE order_id = o.id AND state != 'failed'))";
+const NEVER_SANG = `NOT EXISTS (SELECT 1 FROM sessions s WHERE s.order_id = o.id AND (s.state = 'finished' OR EXISTS (SELECT 1 FROM takes t WHERE t.session_id = s.id AND t.state = 'uploaded')))`;
+// ?1 order, ?2 the oldest order time that may still ask.
+const REPLACEABLE = `o.id = ?1 AND ${STILL_PAID} AND o.created_at > ?2 AND (c.state = 'expired' OR (c.state = 'used' AND ${NEVER_SANG}))
+  AND NOT EXISTS (SELECT 1 FROM remedies r WHERE r.order_id = o.id AND r.incident = 'replacement')`;
+// ?1 order, ?2 when the booth last worked. Waiting or at the door: not started.
+const BROKEN = `o.id = ?1 AND ${STILL_PAID} AND c.state IN ('unused', 'door_opened', 'expired') AND (c.expires_at IS NULL OR c.expires_at > ?2)`;
+
+export async function brokenTurns(env, booth_id, since, incident) {
+  const res = await env.DB.prepare(
+    `SELECT c.order_id FROM access_codes c WHERE c.booth_id = ?1 AND c.state IN ('unused', 'door_opened', 'expired') AND (c.expires_at IS NULL OR c.expires_at > ?2)
+       AND NOT EXISTS (SELECT 1 FROM remedies r WHERE r.order_id = c.order_id AND r.incident = ?3) ORDER BY c.created_at LIMIT 100`,
+  ).bind(booth_id, since, incident).all();
+  return (res.results || []).map((r) => r.order_id);
+}
+
+// One transaction. The remedy row is the claim: the unique (order, incident) lets one caller write it, and only that caller's
+// statements find its id, so the code changes once and the ledger gets one row. `bound` is the replacement cutoff or `since`.
+export async function redeemRemedy(env, { id, order_id, incident, kind, bound, code, now, ledger }) {
+  const claim = env.DB.prepare(
+    `INSERT OR IGNORE INTO remedies (id, order_id, incident, kind, is_sample, created_at)
+     SELECT ?3, o.id, ?4, ?5, o.is_sample, ?6 FROM orders_now o JOIN access_codes c ON c.order_id = o.id WHERE ${kind === "replacement" ? REPLACEABLE : BROKEN}`,
+  ).bind(order_id, bound, id, incident, kind, now);
+  const mine = "EXISTS (SELECT 1 FROM remedies WHERE id = ?2)";
+  const detach = env.DB.prepare(`UPDATE sessions SET code_id = NULL WHERE order_id = ?1 AND ended_at IS NOT NULL AND ${mine}`).bind(order_id, id);
+  const fresh = env.DB.prepare(
+    `UPDATE access_codes SET code = ?3, state = 'unused', turn_started_at = NULL, expires_at = NULL, updated_at = ?4 WHERE order_id = ?1 AND ${mine}`,
+  ).bind(order_id, id, code, now);
+  const [made] = await env.DB.batch([claim, detach, fresh, ledger]);
+  return made.meta.changes === 1;
+}
+
+// What the guest's page may offer. The same conditions the claim itself uses.
+export async function remedyFacts(env, order_id) {
+  return env.DB.prepare(
+    `SELECT EXISTS (SELECT 1 FROM remedies r WHERE r.order_id = o.id AND r.kind = 'make_good') AS made_good,
+            o.price_cents > 0 AND ${STILL_PAID} AND c.state IN ('unused', 'expired') AND ${NEVER_SANG} AS can_refund
+     FROM orders_now o JOIN access_codes c ON c.order_id = o.id WHERE o.id = ?1`,
+  ).bind(order_id).first();
+}
+
+export async function canReplace(env, order_id, cutoff) {
+  return Boolean(await env.DB.prepare(`SELECT 1 AS yes FROM orders_now o JOIN access_codes c ON c.order_id = o.id WHERE ${REPLACEABLE}`).bind(order_id, cutoff).first());
 }

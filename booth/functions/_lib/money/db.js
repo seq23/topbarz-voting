@@ -11,6 +11,14 @@ export function settleMoney(env, { ref, order_id, venue_id, booth_id, kind, gros
   ).bind(newId("led"), ref, order_id, venue_id, booth_id, kind, gross_cents, fee_cents, venue_cents, platform_cents, is_sample, now);
 }
 
+// A new code costs nothing and the books still say it happened: a zero row, written only beside the remedy that was claimed.
+export function settleRemedy(env, { remedy_id, ref, kind, now }) {
+  return env.DB.prepare(
+    `INSERT OR IGNORE INTO ledger (id, ref, order_id, venue_id, booth_id, kind, gross_cents, fee_cents, venue_cents, platform_cents, is_sample, created_at)
+     SELECT ?1, ?2, o.id, o.venue_id, o.booth_id, ?3, 0, 0, 0, 0, o.is_sample, ?5 FROM remedies r JOIN orders o ON o.id = r.order_id WHERE r.id = ?4`,
+  ).bind(newId("led"), ref, kind, remedy_id, now);
+}
+
 // Money going back (a confirmed refund or a lost dispute). The bar gives back its share in proportion, worked out from everything
 // already given back and in ONE statement, so two confirmations at once can not round the same cent twice. The card fee is not
 // returned by the card company: the platform carries it, or (absorb 'venue') the bar does.

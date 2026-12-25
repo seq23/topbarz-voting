@@ -3,6 +3,7 @@
 import { booths } from "../admin/db.js";
 import { retryErasures } from "../customers/erase.js";
 import { healthOfAll } from "../admin/report.js";
+import { settleBooth } from "../door/line.js";
 import { sendDue } from "../health/alerts.js";
 import { sendUnsent } from "../money/refunds.js";
 import { saveClockRun } from "../health/db.js";
@@ -13,6 +14,8 @@ export async function tick(env, now = new Date()) {
   for (const b of list) {
     try {
       await healthOfAll(env, [b], now);
+      // A broken booth's make-goods do not wait for anyone to open a page.
+      await settleBooth(env, b, now);
     } catch {
       failed.push(b.slug);
     }

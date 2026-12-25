@@ -139,7 +139,11 @@ async function tick() {
   idle(s);
 }
 
-onUploads((n) => { const el = $("[data-uploads]"); el.hidden = !n; el.textContent = n ? `Saving ${n} recording file${n === 1 ? "" : "s"}. Keep this page open.` : ""; });
+onUploads((n, held) => {
+  const el = $("[data-uploads]"), files = (k) => `${k} recording file${k === 1 ? "" : "s"}`;
+  el.hidden = !n && !held;
+  el.textContent = [n ? `Saving ${files(n)}. Keep this page open.` : "", held ? `${files(held)} not sent after a day of trying. Kept on this iPad.` : ""].filter(Boolean).join(" ");
+});
 retryNow();
 
 // Paid on this device: ENTER THE BOOTH on the pay page leaves the code here, once, and the same unlock runs.

@@ -3,12 +3,16 @@
 //   2. a session past session_max_minutes is closed, so an empty booth never stays "occupied"
 //   3. when the booth is free, the first person in line's clock starts (access_code_minutes); a clock that ran out expires the code
 // Codes: unused → door_opened → active → used, or expired / refunded / cancelled. There is no state that keeps anyone inside.
+// While the booth is broken no clock runs and each paid, unstarted order is made good, once for that outage.
 import { recordEvent } from "../core/events.js";
 import { sendMail } from "../core/mail.js";
 import { requireIntSetting } from "../core/settings.js";
-import { simsAt } from "../health/db.js";
+import { sendDue } from "../health/alerts.js";
+import { closeOutage, openOutage, openOutageOf, simsAt } from "../health/db.js";
 import { reachability } from "../health/rules.js";
-import { abandonSession, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, startTurn, turnEmailFacts } from "./db.js";
+import { newId } from "../core/http.js";
+import { abandonSession, brokenTurns, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, pauseWaitingClocks, startTurn, turnEmailFacts } from "./db.js";
+import { claimRemedy } from "./remedy.js";
 
 const plus = (iso, seconds) => new Date(Date.parse(iso) + seconds * 1000).toISOString();
 export const scopeOf = (booth) => ({ booth_id: booth.id, venue_id: booth.venue_id });
@@ -20,25 +24,54 @@ async function tellTurn(env, booth, code, now) {
   if (now.getTime() - Date.parse(code.created_at) <= WAITED_MS) return;
   try {
     const iso = now.toISOString();
-    if (!(await claimTurnEmail(env, { code_id: code.id, order_id: code.order_id, now: iso }))) return;
+    const key = `${code.id}:${code.code}`; // a new code (make-good, replacement) is a new turn, and gets its own email
+    if (!(await claimTurnEmail(env, { code_id: key, order_id: code.order_id, now: iso }))) return;
     const facts = await turnEmailFacts(env, code.order_id);
-    if (!facts?.customer_email) return await noteTurnEmail(env, code.id, "no_address");
+    if (!facts?.customer_email) return await noteTurnEmail(env, key, "no_address");
     const by = new Intl.DateTimeFormat("en-US", { timeZone: facts.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(code.expires_at));
     const sent = await sendMail(env, {
       to: facts.customer_email, is_sample: facts.is_sample, now,
       subject: `It is your turn at ${facts.venue_name}`,
       text: `It is your turn in the booth at ${facts.venue_name}. Your door code is ${code.code}. Use it by ${by}.`,
     });
-    await noteTurnEmail(env, code.id, sent.status);
+    await noteTurnEmail(env, key, sent.status);
   } catch (e) {
     await recordEvent(env, { venue_id: booth.venue_id, booth_id: booth.id, type: "turn_email_failed", detail: { order_id: code.order_id }, is_sample: 0, now: now.toISOString() }).catch(() => {});
     console.error("TURN_EMAIL_FAILED", String(e?.message || e));
   }
 }
 
+// The outage record names the incident, so one outage can make one guest good once however many pages look at it. It is opened
+// quietly: who gets an email is decided by the health sweep, which sees the same open record.
+const NEXT_STEP = { mic: "On the iPad: Settings, Safari, Microphone, Allow. Then test the mic." };
+async function keepOutage(env, booth, health, now) {
+  const iso = now.toISOString();
+  if (health.state === "up") {
+    const open = await openOutageOf(env, booth.id);
+    if (open && (await closeOutage(env, { id: open.id, venue_id: booth.venue_id, now: iso }))) await sendDue(env, now);
+    return;
+  }
+  // A reload says goodbye and hello again within seconds: a closed page is only a broken booth once it has stayed closed.
+  if (!health.broken || !health.lasted) return;
+  if (!(await openOutageOf(env, booth.id))) {
+    await openOutage(env, { id: newId("out"), booth_id: booth.id, venue_id: booth.venue_id, reason: health.reason, next_step: NEXT_STEP[health.why] || "Check the iPad's power and Wi-Fi, then open the booth page again.", now: iso, tell: false });
+  }
+  const outage = await openOutageOf(env, booth.id);
+  if (!outage) return;
+  for (const order_id of await brokenTurns(env, booth.id, health.since, outage.id)) await claimRemedy(env, { order_id, incident: outage.id, kind: "make_good", bound: health.since, now: iso });
+}
+
 export async function settleBooth(env, booth, now = new Date()) {
   const iso = now.toISOString();
   const scope = scopeOf(booth);
+  const health = await boothHealth(env, booth, now);
+  try {
+    await keepOutage(env, booth, health, now);
+  } catch (e) {
+    // The line still works; the next page to look tries the make-good again.
+    await recordEvent(env, { venue_id: booth.venue_id, booth_id: booth.id, type: "make_good_failed", detail: {}, is_sample: 0, now: iso }).catch(() => {});
+    console.error("MAKE_GOOD_FAILED", String(e?.message || e));
+  }
   let codes = await liveCodes(env, booth.id);
 
   for (const c of codes) {
@@ -58,27 +91,38 @@ export async function settleBooth(env, booth, now = new Date()) {
 
   const inside = codes.find((c) => c.state === "door_opened" || c.state === "active") || null;
   let waiting = codes.filter((c) => c.state === "unused");
+  if (health.broken) {
+    await pauseWaitingClocks(env, booth.id, iso, health.since);
+    for (const c of waiting) if (c.expires_at && c.expires_at > health.since) Object.assign(c, { expires_at: null, turn_started_at: null });
+  }
   for (const c of [...waiting]) {
     if (c.expires_at && c.expires_at <= iso) {
       if (await moveCode(env, c.id, "unused", "expired", iso)) await recordEvent(env, { venue_id: booth.venue_id, booth_id: booth.id, type: "code_expired", detail: { order_id: c.order_id }, is_sample: 0, now: iso });
       waiting = waiting.filter((w) => w !== c);
     }
   }
-  if (!inside && waiting[0] && !waiting[0].turn_started_at) {
+  if (!health.broken && !inside && waiting[0] && !waiting[0].turn_started_at) {
     const minutes = await requireIntSetting(env, "access_code_minutes", scope);
     waiting[0].turn_started_at = iso;
     waiting[0].expires_at = plus(iso, minutes * 60);
     if (await startTurn(env, waiting[0].id, { now: iso, expires_at: waiting[0].expires_at })) await tellTurn(env, booth, waiting[0], now);
   }
-  return { inside, waiting };
+  return { inside, waiting, broken: health.broken };
 }
 
-// Down = the booth's own page said it was closing, or it stopped checking in. A booth that has never checked in is "unknown", not
-// "good": it is not refused (nothing is known to be broken), and no screen may show it green.
+// Down = the booth's own page said it was closing, it stopped checking in, or it may not use its microphone. A booth that has
+// never checked in is "unknown", not "good": it is not refused (nothing is known to be broken), and no screen may show it green.
+// `broken` is down in a way that stops a paid guest singing (failing payments only stop new sales); `since` is when it last worked.
+const micBlocked = (details) => { try { return JSON.parse(details || "{}")?.mic === "denied"; } catch { return false; } };
 export async function boothHealth(env, booth, now = new Date()) {
   const [last, sims, limitSeconds] = await Promise.all([lastCheckin(env, booth.id), simsAt(env, booth.id), requireIntSetting(env, "health_down_after_seconds", scopeOf(booth))]);
-  const { state, reason } = reachability({ last, sims, limitSeconds, now });
-  return { state, reason };
+  let { state, why, reason } = reachability({ last, sims: sims.filter((s) => s !== "payment_failed"), limitSeconds, now });
+  if (state === "up" && micBlocked(last.details)) [state, why, reason] = ["down", "mic", "The iPad is not allowed to use its microphone."];
+  const broken = state === "down";
+  if (!broken && sims.includes("payment_failed")) ({ state, why, reason } = reachability({ last, sims, limitSeconds, now }));
+  const since = why === "offline" || !last ? now.toISOString() : last.created_at;
+  const lasted = why !== "closed" || Date.parse(last.created_at) + limitSeconds * 1000 <= now.getTime();
+  return { state, why, reason, broken, since, lasted };
 }
 
 // Can someone pay here right now? null = yes.

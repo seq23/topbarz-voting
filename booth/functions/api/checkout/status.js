@@ -2,7 +2,9 @@
 // every 2 seconds. Whoever holds the checkout id (32 random bytes) sees this one code; nothing else is answered.
 import { json } from "../../_lib/core/http.js";
 import { methods } from "../../_lib/core/router.js";
+import { canReplace, remedyFacts } from "../../_lib/door/db.js";
 import { settleBooth, waitMinutes } from "../../_lib/door/line.js";
+import { replacementCutoff } from "../../_lib/door/remedy.js";
 import { refundsOf } from "../../_lib/money/db.js";
 import { publicRefund, retryUnsent } from "../../_lib/money/refunds.js";
 import { orderWithCode } from "../../_lib/pay/db.js";
@@ -24,8 +26,12 @@ async function get({ request, env, data }) {
   if (!order) return json({ ok: false, error: "order_missing" }, 503);
   const ahead = line.waiting.findIndex((c) => c.id === order.code_id);
   const before = ahead < 0 ? 0 : ahead + (line.inside ? 1 : 0);
+  const remedy = await remedyFacts(env, checkout.order_id);
   return json({
     ...base,
+    // What a lost turn may do by itself (decision 18), worked out here and checked again when the button is pressed.
+    remedy: { made_good: Boolean(remedy?.made_good), can_refund: Boolean(remedy?.made_good && remedy.can_refund), can_replace: await canReplace(env, checkout.order_id, await replacementCutoff(env, booth, now)) },
+    booth_down: line.broken,
     refunds: (await refundsOf(env, checkout.order_id)).map(publicRefund),
     code: { value: order.code, state: order.code_state, expires_at: order.code_expires_at, people_ahead: before, wait_minutes: await waitMinutes(env, booth, before), busy: Boolean(line.inside) },
   });

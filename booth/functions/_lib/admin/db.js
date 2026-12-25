@@ -173,3 +173,11 @@ export const switchChallenge = async (env, id, on) => changed(await env.DB.prepa
   "UPDATE campaigns SET status = ?2 WHERE id = ?1 AND status = ?3 AND is_sample = 0").bind(id, on ? "live" : "ended", on ? "ended" : "live").run());
 export const newestEntry = (env, venue_id) => env.DB.prepare(
   "SELECT e.id, e.contest_id, c.name AS contest FROM contest_entries e JOIN contests c ON c.id = e.contest_id WHERE e.venue_id = ?1 AND e.is_sample = 0 AND c.status = 'live' ORDER BY e.entered_at DESC LIMIT 1").bind(venue_id).first();
+
+export async function keptTakes(env, booth_id, claimed) {
+  const ids = (Array.isArray(claimed) ? claimed : []).filter((id) => typeof id === "string").slice(0, 20);
+  if (!ids.length) return [];
+  const { results } = await env.DB.prepare(`SELECT id AS take, attempt_no, started_at FROM takes WHERE booth_id = ?1 AND state != 'uploaded' AND id IN (${ids.map((_, i) => `?${i + 2}`).join(", ")}) ORDER BY started_at, id`)
+    .bind(booth_id, ...ids).all();
+  return results;
+}

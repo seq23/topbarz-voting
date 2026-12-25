@@ -237,7 +237,7 @@ export async function runSession({ slug, room }) {
       send.disabled = r.sent === true || r.status === "waiting_upload" || r.status === "team_only";
       say(r.sent ? `Sent to ${s.email}.`
         : r.status === "team_only" ? "Email goes to the team only in test mode. Scan the code to keep your song."
-          : r.status === "waiting_upload" ? "We'll email it to you shortly, as soon as it finishes saving."
+          : r.status === "waiting_upload" ? "We'll email it to you as soon as it finishes saving."
             : r.status === "sending" ? "It is on its way."
               : "The email did not go out. Scan the code to keep your song, or tap again.");
     } }, "Send it to me");

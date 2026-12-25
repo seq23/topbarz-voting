@@ -24,10 +24,14 @@ export async function boothPage(box, { slug, tab, query }) {
   const body = h("div", { class: "a-stack" }), head = h("div"), send = (type) => act("/api/admin/command", { booth: slug, type }).then(refresh);
   const checks = (list) => h("ul", { class: "a-checks" }, list.map((c) => h("li", { "data-check": c.name }, h("b", {}, c.name), pill(...STATUS[c.status]), h("p", {}, c.text), h("small", {}, c.at ? `Last heard ${ago(c.at)}` : ""))));
   const problems = () => d.health.problems.map((p) => h("article", { class: "a-problem" }, h("h3", {}, p.what), h("p", {}, p.customers), h("p", {}, p.first), h("p", {}, h("a", { href: `#/booth/${slug}/location` }, "Who to call"))));
+  const kept = () => d.kept.length > 0 && h("section", { "data-kept": "" }, h("h3", {}, "Recordings kept on the iPad"),
+    h("p", { class: "a-soft" }, "Not sent after a day of trying. Each is still on the booth's iPad. Keep its page open, then retry."),
+    h("ul", { class: "a-list" }, d.kept.map((k) => h("li", { "data-take": k.take }, `Recording ${k.attempt_no}, ${when(k.started_at)}`))),
+    h("button", { class: "link-btn", type: "button", onclick: () => send("retry_uploads") }, "Retry stuck uploads"));
   const alerts = () => d.alerts.length > 0 && h("section", { "data-alerts": "" }, h("h3", {}, "Down and back alerts"), h("ul", { class: "a-list" }, d.alerts.map((a) => h("li", { "data-alert": a.status }, `${a.kind === "down" ? "Down alert" : "All-clear"} to ${a.name || SHORT[a.role]}: ${SENT[a.status]}${a.retry ? ", will try again" : ""}.`, h("small", {}, ` ${when(a.at)}`)))));
   const views = {
     overview: () => [h("dl", { class: "a-nums" }, [["Revenue", dollars(d.revenue_cents)], ["Sessions", String(d.sessions)], ["Price now", d.price_cents === null ? "Sample" : dollars(d.price_cents)], ["Live now", d.live_now || "Nothing"]].map(([k, v]) => h("div", { class: "a-num" }, h("dt", {}, k), h("dd", {}, h("b", {}, v))))),
-      h("p", {}, d.hours.some(Boolean) ? `Busiest hour in the last 30 days: ${new Date(2000, 0, 1, d.hours.indexOf(Math.max(...d.hours))).toLocaleTimeString("en-US", { hour: "numeric" })} (${d.booth.timezone.replace(/_/g, " ")})` : "No sessions in the last 30 days."), ...problems(), alerts(), clockLine(d.clock)],
+      h("p", {}, d.hours.some(Boolean) ? `Busiest hour in the last 30 days: ${new Date(2000, 0, 1, d.hours.indexOf(Math.max(...d.hours))).toLocaleTimeString("en-US", { hour: "numeric" })} (${d.booth.timezone.replace(/_/g, " ")})` : "No sessions in the last 30 days."), ...problems(), kept(), alerts(), clockLine(d.clock)],
     diagnostics: () => [checks(d.checks), !d.checks.length && h("p", {}, "This is a sample booth. There is nothing to check.")],
     fix: () => [...problems(), h("button", { class: "btn", type: "button", onclick: () => act("/api/admin/check", { booth: slug }).then(refresh) }, "Run full check"),
       d.last_run && h("section", { "data-run": "" }, h("h3", {}, `Last full check, ${ago(d.last_run.at)}`), checks(d.last_run.results)),

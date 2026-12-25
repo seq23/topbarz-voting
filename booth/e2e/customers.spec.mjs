@@ -210,7 +210,11 @@ test("with no email to send, a request to delete is saved and headquarters sees 
   await hq.goto("/admin#/");
   await expect(hq.locator("[data-delete-asks]")).toBeVisible({ timeout: 15000 });
   await phones(hq, info, "admin-home-delete-line");
+  // Fresh it is not late; eight days on, by the headquarters device's clock, the same ask says so.
+  await expect(hq.locator("[data-overdue]")).toHaveCount(0);
+  await hq.clock.setFixedTime(new Date(Date.now() + 8 * 86400000));
   await hq.locator("[data-delete-asks] a").click();
+  await expect(ask.locator("[data-overdue]")).toBeVisible({ timeout: 15000 });
   await ask.getByRole("button", { name: "Delete their details" }).click();
   await expect(hq.getByText("write to them first")).toBeVisible();
   await hq.getByLabel("Why, for the record").fill("TEST asked on the website");

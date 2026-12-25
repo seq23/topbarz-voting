@@ -113,7 +113,7 @@ export async function blankPerson(env, { job, orderIds, email_hash, now }) {
     q(`UPDATE booth_events SET detail = json_remove(detail, '$.name') WHERE detail IS NOT NULL AND json_valid(detail)
          AND (json_extract(detail, '$.order_id') IN (SELECT value FROM json_each(?1)) OR json_extract(detail, '$.session_id') IN ${SESSIONS})`, ids),
     q("UPDATE orders SET customer_name = NULL, customer_email = NULL WHERE id IN (SELECT value FROM json_each(?1))", ids),
-    q("UPDATE checkouts SET customer_name = NULL, customer_email = NULL WHERE lower(customer_email) = ?1 AND created_at <= ?2 AND is_sample = 0", job.email, job.created_at),
+    q("UPDATE checkouts SET customer_name = NULL, customer_email = NULL, device = NULL WHERE lower(customer_email) = ?1 AND created_at <= ?2 AND is_sample = 0", job.email, job.created_at),
     // Their votes on other people's songs still count once each; only who cast them goes.
     q("UPDATE vote_events SET first_name = '', email = '' WHERE lower(email) = ?1 AND created_at <= ?2 AND is_sample = 0", job.email, job.created_at),
     q("UPDATE email_log SET to_hash = 'erased' WHERE to_hash = ?1", email_hash),

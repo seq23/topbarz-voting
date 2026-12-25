@@ -132,7 +132,7 @@ export async function setCheckoutCustomer(env, id, { name, email, consents, term
 // The place is given up and the checkout ends now: it cannot be paid again, and a new page starts a new one. Never called while
 // a Stripe page could still take money.
 export async function releaseCheckout(env, id, now) {
-  await env.DB.prepare("UPDATE checkouts SET released_at = ?2, expires_at = ?2, customer_name = NULL, customer_email = NULL, consents = NULL WHERE id = ?1 AND state = 'open'").bind(id, now).run();
+  await env.DB.prepare("UPDATE checkouts SET released_at = ?2, expires_at = ?2, customer_name = NULL, customer_email = NULL, consents = NULL, device = NULL WHERE id = ?1 AND state = 'open'").bind(id, now).run();
 }
 
 export async function setCheckoutStripe(env, id, stripe_session_id) {

@@ -23,7 +23,7 @@ export function firstOwnerStatements({ id, hash, email, name, nowIso, expiresIso
   return [
     `UPDATE first_owner_links SET used_at = ${lit(nowIso)} WHERE used_at IS NULL AND NOT EXISTS (SELECT 1 FROM accounts)`,
     `INSERT INTO first_owner_links (id, token_hash, email, name, created_at, expires_at)
-     SELECT ${lit(id)}, ${lit(hash)}, ${lit(email)}, ${lit(name)}, ${lit(nowIso)}, ${lit(expiresIso)} WHERE NOT EXISTS (SELECT 1 FROM accounts)`,
+     SELECT ${lit(id)}, ${lit(hash)}, ${lit(email)}, ${lit(name)}, ${lit(nowIso)}, ${lit(expiresIso)}`,
     `INSERT INTO audit_log (actor_account_id, actor_role, action, target, reason, detail, created_at)
      SELECT NULL, 'operator', 'first_owner_link_made', ${lit(id)}, NULL, NULL, ${lit(nowIso)} WHERE ${made}`,
   ];

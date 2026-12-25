@@ -14,7 +14,8 @@ import { closeOutage, hoursOf, openOutage, openOutageOf, simsAt } from "../healt
 import { closesAt } from "../health/hours.js";
 import { reachability } from "../health/rules.js";
 import { newId } from "../core/http.js";
-import { firstHoldEnds } from "../pay/db.js";
+import { firstHoldTaken } from "../pay/db.js";
+import { closeStaleHolds } from "../pay/hold.js";
 import { abandonSession, brokenTurns, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, pauseWaitingClocks, startTurn, turnEmailFacts } from "./db.js";
 import { claimRemedy } from "./remedy.js";
 
@@ -77,6 +78,7 @@ export async function settleBooth(env, booth, now = new Date()) {
     await recordEvent(env, { venue_id: booth.venue_id, booth_id: booth.id, type: "make_good_failed", detail: {}, is_sample: 0, now: iso }).catch(() => {});
     console.error("MAKE_GOOD_FAILED", String(e?.message || e));
   }
+  await closeStaleHolds(env, booth, now);
   let codes = await liveCodes(env, booth.id);
 
   for (const c of codes) {
@@ -147,7 +149,9 @@ export async function fullSays(env, booth, space, now = new Date()) {
   if (space.full !== LINE_FULL) return space.full;
   const iso = now.toISOString();
   const first = (await liveCodes(env, booth.id)).find((c) => c.state === "unused" && c.expires_at > iso);
-  const next = [first?.expires_at, await firstHoldEnds(env, booth.id, iso)].filter(Boolean).sort()[0];
+  const taken_at = await firstHoldTaken(env, booth.id, iso);
+  const holdEnds = taken_at && new Date(Date.parse(taken_at) + 60000 * (await requireIntSetting(env, "unpaid_minutes", scopeOf(booth)))).toISOString();
+  const next = [first?.expires_at, holdEnds].filter(Boolean).sort()[0];
   const minutes = next ? Math.max(1, Math.ceil((Date.parse(next) - now.getTime()) / 60000)) : await requireIntSetting(env, "line_minutes", scopeOf(booth));
   const taken = space.max === 1 ? "the one place is taken" : `all ${space.max} places are taken`;
   return { error: "line_full", message: `The line is full: ${taken}. Nothing was charged. Try again in about ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.` };

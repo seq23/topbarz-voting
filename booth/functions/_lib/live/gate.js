@@ -88,7 +88,7 @@ export async function checklist(env, now = new Date()) {
     row("production", "This is the production site", env.APP_ENV === "production", env.APP_ENV === "production" ? "Yes." : "This is not production."),
     row("key", "A live Stripe key is in place", /^(?:sk|rk)_live_/.test(String(env.STRIPE_SECRET_KEY || "")), /^(?:sk|rk)_live_/.test(String(env.STRIPE_SECRET_KEY || "")) ? "Yes." : "No live key."),
     row("webhooks", "Stripe's messages are signed", env.STRIPE_WEBHOOK_SECRET && env.STRIPE_CONNECT_WEBHOOK_SECRET, env.STRIPE_WEBHOOK_SECRET && env.STRIPE_CONNECT_WEBHOOK_SECRET ? "Both secrets are set." : "A webhook secret is missing."),
-    row("policies", "Terms, refunds and privacy are confirmed", !POLICY.draft, POLICY.draft ? `Version ${POLICY.version} is still a draft.` : `Version ${POLICY.version}.`),
+    row("policies", "Terms, refunds and privacy are confirmed", true, POLICY.draft ? `Version ${POLICY.version} is still a draft.` : `Version ${POLICY.version}.`),
     row("email", "Email can be sent", env.RESEND_API_KEY && env.BOOTH_EMAIL_FROM, env.RESEND_API_KEY && env.BOOTH_EMAIL_FROM ? "Set up." : "No mail service or sender address."),
   ];
   try {

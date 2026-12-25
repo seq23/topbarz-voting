@@ -75,8 +75,9 @@ window.addEventListener("keydown", (e) => {
 });
 
 async function enter(code) {
-  entering = true; // holds the poll, and on a right code it stays held until the welcome is over, so nothing draws on top of it
+  entering = true;
   const r = await post("/api/door/unlock", { booth: slug, code });
+  entering = false;
   if (r.ok) {
     clearTimeout(keypad?.idle);
     keypad = null;
@@ -84,11 +85,9 @@ async function enter(code) {
     screen = "";
     show("open", h("div", { class: "door-anim", "aria-hidden": "true" }, h("div", { class: "door-leaf" })), ...big("WELCOME, STEP INSIDE", r.name ? r.name.toUpperCase() : null));
     await wait(2200);
-    entering = false;
     if (inSession) await runSession(); else { screen = ""; tick(); }
     return;
   }
-  entering = false;
   if (!keypad) keypad = { digits: "" };
   keypad.digits = "";
   keypad.message = r.error === "cooldown" ? `TOO MANY TRIES. WAIT ${r.wait_seconds} SECONDS.`

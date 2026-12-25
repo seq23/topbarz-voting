@@ -70,6 +70,22 @@ test("the booth iPad shows a code for two minutes after the last touch, even whi
   const code = (await page.locator("[data-code]").textContent()).trim();
   await expect(page.locator("[data-keep-code]")).toContainText("2 minutes");
   await pictures(page, info, "code");
+  // All four digits on one line, on a phone too (they broke after the third at 320 and 390). 0000 is the widest code.
+  const size = page.viewportSize();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: size.height });
+    const box = await page.locator("[data-code]").evaluate(async (el) => {
+      await document.fonts.ready;
+      const was = el.textContent;
+      el.textContent = "0000";
+      const out = { lines: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).fontSize), over: el.scrollWidth - el.clientWidth };
+      el.textContent = was;
+      return out;
+    });
+    expect(box.lines, `lines at ${width}px`).toBeLessThan(1.5);
+    expect(box.over, `pixels past the edge at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize(size);
   await page.clock.fastForward(90_000);
   await expect(page.locator("[data-code]")).toHaveText(code);
   busier = true; // somebody else's turn changes what the screen says, which is not a touch

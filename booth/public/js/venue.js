@@ -8,6 +8,7 @@ import { startLook } from "/js/venue-look.js";
 import { startBeats } from "/js/venue-beats.js";
 import { startPayout } from "/js/venue-payout.js";
 import { startCustomers } from "/js/venue-customers.js";
+import { lineCard } from "/js/line-card.js";
 
 showTestLabel();
 const $ = (sel) => document.querySelector(sel);
@@ -94,10 +95,18 @@ function boothCard(b) {
     field("Starts, in your bar's time", { name: "starts", type: "datetime-local" }), field("Ends, in your bar's time", { name: "ends", type: "datetime-local" }),
     field("Price in dollars", { name: "price", inputmode: "decimal", autocomplete: "off" }), h("button", { class: "btn btn-ghost", type: "submit" }, "Save special"));
   const dated = h("ul", { "data-specials": b.slug });
-  const box = h("div", { class: "card" }, h("h3", {}, b.name), now, why, form, msg, list, dated,
+  const queue = h("div"); let queued = "";
+  const drawLine = (next) => {
+    const key = JSON.stringify(next.line);
+    if (key === queued) return; // the same line is not redrawn under somebody's thumb
+    queued = key;
+    queue.replaceChildren(...[lineCard(next.line, b.slug, async (body) => { const r = await post("/api/venue/line", body); if (r.ok) refresh(); return r; })].filter(Boolean));
+  };
+  const box = h("div", { class: "card" }, h("h3", {}, b.name), queue, now, why, form, msg, list, dated,
     h("details", {}, h("summary", {}, "Schedule a happy hour"), happy), h("details", {}, h("summary", {}, "Schedule a special for set dates"), special));
   const card = { data: b, update(next, venue) {
     card.data = next;
+    drawLine(next);
     words.textContent = next.status.text; words.className = next.status.state === "down" ? "is-down" : "";
     pause.textContent = next.paused ? "Restart sales" : "Pause sales";
     now.textContent = priceText(next.price_cents);
@@ -139,7 +148,7 @@ async function tick() {
   fresh.classList.toggle("is-stale", !r.ok);
   if (r.status === 401 || r.status === 403) { stop(); fresh.replaceChildren("You are signed out. ", h("a", { href: "/login?step=account&next=/venue" }, "Sign in again")); return; }
   if (!r.ok) { fresh.textContent = r.message || "Not connected. These numbers may be old. Trying again."; return; }
-  fresh.textContent = "Live. This page updates by itself.";
+  fresh.textContent = "Updates by itself.";
   $("[data-venue]").textContent = r.venue.name;
   $("[data-totals]").replaceChildren(totalCard("Today", r.totals.today), totalCard("This week", r.totals.week), totalCard("This month", r.totals.month));
   $("[data-split]").textContent = `Your share of each new sale is ${r.venue.share_bps / 100}%.`;

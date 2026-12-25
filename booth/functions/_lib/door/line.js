@@ -14,7 +14,8 @@ import { closeOutage, hoursOf, openOutage, openOutageOf, simsAt } from "../healt
 import { closesAt } from "../health/hours.js";
 import { reachability } from "../health/rules.js";
 import { newId } from "../core/http.js";
-import { firstHoldEnds } from "../pay/db.js";
+import { firstHoldTaken } from "../pay/db.js";
+import { closeStaleHolds } from "../pay/hold.js";
 import { abandonSession, brokenTurns, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, pauseWaitingClocks, startTurn, turnEmailFacts } from "./db.js";
 import { claimRemedy } from "./remedy.js";
 
@@ -25,10 +26,10 @@ export const scopeOf = (booth) => ({ booth_id: booth.id, venue_id: booth.venue_i
 // The row is written before the send, so two pages looking at once send one. A mail problem never stops the line.
 const WAITED_MS = 60_000;
 async function tellTurn(env, booth, code, now) {
-  if (now.getTime() - Date.parse(code.created_at) <= WAITED_MS) return;
+  if (now.getTime() - Date.parse(code.line_at || code.created_at) <= WAITED_MS) return;
   try {
     const iso = now.toISOString();
-    const key = `${code.id}:${code.code}`; // a new code (make-good, replacement) is a new turn, and gets its own email
+    const key = [code.id, code.code, code.line_at].filter(Boolean).join(":"); // a new code, or a guest back in line, is a new turn with its own email
     if (!(await claimTurnEmail(env, { code_id: key, order_id: code.order_id, now: iso }))) return;
     const facts = await turnEmailFacts(env, code.order_id);
     if (!facts?.customer_email) return await noteTurnEmail(env, key, "no_address");
@@ -77,6 +78,7 @@ export async function settleBooth(env, booth, now = new Date()) {
     await recordEvent(env, { venue_id: booth.venue_id, booth_id: booth.id, type: "make_good_failed", detail: {}, is_sample: 0, now: iso }).catch(() => {});
     console.error("MAKE_GOOD_FAILED", String(e?.message || e));
   }
+  await closeStaleHolds(env, booth, now);
   let codes = await liveCodes(env, booth.id);
 
   for (const c of codes) {
@@ -95,7 +97,7 @@ export async function settleBooth(env, booth, now = new Date()) {
   codes = codes.filter((c) => c.state !== "used");
 
   const inside = codes.find((c) => c.state === "door_opened" || c.state === "active") || null;
-  let waiting = codes.filter((c) => c.state === "unused");
+  let waiting = codes.filter((c) => c.state === "unused" && !c.skipped_at); // a guest who was not there waits outside the line
   if (health.broken) {
     await pauseWaitingClocks(env, booth.id, iso, health.since);
     for (const c of waiting) if (c.expires_at && c.expires_at > health.since) Object.assign(c, { expires_at: null, turn_started_at: null });
@@ -147,7 +149,9 @@ export async function fullSays(env, booth, space, now = new Date()) {
   if (space.full !== LINE_FULL) return space.full;
   const iso = now.toISOString();
   const first = (await liveCodes(env, booth.id)).find((c) => c.state === "unused" && c.expires_at > iso);
-  const next = [first?.expires_at, await firstHoldEnds(env, booth.id, iso)].filter(Boolean).sort()[0];
+  const taken_at = await firstHoldTaken(env, booth.id, iso);
+  const holdEnds = taken_at && new Date(Date.parse(taken_at) + 60000 * (await requireIntSetting(env, "unpaid_minutes", scopeOf(booth)))).toISOString();
+  const next = [first?.expires_at, holdEnds].filter(Boolean).sort()[0];
   const minutes = next ? Math.max(1, Math.ceil((Date.parse(next) - now.getTime()) / 60000)) : await requireIntSetting(env, "line_minutes", scopeOf(booth));
   const taken = space.max === 1 ? "the one place is taken" : `all ${space.max} places are taken`;
   return { error: "line_full", message: `The line is full: ${taken}. Nothing was charged. Try again in about ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.` };

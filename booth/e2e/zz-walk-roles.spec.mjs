@@ -573,3 +573,84 @@ test("a line full of codes nobody used: the next guest is told why and when, and
   await Promise.all([phone, late, next, hq, bar].map((p) => p.context().close()));
 });
 
+// The screens of the no-show button are looked at on a phone, an iPad and a desktop.
+async function everySize(page, info, name, ready) {
+  if (info.project.name !== "ipad") return shot(page, info, name, ready);
+  const was = page.viewportSize();
+  for (const [device_, size] of [["phone", { width: 390, height: 844 }], ["ipad", { width: 1024, height: 1366 }], ["desktop", { width: 1440, height: 900 }]]) {
+    await page.setViewportSize(size);
+    await shot(page, { project: { name: device_ } }, name, ready);
+  }
+  await page.setViewportSize(was);
+}
+
+test("a guest who has left: one press passes them over, their code still works, and one phone cannot fill the line with free codes", async ({ page, browser }, info) => {
+  test.setTimeout(240_000);
+  const bar = await barWithContest(browser, page, info);
+  emptyLine();
+  await signIn(page, `/booth/${booth}?screen=door`);
+  await emptyBooth(page, booth);
+  await page.reload();
+  const payUrl = await page.locator("[data-pay-url]").getAttribute("data-pay-url");
+  const buy = async (phone, name) => {
+    await phone.goto(payUrl);
+    await fillPay(phone, { name });
+    await phone.getByRole("button", { name: "Pay $1.00" }).click();
+    await phone.getByRole("button", { name: /simulated/ }).click();
+    await expect(phone.locator("[data-code]")).toHaveText(/^\d{4}$/);
+    return (await phone.locator("[data-code]").textContent()).trim();
+  };
+  const gone = await device(browser, page, info);
+  const code = await buy(gone, "Gone");
+  const waiting = await device(browser, page, info);
+  await buy(waiting, "Waiting");
+
+  await bar.reload();
+  const next = bar.locator("[data-line-next]");
+  await expect(next).toContainText(`Gone, code ending ${code.slice(-2)}`, { timeout: 15000 });
+  await expect(next, "the whole code opens the door, so the bar never sees it").not.toContainText(code);
+  await everySize(bar, info, "bar-line", next);
+
+  const hq = await device(browser, page, info, { phone: false });
+  await accountSignIn(hq, `/admin`, HQ);
+  await expect(hq.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
+  await hq.goto(`/admin#/booth/${booth}`);
+  await everySize(hq, info, "hq-line", hq.locator("[data-line-next]"));
+  await hq.goto(`/admin#/booth/${booth}/location`);
+  const waits = hq.locator("[data-waits]");
+  await expect(waits.locator("input[name=unpaid_minutes]")).toHaveValue("10", { timeout: 15000 });
+  await everySize(hq, info, "hq-wait-times", waits);
+
+  await bar.getByRole("button", { name: "Not here, next guest" }).click();
+  await expect(next).toContainText("Waiting", { timeout: 15000 });
+  await everySize(bar, info, "bar-line-passed", bar.locator("[data-undo]"));
+
+  await gone.reload();
+  const passed = gone.locator("[data-passed-over]");
+  await everySize(gone, info, "guest-passed-over", passed);
+  await gone.getByRole("button", { name: "I'M BACK" }).click();
+  await expect(passed).toHaveCount(0, { timeout: 15000 });
+  await expect(gone.locator("[data-code]")).toHaveText(code);
+  await everySize(gone, info, "guest-back-in-line", gone.locator("[data-code]"));
+
+  // One phone, free codes: three wait at once, the fourth is told why.
+  emptyLine();
+  await ok(await bar.request.post("/api/venue/price", { data: { booth, price_cents: 0 } }));
+  const keen = await device(browser, page, info);
+  const free = async () => {
+    await keen.goto(payUrl);
+    await fillPay(keen, { name: "Keen" });
+    await keen.getByRole("button", { name: "Get my code, free" }).click();
+  };
+  for (let n = 1; n <= 3; n++) {
+    await free();
+    await expect(keen.locator("[data-code]")).toHaveText(/^\d{4}$/);
+  }
+  await free();
+  const limit = keen.getByRole("alert").filter({ hasText: "free codes waiting" });
+  await everySize(keen, info, "guest-pay-free-limit", limit);
+  await ok(await bar.request.post("/api/venue/price", { data: { booth, price_cents: 100 } }));
+  emptyLine();
+  await Promise.all([gone, waiting, keen, hq, bar].map((p) => p.context().close()));
+});
+

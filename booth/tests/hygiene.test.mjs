@@ -204,3 +204,14 @@ test("deny-list: none of the confidential PDF's distinctive numbers is in the bo
     list.forEach((entry, i) => assert.ok(!squashed.includes(entry), `${rel(f)} holds deny-list entry #${i + 1}`));
   }
 });
+
+// A page whose import names a file that is not there loads nothing at all, and no server test notices.
+test("every import in the pages and the functions names a file that exists", () => {
+  const files = [...walk(path.join(ROOT, "public", "js")), ...walk(path.join(ROOT, "functions"))].filter((f) => f.endsWith(".js"));
+  const found = files.flatMap((f) => [...read(f).matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+"([./][^"]*)";/gm)].map((m) => [f, m[1]]));
+  assert.ok(found.length > 100, `only ${found.length} imports read`);
+  for (const [f, spec] of found) {
+    const target = spec.startsWith("/") ? path.join(ROOT, "public", spec) : path.resolve(path.dirname(f), spec);
+    assert.ok(fs.existsSync(target), `${rel(f)} imports ${spec}, which does not exist`);
+  }
+});

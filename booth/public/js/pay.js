@@ -67,6 +67,7 @@ function form(o) {
     if (promo.value.trim() && promo.dataset.used !== promo.value && !(await applyPromo())) { button.disabled = false; return; }
     const r = await post("/api/checkout/pay", { checkout: o.checkout.id, name: name.value, email: email.value, consents: Object.fromEntries(ticks.map((t) => [t.kind, t.box.checked])), here });
     button.disabled = false;
+    if (r.paid_checkout && !r.ok) return location.replace(`${address(r.paid_checkout)}&paid=1`);
     if (!r.ok) {
       if (["booth_down", "sales_paused", "line_full", "checkout_expired", "bar_closed", "closing_soon"].includes(r.error)) return stopped(r.message, o.booth.venue_name);
       // The code ran out between applying it and paying: show the price without it before anything is charged.
@@ -149,6 +150,22 @@ function codeScreen(s, id) {
   const fixes = s.remedy || {};
   const refund = fixes.can_refund && fix(id, "refund", "Give me my money back instead", `Tap again for ${money(s.checkout.price_cents)} back. Your code stops.`);
   const back = (s.refunds || []).map((r) => h("p", { class: "notice", "data-refund": r.state, role: "status" }, `${money(r.amount_cents)}: ${r.message}`));
+  if (c.state === "unused" && c.passed_over) {
+    const [back2, error] = [h("button", { class: "btn btn-huge", type: "button", "data-im-back": "" }, "I'M BACK"), h("p", { class: "error", role: "alert", hidden: true })];
+    back2.addEventListener("click", async () => {
+      back2.disabled = true;
+      error.hidden = true;
+      const r = await post("/api/checkout/rejoin", { checkout: id });
+      if (r.ok) return;
+      error.textContent = r.message || "That did not reach us. Try again.";
+      error.hidden = false;
+      back2.disabled = false;
+    });
+    return draw(title(s.booth.venue_name),
+      h("p", { class: "door-line", "data-passed-over": "", role: "status" }, "Your turn came and you were not there, so the next guest went ahead."),
+      h("p", { class: "door-line" }, "You lose nothing: your code still works. Tap I'M BACK and you join the end of the line."),
+      h("p", { class: "door-line" }, "YOUR DOOR CODE"), h("p", { class: "code", "data-code": "" }, c.value), back2, error, refund, back);
+  }
   if (c.state === "unused") {
     const until = c.expires_at && new Date(c.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     return draw(title(s.booth.venue_name),
@@ -169,6 +186,7 @@ const known = q.get("checkout");
 if (known) watch(known);
 else {
   const o = await post("/api/checkout/open", { booth: slug, ...(q.get("release") ? { release: q.get("release") } : {}) });
-  if (!o.ok) stopped(o.message || (o.status === 0 ? "No internet. Try again." : "The pay page did not open. Try again."), o.venue_name);
+  if (o.paid_checkout) location.replace(`/pay/${slug}?${new URLSearchParams({ checkout: o.paid_checkout, ...(here ? { here: "1" } : {}), paid: "1" })}`);
+  else if (!o.ok) stopped(o.message || (o.status === 0 ? "No internet. Try again." : "The pay page did not open. Try again."), o.venue_name);
   else form(o);
 }

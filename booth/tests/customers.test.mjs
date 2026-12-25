@@ -130,6 +130,8 @@ test("delete removes that person's songs, files, name and email, keeps the money
   const hers = await visit(DEE, { title: "Hers" });
   const before = await env.DB.prepare("SELECT price_cents, fee_cents, venue_cents, platform_cents, created_at FROM orders WHERE lower(customer_email) = ?1").bind(MARCUS).first();
   const orderId = (await env.DB.prepare("SELECT id FROM orders WHERE lower(customer_email) = ?1").bind(MARCUS).first()).id;
+  // The mark of the phone each of them booked from (the pay page stores a hash of its cookie).
+  await env.DB.prepare("UPDATE checkouts SET device = 'phone-of-' || lower(customer_email)").run();
   const cookie = await signIn(MARCUS);
   const link = await openLink((await call("/api/lost/songs", { cookie })).body.songs[0].url);
   assert.equal(await link.audio(), 200);
@@ -145,6 +147,8 @@ test("delete removes that person's songs, files, name and email, keeps the money
   assert.equal(await files(mine.session), 0);
   assert.deepEqual([await link.page(), await link.audio()], [404, 404], "the old link is dead, even on a phone that had it open");
   assert.equal(await count(env, "checkouts", "lower(customer_email) = ?1", MARCUS), 0);
+  assert.equal(await count(env, "checkouts", "device = 'phone-of-' || ?1", MARCUS.toLowerCase()), 0, "the mark of their phone goes too");
+  assert.ok((await count(env, "checkouts", "device = 'phone-of-' || ?1", DEE.toLowerCase())) > 0, "another person's stays");
   assert.equal(await count(env, "erase_jobs", "email = ?1", MARCUS), 0, "no address is left in the request either");
   assert.equal(await emailsLeft(DEE), 1);
   assert.ok(await files(hers.session) > 0);
@@ -229,4 +233,18 @@ test("a bar's owner sees only the people who ticked offers, and only for that ba
   const other = await send(env, { path: "/api/venue/customers", cookies: { booth_gate, booth_acct: await acctCookie(env, "venue_owner@booth.invalid") } });
   assert.ok(!JSON.stringify(other.body).includes(MARCUS), "another bar's customer");
   assert.equal((await send(env, { path: "/api/venue/customers", cookies: { booth_gate } })).status >= 400, true);
+});
+
+test("a bar's manager is refused the customer list and its download", async () => {
+  await visit(MARCUS, { marketing: true });
+  const { bar } = await team(env);
+  await env.DB.prepare("UPDATE accounts SET role = 'venue_manager' WHERE role = 'venue_owner'").run();
+  // A sign-in carries its role, so the manager signs in as one.
+  bar.cookies.booth_acct = await (await import("./helpers.mjs")).acctCookie(env, "venue_owner@booth.invalid");
+  for (const ask of [bar.get("/api/venue/customers"), bar.post("/api/venue/customers", {})]) {
+    const got = await ask;
+    assert.equal(got.status, 403, got.text);
+    assert.equal(got.body.error, "owner_only", got.text);
+    assert.ok(!got.text.includes(MARCUS), "no address in a refusal");
+  }
 });

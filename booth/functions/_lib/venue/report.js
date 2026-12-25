@@ -1,6 +1,7 @@
 // Puts the dashboard's one answer together, and the words of the live feed.
 import { nextPriceChange, resolvePrice } from "../core/price.js";
 import { requireIntSetting } from "../core/settings.js";
+import { lineView } from "../door/skip.js";
 import { hoursOf, simsAt } from "../health/db.js";
 import { reachability } from "../health/rules.js";
 import * as db from "./db.js";
@@ -46,6 +47,7 @@ async function boothView(env, s, booth, venue, now) {
   const prices = { base_cents: base?.price_cents, schedules, specials, now, timeZone: venue.timezone };
   const price = resolvePrice(prices);
   return {
+    line: await lineView(env, booth.slug, { now }),
     slug: booth.slug, name: booth.name, paused: booth.sales_paused === 1, status: boothStatus({ paused: booth.sales_paused === 1, last, sims, limitSeconds, now }),
     price_cents: price.price_cents, base_cents: base.price_cents, schedule_now: price.source === "schedule" ? price.ref : null, next_change: nextPriceChange(prices),
     specials: specials.map(({ id, name, price_cents, starts_at, ends_at }) => ({ id, name, price_cents, starts_at, ends_at })),

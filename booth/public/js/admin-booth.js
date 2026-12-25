@@ -3,7 +3,8 @@ import { h } from "/js/common.js";
 import { SHORT } from "/js/admin-team.js";
 import { act, ago, ask, clockLine, dollars, load, pill, toast, when } from "/js/admin-ui.js";
 import { refundAsk, refundEvents } from "/js/refund-page.js";
-import { locationCard, songRow } from "/js/admin-lists.js";
+import { locationCard, songRow, waitsCard } from "/js/admin-lists.js";
+import { lineCard } from "/js/line-card.js";
 
 const TABS = [["overview", "Overview"], ["diagnostics", "Diagnostics"], ["fix", "Fix it"], ["activity", "Activity"], ["songs", "Songs"], ["location", "Location"]];
 const COMMANDS = [["mic_test", "Test the mic"], ["play_test_sound", "Play a test sound"], ["reload", "Reload the iPad app"], ["retry_uploads", "Retry stuck uploads"], ["reset_session", "Reset the current session"], ["open_door", "Open the door"]];
@@ -12,7 +13,7 @@ const STATE = { queued: "Sent", received: "Received by the iPad", finished: "Fin
 const STATUS = { ok: ["good", "OK"], problem: ["down", "Problem"], unknown: ["off", "Not checked"], simulated: ["off", "Simulated"], unavailable: ["off", "Not available"] };
 const EVENTS = {
   sale: (d) => `${d.name || "Someone"} paid ${dollars(d.price_cents || 0)}`, door_opened: (d) => `Door opened for ${d.name || "a customer"}`, door_opened_by_team: () => "Door opened by the team (simulated)", code_refused: () => "A wrong or used code was typed", code_blocked: () => "Too many wrong codes",
-  code_while_occupied: () => "A code was typed while the booth was in use", code_expired: () => "A code expired", door_timeout: () => "The door opened but nobody started", left_before_start: () => "They left before starting", session_started: () => "Session started", take_started: (d) => `Recording ${d.attempt_no || ""} started`, take_uploaded: (d) => `Recording ${d.attempt_no || ""} uploaded`,
+  code_while_occupied: () => "A code was typed while the booth was in use", code_rejoined: () => "A guest who was passed over is back in line", code_expired: () => "A code expired", door_timeout: () => "The door opened but nobody started", left_before_start: () => "They left before starting", session_started: () => "Session started", take_started: (d) => `Recording ${d.attempt_no || ""} started`, take_uploaded: (d) => `Recording ${d.attempt_no || ""} uploaded`,
   song_finished: () => "Song finished", song_sent: () => "Song emailed", song_not_sent: (d) => `Song not emailed (${String(d.status || "").replace(/_/g, " ")})`, session_finished: () => "Session finished", session_left: () => "They left the session", session_timeout: () => "The session ran out of time", session_reset_by_team: () => "Session reset by the team", song_played: () => "A song was played by the team",
   problem_found: (d) => `Problem: ${d.text || d.problem}`, problem_fixed: (d) => `Fixed: ${d.problem}`, command_finished: (d) => `iPad: ${d.note || d.command}`, command_failed: (d) => `iPad could not: ${d.note || d.command}`, price_change: (d) => `Price set to ${dollars(d.price_cents || 0)}`, new_code_given: () => "New code given",
   ...refundEvents,
@@ -30,7 +31,7 @@ export async function boothPage(box, { slug, tab, query }) {
     h("button", { class: "link-btn", type: "button", onclick: () => send("retry_uploads") }, "Retry stuck uploads"));
   const alerts = () => d.alerts.length > 0 && h("section", { "data-alerts": "" }, h("h3", {}, "Down and back alerts"), h("ul", { class: "a-list" }, d.alerts.map((a) => h("li", { "data-alert": a.status }, `${a.kind === "down" ? "Down alert" : "All-clear"} to ${a.name || SHORT[a.role]}: ${SENT[a.status]}${a.retry ? ", will try again" : ""}.`, h("small", {}, ` ${when(a.at)}`)))));
   const views = {
-    overview: () => [h("dl", { class: "a-nums" }, [["Revenue", dollars(d.revenue_cents)], ["Sessions", String(d.sessions)], ["Price now", d.price_cents === null ? "Sample" : dollars(d.price_cents)], ["Live now", d.live_now || "Nothing"]].map(([k, v]) => h("div", { class: "a-num" }, h("dt", {}, k), h("dd", {}, h("b", {}, v))))),
+    overview: () => [lineCard(d.line, slug, (body) => act("/api/admin/line", body).then(async (r) => { await refresh(); return r; })), h("dl", { class: "a-nums" }, [["Revenue", dollars(d.revenue_cents)], ["Sessions", String(d.sessions)], ["Price now", d.price_cents === null ? "Sample" : dollars(d.price_cents)], ["Live now", d.live_now || "Nothing"]].map(([k, v]) => h("div", { class: "a-num" }, h("dt", {}, k), h("dd", {}, h("b", {}, v))))),
       h("p", {}, d.hours.some(Boolean) ? `Busiest hour in the last 30 days: ${new Date(2000, 0, 1, d.hours.indexOf(Math.max(...d.hours))).toLocaleTimeString("en-US", { hour: "numeric" })} (${d.booth.timezone.replace(/_/g, " ")})` : "No sessions in the last 30 days."), ...problems(), kept(), alerts(), clockLine(d.clock)],
     diagnostics: () => [checks(d.checks), !d.checks.length && h("p", {}, "This is a sample booth. There is nothing to check.")],
     fix: () => [...problems(), h("button", { class: "btn", type: "button", onclick: () => act("/api/admin/check", { booth: slug }).then(refresh) }, "Run full check"),
@@ -79,7 +80,7 @@ export async function boothPage(box, { slug, tab, query }) {
   async function lists() {
     const q = query();
     if (tab === "songs") { q.set("booth", slug); const r = await load(`/api/admin/songs?${new URLSearchParams({ view: q.get("view"), booth: slug })}`); body.replaceChildren(r?.songs.length ? h("ul", { class: "a-songs" }, r.songs.map((s) => songRow(s, lists))) : h("p", {}, "No songs here yet.")); }
-    if (tab === "location") { const r = await load(`/api/admin/locations?view=${q.get("view") === "sample" || d.booth.made_up ? "sample" : "live"}`); const v = r?.locations.find((x) => x.slug === slug); if (v) body.replaceChildren(locationCard(v, r.me.role, lists, true)); }
+    if (tab === "location") { const r = await load(`/api/admin/locations?view=${q.get("view") === "sample" || d.booth.made_up ? "sample" : "live"}`); const v = r?.locations.find((x) => x.slug === slug); if (v) body.replaceChildren(locationCard(v, r.me.role, lists, true), ...(v.made_up ? [] : [waitsCard(d.waits, slug, r.me.role)])); }
   }
   async function refresh() {
     const r = await load(`/api/admin/booth?slug=${encodeURIComponent(slug)}&${query()}${order ? `&visit=${encodeURIComponent(order)}` : ""}`);

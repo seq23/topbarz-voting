@@ -6,6 +6,7 @@ import { methods } from "../../_lib/core/router.js";
 import { requireIntSetting } from "../../_lib/core/settings.js";
 import { codeAtBooth, doorBooth, logAttempt, openDoorWith, pauseWaitingClocks, recentAttempts } from "../../_lib/door/db.js";
 import { scopeOf, settleBooth } from "../../_lib/door/line.js";
+import { rejoin } from "../../_lib/door/skip.js";
 import { SLUG } from "../../_lib/pay/quote.js";
 
 const TRY_WINDOW_MS = 10 * 60000;
@@ -46,6 +47,12 @@ async function post({ request, env }) {
     const expired = row?.state === "expired";
     await event("code_refused", { reason: row ? row.state : "unknown" });
     return expired ? no("expired", 410) : no("invalid", 403);
+  }
+  // Passed over and now back: the end of the line. With nobody else waiting, that is straight in.
+  if (row.skipped_at) {
+    await rejoin(env, booth.id, row.id, iso);
+    const ahead = (await settleBooth(env, booth, now)).waiting.findIndex((c) => c.id === row.id);
+    if (ahead > 0) { await attempt(true); await event("code_rejoined", { order_id: row.order_id }); return no("rejoined", 409, { ahead, message: `WELCOME BACK. YOU ARE IN LINE, ${ahead} AHEAD.` }); }
   }
   if (!(await openDoorWith(env, { id: row.id, booth_id: booth.id, now: iso }))) { await event("code_while_occupied", null); return no("occupied", 409); }
   await attempt(true);

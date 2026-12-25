@@ -63,8 +63,12 @@ test("the booth iPad asks before it forgets, and a tap keeps everything", async 
   // A tap anywhere counts, and it does not press whatever is under the prompt.
   let sent = 0;
   page.on("request", (r) => { if (r.url().endsWith("/api/checkout/pay")) sent += 1; });
-  const under = await page.locator(".pay-form button[type=submit]").boundingBox();
-  await page.mouse.click(under.x + under.width / 2, under.y + under.height / 2);
+  const submit = page.locator(".pay-form button[type=submit]");
+  await submit.evaluate((el) => el.scrollIntoView({ block: "end" })); // on a phone it starts below the fold, where no tap can land
+  const under = await submit.boundingBox();
+  const tapY = under.y + under.height / 2;
+  expect(tapY).toBeLessThan(page.viewportSize().height);
+  await page.mouse.click(under.x + under.width / 2, tapY);
   await expect(asked(page)).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(sent).toBe(0);

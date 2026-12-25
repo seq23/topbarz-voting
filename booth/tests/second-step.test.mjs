@@ -32,8 +32,9 @@ const typeCode = (env, held, code, extra = {}) => send(env, { method: "POST", pa
 async function signIn(env, email = HQ, offset = 0) {
   const held = await password(env, email);
   const r = await row(env, email);
-  const res = await typeCode(env, held, await codeNow(env, r, new Date(), offset));
-  return { res, cookies: { booth_gate: held.booth_gate, booth_acct: setCookieValue(res, "booth_acct") }, held };
+  const code = await codeNow(env, r, new Date(), offset);
+  const res = await typeCode(env, held, code);
+  return { res, code, cookies: { booth_gate: held.booth_gate, booth_acct: setCookieValue(res, "booth_acct") }, held };
 }
 const audits = async (env, action) => (await env.DB.prepare("SELECT * FROM audit_log WHERE action = ?1").bind(action).all()).results;
 
@@ -108,7 +109,7 @@ test("a code works once: the same code again is refused", () => withEnv(async (e
   assert.equal(first.res.status, 303);
   const held = await password(env);
   const r = await row(env);
-  const again = await typeCode(env, held, await codeNow(env, r));
+  const again = await typeCode(env, held, first.code); // the code already typed, not whatever the clock shows now
   assert.equal(again.status, 401);
   assert.equal(setCookieValue(again, "booth_acct"), null);
   assert.equal((await audits(env, "second_step_failed")).length, 1);

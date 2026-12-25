@@ -3,7 +3,7 @@ import { h } from "/js/common.js";
 import { SHORT } from "/js/admin-team.js";
 import { act, ago, ask, clockLine, dollars, load, pill, toast, when } from "/js/admin-ui.js";
 import { refundAsk, refundEvents } from "/js/refund-page.js";
-import { locationCard, songRow } from "/js/admin-lists.js";
+import { locationCard, songRow, waitsCard } from "/js/admin-lists.js";
 import { lineCard } from "/js/line-card.js";
 
 const TABS = [["overview", "Overview"], ["diagnostics", "Diagnostics"], ["fix", "Fix it"], ["activity", "Activity"], ["songs", "Songs"], ["location", "Location"]];
@@ -80,7 +80,7 @@ export async function boothPage(box, { slug, tab, query }) {
   async function lists() {
     const q = query();
     if (tab === "songs") { q.set("booth", slug); const r = await load(`/api/admin/songs?${new URLSearchParams({ view: q.get("view"), booth: slug })}`); body.replaceChildren(r?.songs.length ? h("ul", { class: "a-songs" }, r.songs.map((s) => songRow(s, lists))) : h("p", {}, "No songs here yet.")); }
-    if (tab === "location") { const r = await load(`/api/admin/locations?view=${q.get("view") === "sample" || d.booth.made_up ? "sample" : "live"}`); const v = r?.locations.find((x) => x.slug === slug); if (v) body.replaceChildren(locationCard(v, r.me.role, lists, true)); }
+    if (tab === "location") { const r = await load(`/api/admin/locations?view=${q.get("view") === "sample" || d.booth.made_up ? "sample" : "live"}`); const v = r?.locations.find((x) => x.slug === slug); if (v) body.replaceChildren(locationCard(v, r.me.role, lists, true), ...(v.made_up ? [] : [waitsCard(d.waits, slug, r.me.role)])); }
   }
   async function refresh() {
     const r = await load(`/api/admin/booth?slug=${encodeURIComponent(slug)}&${query()}${order ? `&visit=${encodeURIComponent(order)}` : ""}`);

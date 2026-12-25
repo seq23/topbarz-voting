@@ -51,16 +51,22 @@ const FIELDS = [["address", "Address"], ["open_hours", "Open hours"], ["booth_sp
 const BANK = { not_connected: "Not connected", more_info_needed: "Needs more information", ready: "Ready", paid: "Paid", failed: "Failed" };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 // The week that down alerts wait for. An empty pair of boxes is a closed day; a closing time past midnight is the next morning.
-function hoursForm(v, onsend) {
+function dayRows(hours) {
   const rows = DAYS.map((name, weekday) => {
-    const set = v.hours.find((d) => d.weekday === weekday);
+    const set = hours.find((d) => d.weekday === weekday);
     const box = (edge, value) => h("input", { type: "time", value: value || "", "aria-label": `${name} ${edge}` });
     return { weekday, name, open: box("opens", set?.open), close: box("closes", set?.close) };
   });
+  const nodes = rows.map((r) => h("div", { class: "a-hours", "data-day": String(r.weekday) }, h("b", {}, r.name), h("label", { class: "a-field" }, "Opens", r.open), h("label", { class: "a-field" }, "Closes", r.close)));
+  return { nodes, read: () => rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value })) };
+}
+
+function hoursForm(v, onsend) {
+  const days = dayRows(v.hours);
   // novalidate: WebKit refused to submit a week whose boxes had just been emptied, so the hours could not be cleared. The server checks the week.
-  return h("details", { "data-hours": true }, h("summary", {}, "Set opening hours (sales and alerts)"), h("form", { class: "a-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(rows.map((r) => ({ weekday: r.weekday, open: r.open.value, close: r.close.value }))); } },
+  return h("details", { "data-hours": true }, h("summary", {}, "Set opening hours (sales and alerts)"), h("form", { class: "a-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); document.activeElement?.blur(); onsend(days.read()); } },
     h("p", { class: "a-soft" }, "The bar's own time. Leave both boxes empty for a closed day. Past midnight is fine: 17:00 to 02:00."),
-    rows.map((r) => h("div", { class: "a-hours", "data-day": String(r.weekday) }, h("b", {}, r.name), h("label", { class: "a-field" }, "Opens", r.open), h("label", { class: "a-field" }, "Closes", r.close))),
+    days.nodes,
     h("button", { class: "btn btn-small", type: "submit" }, "Save hours")));
 }
 
@@ -95,12 +101,46 @@ export function locationCard(v, role, again, open = false) {
     canEdit && form("Change the details", FIELDS.map(([k, l]) => [k, l, v[k]]), (details) => save({ details })), canEdit && form("Write down a repair", [["repair", "What broke, and how it was fixed"]], (r) => save(r))];
   return h("details", { class: "a-place", open, "data-place": v.slug }, summary, parts);
 }
+function addBarForm(zones, again) {
+  const text = (more) => h("input", { type: "text", maxlength: "60", ...more });
+  const fields = {
+    name: text({ name: "name" }), city: text({ name: "city" }), state: text({ name: "state", maxlength: "2", autocapitalize: "characters" }),
+    timezone: h("select", { name: "timezone" }, [["", "Pick one"], ...zones].map(([k, t]) => h("option", { value: k }, t))),
+    booth_name: text({ name: "booth_name", maxlength: "40" }),
+    price: text({ name: "price", inputmode: "decimal" }), recording_seconds: text({ name: "recording_seconds", inputmode: "numeric" }), share_percent: text({ name: "share_percent", inputmode: "decimal" }),
+  };
+  const days = dayRows([]);
+  const send = h("button", { class: "btn btn-small", type: "submit" }, "Add this bar");
+  const field = (label, input) => h("label", { class: "a-field" }, label, input);
+  // An empty or odd box goes as null, so the server refuses it by name instead of reading it as zero.
+  const number = (el) => (/^\d+(\.\d{1,2})?$/.test(el.value.trim()) ? Number(el.value.trim()) : null);
+  const form = h("form", { class: "a-form", novalidate: true, onsubmit: async (e) => {
+    e.preventDefault(); document.activeElement?.blur(); send.disabled = true;
+    const price = number(fields.price);
+    const r = await act("/api/admin/add-bar", { ...Object.fromEntries(["name", "city", "state", "timezone", "booth_name"].map((k) => [k, fields[k].value])),
+      price_cents: price === null ? null : Math.round(price * 100), recording_seconds: number(fields.recording_seconds), share_percent: number(fields.share_percent), hours: days.read() });
+    send.disabled = false;
+    if (r.ok) { form.reset(); again(); }
+  } },
+    h("p", { class: "a-soft" }, "A new bar starts closed, with sales paused, until you open it."),
+    field("Bar's name", fields.name), field("City", fields.city), field("State (two letters)", fields.state), field("Time zone", fields.timezone),
+    field("Booth name (also goes in the booth screen's address)", fields.booth_name),
+    field("Price of one visit, in dollars", fields.price), field("Song length, in seconds (30 to 120)", fields.recording_seconds),
+    field("The bar's share of each sale, in percent", fields.share_percent),
+    h("p", { class: "a-soft" }, "The share is of the sale price. Top Barz pays the card fee."),
+    h("p", {}, h("b", {}, "Opening hours")), h("p", { class: "a-soft" }, "The bar's own time. Leave both boxes empty for a closed day. Past midnight is fine: 17:00 to 02:00."),
+    days.nodes, send);
+  return h("details", { "data-add-bar": "" }, h("summary", {}, "Add a bar"), form);
+}
+
 export async function locationsPage(box, { query, open }) {
   const list = h("div", { class: "a-stack" });
+  const add = h("div", {}); // drawn once, so a redraw of the list never wipes what somebody is typing
   async function draw() {
     const r = await load(`/api/admin/locations?view=${query().get("view")}`);
+    if (r && !add.firstChild && r.me.role === "hq_owner" && query().get("view") !== "sample") add.append(addBarForm(r.zones, draw));
     if (r) list.replaceChildren(...r.locations.map((v) => locationCard(v, r.me.role, draw, v.slug === open)));
   }
-  box.replaceChildren(h("div", { class: "a-stack" }, h("h2", {}, "All locations"), h("p", { class: "a-soft" }, "Never write a Wi-Fi password here."), list));
+  box.replaceChildren(h("div", { class: "a-stack" }, h("h2", {}, "All locations"), h("p", { class: "a-soft" }, "Never write a Wi-Fi password here."), add, list));
   await draw();
 }

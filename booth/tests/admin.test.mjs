@@ -228,6 +228,7 @@ test("every admin POST leaves an Activity row, and a new route cannot skip this 
       const { id } = await env.DB.prepare("SELECT id FROM team_invites WHERE revoked_at IS NULL AND used_at IS NULL LIMIT 1").first();
       return t.owner.post("/api/admin/team/cancel", { id });
     },
+    "admin/add-bar": () => t.owner.post("/api/admin/add-bar", { name: "TEST Extra Room", city: "Austin", state: "TX", timezone: "America/Chicago", booth_name: "TEST Extra Booth", price_cents: 500, recording_seconds: 60, share_percent: 0, hours: [{ weekday: 1, open: "17:00", close: "02:00" }] }),
     "demo/index": () => t.owner.post("/api/demo", { action: "simulate", booth: "sample", kind: "song_not_delivered" }),
   };
   const api = new URL("../functions/api/", import.meta.url);

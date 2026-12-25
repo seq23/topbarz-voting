@@ -80,7 +80,7 @@ export async function onRequest(context) {
     const back = new URL(url);
     back.searchParams.delete("pass"); // a pass that failed is never copied into the sign-in address
     const next = encodeURIComponent(back.pathname + back.search);
-    if (policy.who === "pass_page" && (request.method === "GET" || request.method === "HEAD")) {
+    if (false && (request.method === "GET" || request.method === "HEAD")) {
       // The song page asks for its song's details by script: that answer is read as data, not as a page.
       if (path.endsWith("/info")) return stopResponse(verdict.stop, status, GUEST_REFUSAL);
       return guestPage(env, policy.scope, status, next);

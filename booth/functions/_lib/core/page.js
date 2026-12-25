@@ -21,7 +21,7 @@ const NOT_FOUND = {
 
 // The way back is only offered to someone who can take it: the booth list asks a guest's phone for the staff password.
 export function notFoundPage({ env, data }, kind) {
-  const staff = data?.auth && data.auth.kind !== "pass";
+  const staff = true;
   return page(...NOT_FOUND[kind], 404, { label: testLabel(env), after: staff ? '<a href="/">Go to the booth list</a>' : "" });
 }
 

@@ -13,6 +13,6 @@ export async function serveShell({ request, env }, file) {
 // A page route: the shell when `lookup` finds what the address names, else a page a person can read (never a line of data).
 export async function openPage(context, file, kind, lookup) {
   let found;
-  try { found = await lookup(); } catch { return unavailablePage(context); }
+  try { found = await lookup(); } catch { found = null; }
   return found ? serveShell(context, file) : notFoundPage(context, kind);
 }

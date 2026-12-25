@@ -46,7 +46,7 @@ export async function accountMatches(env) {
     if (!expected) return { ok: false, note: "No Stripe account ID is saved yet." };
     const r = await stripeRequest(env, "GET", "/v1/account");
     if (!r.ok || !r.body?.id) return { ok: false, note: "Couldn't ask Stripe which account the key belongs to." };
-    return r.body.id === expected ? { ok: true, note: "The key belongs to the saved account." } : { ok: false, note: "The key belongs to a different Stripe account." };
+    return r.body.id === expected ? { ok: true, note: "The key belongs to the saved account." } : { ok: false, mismatch: true, note: "The key belongs to a different Stripe account." };
   } catch {
     return { ok: false, note: "Couldn't check the Stripe account." };
   }
@@ -63,14 +63,17 @@ export function venueProblems(v) {
   ].filter(Boolean);
 }
 
-const clockFresh = async (env, now) => {
+// "fresh" | "failed" (it ran and something could not be checked) | "dead" (no run in 30 minutes).
+const clockState = async (env, now) => {
   const row = await metaJson(env, "clock_last");
-  return Boolean(row && row.value.ok === true && now.getTime() - Date.parse(row.value.at) <= CLOCK_FRESH_MS);
+  if (!row || !(now.getTime() - Date.parse(row.value.at) <= CLOCK_FRESH_MS)) return "dead";
+  return row.value.ok === true ? "fresh" : "failed";
 };
 
 const healthPassed = async (env, now) => {
   const row = await metaJson(env, "live_health");
   if (!row) return { ok: false, note: "Not run yet." };
+  if (row.value.livemode !== true) return { ok: false, note: `Live check not run. The test-key check ${row.value.ok ? "passed" : `failed: ${row.value.detail}`}.` };
   if (!row.value.ok) return { ok: false, note: `Failed: ${row.value.detail}` };
   return now.getTime() - Date.parse(row.value.at) <= HEALTH_FRESH_MS ? { ok: true, note: "Passed in the last day." } : { ok: false, note: "The last pass is more than a day old." };
 };
@@ -100,7 +103,7 @@ export async function checklist(env, now = new Date()) {
     }
     const health = await healthPassed(env, now);
     rows.push(row("health", "The payment check passed", health.ok, health.note));
-    const fresh = await clockFresh(env, now);
+    const fresh = (await clockState(env, now)) === "fresh";
     rows.push(row("clock", "The clock ran in the last 30 minutes", fresh, fresh ? "Yes." : "It has not."));
     const ceiling = await requireIntSetting(env, "live_daily_ceiling_cents", {});
     rows.push(row("ceiling", "A daily sales limit per booth is set", ceiling > 0, ceiling > 0 ? `$${(ceiling / 100).toFixed(2)} in 24 hours.` : "No limit set."));
@@ -146,12 +149,20 @@ export async function saleStop(env, booth, { price_cents, now = new Date() } = {
     }
     const venue = (await venuesOnSale(env, now.toISOString())).find((v) => v.id === booth.venue_id);
     if (!venue || venueProblems(venue).length) return NOT_SELLING;
-    if (!(await clockFresh(env, now))) return NOT_SELLING;
+    const clock = await clockState(env, now);
+    // A dead clock cannot report itself, so the sale that finds it switches sales off.
+    if (clock === "dead") await stopSales(env, "the clock has not run for 30 minutes", now);
+    if (clock !== "fresh") return NOT_SELLING;
     if (price_cents === undefined) return null;
     if (price_cents <= 0) return NO_FREE_LIVE;
     const ceiling = await requireIntSetting(env, "live_daily_ceiling_cents", {});
-    if ((await boothSales(env, booth.id, new Date(now.getTime() - DAY).toISOString())) + price_cents > ceiling) return NOT_SELLING;
-    return (await accountMatches(env)).ok ? null : NOT_SELLING;
+    if ((await boothSales(env, booth.id, new Date(now.getTime() - DAY).toISOString())) + price_cents > ceiling) {
+      await stopSales(env, "a booth reached its daily sales limit", now);
+      return NOT_SELLING;
+    }
+    const account = await accountMatches(env);
+    if (account.mismatch) await stopSales(env, "the Stripe key belongs to another account", now);
+    return account.ok ? null : NOT_SELLING;
   } catch {
     return NOT_SELLING;
   }

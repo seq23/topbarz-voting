@@ -7,6 +7,7 @@ import { isLive } from "../../_lib/core/guard.js";
 import { json } from "../../_lib/core/http.js";
 import { recentBadPasswords, saveTax, venuesOnSale, writeMeta } from "../../_lib/live/db.js";
 import { checklist, setSwitch, stopSales, switchState } from "../../_lib/live/gate.js";
+import { paymentCheck } from "../../_lib/live/watch.js";
 
 const text = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -74,7 +75,15 @@ async function account({ env, acct, body }) {
   return json({ ok: true, message: "Account ID saved." });
 }
 
-const ACTIONS = { turn_on: turnOn, turn_off: turnOff, tax, account };
+async function health({ env, acct, request, now }) {
+  const r = await paymentCheck(env, { now, origin: new URL(request.url).origin });
+  await note(env, acct, "payment_check", null, { detail: { ran: r.ran, ok: r.ok, livemode: r.livemode } });
+  if (!r.ran) return refuse("check_not_run", 409, r.detail);
+  const which = r.livemode ? "live" : "test";
+  return r.ok ? json({ ok: true, message: `The ${which} payment check passed. Nobody was charged.` }) : refuse("check_failed", 409, `The ${which} payment check failed: ${r.detail}.`);
+}
+
+const ACTIONS = { turn_on: turnOn, turn_off: turnOff, tax, account, health };
 
 export const onRequestPost = hqPost(async (context) => {
   const run = ACTIONS[context.body?.action];

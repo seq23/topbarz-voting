@@ -63,3 +63,31 @@ export async function recentBadPasswords(env, account_id, sinceIso) {
   const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'golive_bad_password' AND actor_account_id = ?1 AND created_at >= ?2").bind(account_id, sinceIso).first();
   return row.n;
 }
+
+export async function readJson(env, key) {
+  const row = await env.DB.prepare("SELECT value FROM meta WHERE key = ?1").bind(key).first();
+  return row ? JSON.parse(row.value) : null;
+}
+
+export async function venueBoothId(env, venue_id) {
+  const row = await env.DB.prepare("SELECT id FROM booths WHERE venue_id = ?1 AND active = 1 AND is_sample = 0 ORDER BY slug LIMIT 1").bind(venue_id).first();
+  return row?.id || null;
+}
+
+export async function unbookedPages(env, sinceIso, untilIso) {
+  const res = await env.DB.prepare(
+    "SELECT stripe_session_id FROM checkouts WHERE state = 'open' AND is_sample = 0 AND stripe_session_id IS NOT NULL AND created_at BETWEEN ?1 AND ?2 ORDER BY created_at DESC LIMIT 50",
+  ).bind(sinceIso, untilIso).all();
+  return res.results.map((r) => r.stripe_session_id);
+}
+
+// Real card sales with what the books say was kept of each. One with a refund still on its way is not compared yet.
+export async function liveOrders(env, sinceIso) {
+  const res = await env.DB.prepare(
+    `SELECT o.id, o.stripe_payment_intent, o.venue_cents, (SELECT COALESCE(SUM(gross_cents), 0) FROM ledger l WHERE l.order_id = o.id) AS booked_cents
+       FROM orders o WHERE o.stripe_livemode = 1 AND o.is_sample = 0 AND o.stripe_payment_intent IS NOT NULL AND o.created_at >= ?1
+        AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = o.id AND r.state IN ('requested', 'pending', 'unknown'))
+      ORDER BY o.created_at DESC LIMIT 200`,
+  ).bind(sinceIso).all();
+  return res.results;
+}

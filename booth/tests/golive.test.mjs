@@ -4,7 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { HQ_PASSWORD, acctCookie, gateCookie, makeEnv, send } from "./helpers.mjs";
 import { CONSENT, customer } from "./journey.mjs";
-import { saleStop, setSwitch, switchState } from "../functions/_lib/live/gate.js";
+import { checklist, saleStop, setSwitch, switchState } from "../functions/_lib/live/gate.js";
+import { paymentCheck, watch } from "../functions/_lib/live/watch.js";
+import { tick } from "../functions/_lib/clock/run.js";
 import { POLICY } from "../functions/_lib/live/policies.js";
 import { payBooth } from "../functions/_lib/pay/db.js";
 import { handlePaymentEvent } from "../functions/_lib/pay/fulfil.js";
@@ -55,7 +57,7 @@ async function liveBar(fn) {
     await run(paid, "INSERT OR REPLACE INTO connect_accounts (venue_id, stripe_account_id, state, simulated, updated_at, is_sample) VALUES (?1, 'acct_bar000000001', 'ready', 0, '2026-12-01', 0)", venue);
     await run(paid, "UPDATE meta SET value = 'live' WHERE key = 'mode'");
     await run(paid, "INSERT OR REPLACE INTO meta (key, value) VALUES ('topbarz_stripe_account_id', ?1)", ACCOUNT);
-    await run(paid, "INSERT OR REPLACE INTO meta (key, value) VALUES ('live_health', ?1)", JSON.stringify({ at: new Date().toISOString(), ok: true }));
+    await run(paid, "INSERT OR REPLACE INTO meta (key, value) VALUES ('live_health', ?1)", JSON.stringify({ at: new Date().toISOString(), ok: true, livemode: true }));
     await clockNow(paid);
     const env = { ...paid, APP_ENV: "production", BOOTH_MODE: "live", STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: hookKey("payments"), STRIPE_CONNECT_WEBHOOK_SECRET: hookKey("accounts") };
     const as = async (email) => {
@@ -139,18 +141,27 @@ test("once on, each thing that stops being true or cannot be read stops the sale
   const ask = async (price_cents = 1500, e = env) => (await saleStop(e, await row(), { price_cents }))?.error ?? null;
   assert.equal(await ask(), null);
   assert.equal(await ask(0), "no_free_live");
+  // A disagreement switches sales off and stays off; a thing that only could not be read does not.
+  const stopped = async (why) => {
+    const sw = await switchState(env);
+    assert.deepEqual([sw.state, sw.reason], ["stopped", why]);
+    await on(env);
+  };
   stripe.account = "acct_someoneelse1";
   assert.equal(await ask(), "not_selling", "wrong account");
   stripe.account = ACCOUNT;
+  await stopped("the Stripe key belongs to another account");
   stripe.down = true;
   assert.equal(await ask(), "not_selling", "Stripe down");
   stripe.down = false;
+  assert.equal((await switchState(env)).state, "on", "Stripe down is not a disagreement");
   await run(paid, "INSERT INTO ledger (id, ref, order_id, venue_id, booth_id, kind, gross_cents, fee_cents, venue_cents, platform_cents, is_sample, created_at) SELECT 'led_big', 'sale:big', id, venue_id, booth_id, 'sale', 97000, 0, 0, 97000, 0, ?1 FROM orders LIMIT 1", new Date().toISOString());
   assert.equal(await ask(3500), "not_selling", "over the day's limit");
+  await stopped("a booth reached its daily sales limit");
   assert.equal(await ask(900), null, "under it");
   await run(paid, "DELETE FROM ledger WHERE id = 'led_big'");
   const broken = [
-    ["clock stale", () => clockNow(paid, new Date(Date.now() - 31 * 60000)), () => clockNow(paid)],
+    ["clock stale", () => clockNow(paid, new Date(Date.now() - 31 * 60000)), async () => { await clockNow(paid); await stopped("the clock has not run for 30 minutes"); }],
     ["no tax answer", () => run(paid, "DELETE FROM venue_tax"), () => run(paid, "INSERT INTO venue_tax (venue_id, answer, rate_bps, adviser, confirmed_on, saved_by, saved_at) VALUES (?1, 'not_taxable', 0, 'A', '2026-12-01', 'x', 'x')", venue)],
     ["bank is made up", () => run(paid, "UPDATE connect_accounts SET simulated = 1"), () => run(paid, "UPDATE connect_accounts SET simulated = 0")],
     ["no beat", () => run(paid, "UPDATE venue_beats SET active = 0"), () => run(paid, "UPDATE venue_beats SET active = 1")],
@@ -242,4 +253,76 @@ test("a live booth whose bar account is gone opens no payment page and takes not
   const paying = await me.pay(checkout.id);
   assert.equal(paying.body.ok, false, paying.text);
   assert.equal(stripe.sessions.length, 0);
+}));
+
+// Stripe as the money checks see it: one page per check, one payment per live order.
+function seeing(stripe, { page = {}, paid = false, intent = null } = {}) {
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (stripe.down) return inner(url, init);
+    if (u.includes("/v1/payment_intents/")) return intent ? Response.json(intent) : new Response("nope", { status: 500 });
+    if (init?.method === "GET" && /\/v1\/checkout\/sessions\/[^/]+$/.test(u)) {
+      const sent = new URLSearchParams(stripe.sessions.at(-1) || "");
+      return Response.json({ amount_total: Number(sent.get("line_items[0][price_data][unit_amount]")), currency: "usd", livemode: true, payment_status: paid ? "paid" : "unpaid", ...page });
+    }
+    return inner(url, init);
+  };
+}
+
+test("the payment check opens a page with the bar's share and closes it; two failures in a row stop sales", () => liveBar(async ({ env, paid, stripe, owner }) => {
+  await on(env);
+  seeing(stripe);
+  const books = async () => (await paid.DB.prepare("SELECT (SELECT COUNT(*) FROM orders) AS o, (SELECT COUNT(*) FROM checkouts) AS c, (SELECT COUNT(*) FROM ledger) AS l").first());
+  const before = await books();
+  const good = await owner.post({ action: "health" });
+  assert.equal(good.body.message, "The live payment check passed. Nobody was charged.", good.text);
+  const sent = new URLSearchParams(stripe.sessions.at(-1));
+  assert.equal(sent.get("payment_intent_data[transfer_data][destination]"), "acct_bar000000001");
+  assert.equal(stripe.expired.at(-1), `cs_live_${stripe.sessions.length}`, "the check's page is closed");
+  assert.deepEqual(await books(), before, "a check is in no total");
+  stripe.sessions.length = 0;
+  seeing(stripe, { page: { amount_total: 1 } });
+  const first = await owner.post({ action: "health" });
+  assert.equal(first.status, 409);
+  assert.match(first.body.message, /Stripe has a different amount/);
+  assert.equal((await switchState(env)).state, "on", "one failure does not switch sales off");
+  await owner.post({ action: "health" });
+  assert.deepEqual([(await switchState(env)).state, (await switchState(env)).reason], ["stopped", "the payment check failed twice in a row"]);
+}));
+
+test("a payment check run with a test key never counts as the live one", () => liveBar(async ({ env, paid, stripe }) => {
+  seeing(stripe, { page: { livemode: false } });
+  const testKey = `sk_test_${"x".repeat(24)}`;
+  const r = await paymentCheck({ ...paid, STRIPE_SECRET_KEY: testKey }, { origin: "https://booth.invalid" });
+  assert.deepEqual([r.ran, r.livemode], [true, false], r.detail);
+  const row = (await checklist(env)).rows.find((x) => x.key === "health");
+  assert.equal(row.ok, false);
+  assert.match(row.note, /^Live check not run\./);
+}));
+
+test("the clock stops sales on a paid page with no order, and records a run it could not finish as failed", () => liveBar(async ({ env, paid, stripe }) => {
+  await on(env);
+  seeing(stripe, { paid: true });
+  await run(paid, "UPDATE checkouts SET state = 'open', is_sample = 0, stripe_session_id = 'cs_live_lost', created_at = ?1", new Date(Date.now() - 20 * 60000).toISOString());
+  await watch(env, { origin: "https://booth.invalid" });
+  assert.equal((await switchState(env)).reason, "a paid session has no booth order");
+  stripe.down = true;
+  const tickRun = await tick(env, new Date(), "https://booth.invalid");
+  assert.ok(tickRun.failed.includes("money checks"), JSON.stringify(tickRun));
+}));
+
+test("the daily compare stops sales when Stripe holds a different amount than the books", () => liveBar(async ({ env, paid, order, stripe }) => {
+  await run(paid, "UPDATE orders SET stripe_livemode = 1, is_sample = 0, stripe_payment_intent = 'pi_live_books' WHERE id = ?1", order);
+  const booked = (await paid.DB.prepare("SELECT SUM(gross_cents) AS g FROM ledger WHERE order_id = ?1").bind(order).first()).g;
+  const share = (await paid.DB.prepare("SELECT venue_cents FROM orders WHERE id = ?1").bind(order).first()).venue_cents;
+  const intent = (captured) => ({ livemode: true, latest_charge: { amount_captured: captured, amount_refunded: 0, transfer_data: { amount: share } } });
+  await on(env);
+  seeing(stripe, { intent: intent(booked) });
+  await watch(env, { origin: "https://booth.invalid" });
+  assert.equal((await switchState(env)).state, "on", "they agree");
+  await run(paid, "DELETE FROM meta WHERE key = 'live_compare'");
+  seeing(stripe, { intent: intent(booked + 100) });
+  await watch(env, { origin: "https://booth.invalid" });
+  assert.equal((await switchState(env)).reason, "the books and Stripe do not match");
 }));

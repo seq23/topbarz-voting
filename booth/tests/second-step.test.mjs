@@ -364,3 +364,22 @@ test("activity log: owners and support read it, viewers do not; details never ca
   assert.equal(cleanDetail('["a"]'), null);
   assert.equal(cleanDetail('{"password":"x"}'), null);
 }));
+
+const nextStep = () => new Promise((done) => setTimeout(done, 30_000 - (Date.now() % 30_000) + 1_000));
+
+test("REPRO old line: a step rolls over before the retry, so the clock hands out a new code", () => withEnv(async (env) => {
+  await signIn(env);
+  await nextStep();
+  const held = await password(env);
+  const again = await typeCode(env, held, await codeNow(env, await row(env)));
+  assert.equal(again.status, 401);
+}));
+
+test("REPRO new line: a step rolls over before the retry, the code as typed is still refused", () => withEnv(async (env) => {
+  const first = await signIn(env);
+  await nextStep();
+  const held = await password(env);
+  const again = await typeCode(env, held, first.code);
+  assert.equal(again.status, 401);
+  assert.equal(setCookieValue(again, "booth_acct"), null);
+}));

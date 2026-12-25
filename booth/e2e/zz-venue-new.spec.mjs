@@ -157,10 +157,14 @@ test("the bar sets a special and a code, and a guest meets a closed bar and a li
   await shot(page, info, "closed-bar", page.locator("body"));
   await post(page.request, "/api/venue/hours", { hours: [] });
 
-  // Someone is inside, so the next guest is told how long, before paying.
+  // Someone is inside, so the next guest is told how long, before paying. Earlier journeys on this booth may have left paid codes
+  // still waiting, so the count is read first: one more person inside is exactly one more ahead.
+  await post(page.request, "/api/session/finish", { booth });
+  const waiting = (await post(page.request, "/api/checkout/open", { booth })).people_ahead;
   const session = await goInside(page.request, "Test Inside", "test-inside@booth.invalid");
   await page.goto(`/pay/${booth}`);
-  await expect(page.getByText(/1 person is ahead of you: about \d+ minutes/)).toBeVisible();
+  const ahead = waiting + 1;
+  await expect(page.locator("p.notice", { hasText: "ahead of you" })).toHaveText(new RegExp(`^${ahead} ${ahead === 1 ? "person is" : "people are"} ahead of you: about \\d+ minutes\\. Your code waits for your turn\\.$`));
   await shot(page, info, "waiting-in-line", page.locator("body"));
   await post(page.request, "/api/session/finish", { booth, session });
 });

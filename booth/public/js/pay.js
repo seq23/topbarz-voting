@@ -42,7 +42,7 @@ function ask() {
     h("p", { class: "door-line" }, `This screen clears in ${WARN_SECONDS} seconds.`),
     h("button", { class: "btn btn-huge", type: "button" }, "Yes, keep going"));
   document.body.append(stillThere); // beside the page, not in it: a code screen redraws itself while the line moves
-  stillThere.showModal();
+  stillThere.show();
 }
 function leave() {
   clearTimeout(idle);

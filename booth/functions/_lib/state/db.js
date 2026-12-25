@@ -6,7 +6,7 @@ import { scopedDb } from "../core/db.js";
 const NOT_TEST = "b.name NOT GLOB 'TEST *' AND v.name NOT GLOB 'TEST *'";
 
 export async function firstBoothSlug(env) {
-  const row = await env.DB.prepare(`SELECT b.slug FROM booths b JOIN venues v ON v.id = b.venue_id WHERE b.active = 1 AND ${NOT_TEST} ORDER BY b.is_sample ASC, b.created_at ASC, b.slug ASC LIMIT 1`).first();
+  const row = await env.DB.prepare(`SELECT slug FROM booths WHERE active = 1 ORDER BY is_sample ASC, created_at ASC, slug ASC LIMIT 1`).first();
   return row ? row.slug : null;
 }
 

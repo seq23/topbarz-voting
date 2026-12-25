@@ -43,6 +43,54 @@ test("the booth iPad forgets a half-filled form a minute after the last touch", 
   await expect(page.getByLabel("Email")).toHaveValue("");
 });
 
+const panel = (page, name) => page.getByRole("dialog", { name });
+
+test("the booth iPad reads the Terms, Refunds and Privacy on the same page, and waits while they are open", async ({ page, context }, info) => {
+  await payHere(page);
+  await page.getByLabel("First name").fill("Dee");
+  let tabs = 0;
+  context.on("page", () => { tabs += 1; });
+  const at = page.url();
+  for (const [link, heading] of [["Terms", /Terms/], ["Refunds", /Refund/], ["Privacy", /Privacy/]]) {
+    await page.locator("[data-policies]").getByRole("link", { name: link }).click();
+    await expect(panel(page, link).getByRole("heading", { name: heading })).toBeVisible();
+    await expect(panel(page, link).getByRole("link")).toHaveCount(0);
+    await expect(panel(page, link).getByRole("button", { name: "Close" })).toBeInViewport();
+    if (link === "Terms") await pictures(page, info, "terms-panel");
+    await panel(page, link).getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  expect(tabs).toBe(0);
+  expect(page.url()).toBe(at);
+  await page.locator("[data-policies]").getByRole("link", { name: "Terms" }).click();
+  await page.clock.fastForward(100_000); // past the minute: still reading, and nothing asks
+  await expect(panel(page, "Terms")).toBeVisible();
+  await expect(asked(page)).toHaveCount(0);
+  await panel(page, "Terms").getByRole("button", { name: "Close" }).click();
+  await page.clock.fastForward(40_000);
+  await expect(page.getByLabel("First name")).toHaveValue("Dee");
+  await page.clock.fastForward(6_000); // closing started the usual wait again
+  await expect(asked(page)).toBeVisible();
+  await page.getByRole("button", { name: "Yes, keep going" }).click();
+  // Left open and walked away from: it closes by itself, asks, and clears.
+  await page.locator("[data-policies]").getByRole("link", { name: "Terms" }).click();
+  await page.clock.fastForward(301_000);
+  await expect(panel(page, "Terms")).toHaveCount(0);
+  await page.clock.fastForward(46_000);
+  await expect(asked(page)).toBeVisible();
+  await page.clock.fastForward(16_000);
+  await expect(page).toHaveURL(door);
+});
+
+test("a panel that cannot load says so, and Close still works", async ({ page }) => {
+  await payHere(page);
+  await page.route("**/terms", (route) => route.abort());
+  await page.locator("[data-policies]").getByRole("link", { name: "Terms" }).click();
+  await expect(panel(page, "Terms").getByRole("alert")).toHaveText("This did not open. Tap Close and try again.");
+  await panel(page, "Terms").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 const asked = (page) => page.getByRole("alertdialog", { name: "Still there?" });
 
 test("the booth iPad asks before it forgets, and a tap keeps everything", async ({ page }, info) => {

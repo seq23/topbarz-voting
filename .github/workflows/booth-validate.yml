@@ -58,9 +58,9 @@ jobs:
       - name: Migrate and seed the local database (placeholder sample bar, one test beat, short takes)
         run: npm run -s e2e:prepare
       - name: Browsers
-        # A stuck download once ate the whole job: 4 minutes a try, two tries.
-        timeout-minutes: 9
-        run: timeout -k 10 4m npx playwright install --with-deps chromium webkit || timeout -k 10 4m npx playwright install --with-deps chromium webkit
+        # Waits for apt's lock and never kills apt from outside: see the script. The step's limit is what bounds it.
+        timeout-minutes: 15
+        run: bash scripts/ci-browsers.sh chromium webkit
       - name: Journeys (gate, pay, door, record, song link, bar, headquarters)
         run: npm run test:e2e
         env:
@@ -91,9 +91,9 @@ jobs:
       - name: Migrate and seed the local database
         run: npm run -s e2e:prepare
       - name: Browsers
-        # A stuck download once ate the whole job: 4 minutes a try, two tries.
-        timeout-minutes: 9
-        run: timeout -k 10 4m npx playwright install --with-deps chromium webkit || timeout -k 10 4m npx playwright install --with-deps chromium webkit
+        # Waits for apt's lock and never kills apt from outside: see the script. The step's limit is what bounds it.
+        timeout-minutes: 15
+        run: bash scripts/ci-browsers.sh chromium webkit
       - name: Walk
         run: npm run test:walk
       - name: Build the filmstrip

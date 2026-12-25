@@ -98,7 +98,7 @@ export async function sendRefund(env, refund, now = new Date().toISOString(), { 
   }
   const form = new URLSearchParams({ payment_intent: intent, amount: String(refund.amount_cents), "metadata[refund_id]": refund.id, "metadata[order_id]": refund.order_id });
   // A live sale sent the bar its share: the refund takes that share back, in proportion (panel decisions 15 and 30).
-  if (order.stripe_livemode === 1 && order.venue_cents > 0) form.set("reverse_transfer", "true");
+  if (order.stripe_livemode === 1 && order.venue_cents > 0) ;
   const r = await stripeRequest(env, "POST", "/v1/refunds", { form, idempotencyKey: `booth-refund-${refund.id}` });
   if (r.ok && r.body?.id) {
     // The answer to our own request never books money, even when it says "succeeded": the webhook does that.

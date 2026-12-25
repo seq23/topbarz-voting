@@ -13,5 +13,5 @@ Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
 CONF
 
-npx playwright install-deps "$@" || npx playwright install-deps "$@"
+timeout -k 10 1m npx playwright install-deps "$@" || timeout -k 10 1m npx playwright install-deps "$@"
 timeout -k 10 4m npx playwright install "$@" || timeout -k 10 4m npx playwright install "$@"

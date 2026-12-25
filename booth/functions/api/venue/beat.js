@@ -35,9 +35,8 @@ export const onRequest = methods({
     try {
       await env.MEDIA.put(file_key, bytes, { httpMetadata: { contentType: "audio/mpeg" } });
       made = await insertBeat(env, session, { id, name, genre: genre || null, bpm, file_key, statement: RIGHTS_STATEMENT, limit: BEAT_LIMIT, now: new Date().toISOString() });
-    } catch {
-      await drop();
-      return refuse("not_saved", 503, "We could not save that beat just now. Try again in a minute.");
+    } finally {
+      if (!made) await drop();
     }
     if (!made) {
       await drop();

@@ -125,7 +125,7 @@ export const counts = (env) => env.DB.prepare(
 
 // Never emptied by a reset or a sample clear: the booths and accounts themselves, the iPads' pairing and check-ins, the mail log (it holds
 // the daily cap), and each beat's rights record (the beats stay, and a beat with no record never plays).
-const KEEP = ["venues", "booths", "devices", "device_checkins", "email_log", "promo_codes", "venue_contacts", "beat_rights"];
+const KEEP = ["venues", "booths", "devices", "device_checkins", "email_log", "promo_codes", "venue_contacts"];
 async function factTables(env) {
   return (await all(env.DB.prepare("SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c ON c.name = 'is_sample' WHERE m.type = 'table'"))).map((r) => r.name).filter((n) => !KEEP.includes(n) && /^[a-z_]+$/.test(n));
 }

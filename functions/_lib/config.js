@@ -56,18 +56,19 @@ export const GIPHY = { budgetPerHour: 90, searchTtl: 30 * 60, trendingTtl: 60 * 
 
 // Email verification (the 6-digit code; functions/_lib/verify.js). Codes go out through Cloudflare
 // Email Service first (workers/topbarz-mailer, sending domain mail.joinwestpeek.com) and Resend
-// second. Voting sends AT MOST 900 code emails in any rolling 24 hours: production 850, preview
-// 50 (23 Dec 2026, Sequoia: "we need to increase it significantly so it doesnt run out"; 900 fits the
-// account's 1,000 a day read 24 Dec 2026, leaving 100 for the other business; goes to 2,100 once it reads 2,500). The old
+// second. Voting sends AT MOST 1,800 code emails in any rolling 24 hours: production 1,750, preview
+// 50 (23 Dec 2026, Sequoia: "we need to increase it significantly so it doesnt run out"). The old
 // 75 was Resend's free 100 a day less the other senders; it ran out on the holiday vote's first
-// afternoon (13 Dec 2026). The Cloudflare account's own daily quota is shared with the other
-// business's mail and must stay above this number: the account must read at least 1,000 a day (2,500 before raising to 2,100) at
+// afternoon (13 Dec 2026). The Cloudflare account's own daily quota read 2,000 on 26 Dec 2026 and is
+// shared with the account's other senders, whose busiest 24 hours in the 30 days before was 13
+// emails: the 200 above this number is theirs. The account must read at least 2,000 a day at
 // GET /accounts/{id}/email/sending/limits (RUNBOOK, "Sender and spam"; tests/verify.test.mjs pins
-// the number, not the account). THE ONE PLACE that number is written. Times are seconds unless named ms.
+// the number, not the account). Cost: 1,800 every day for 30 days is past the owner's $10 a month
+// (RUNBOOK, "The budget"). THE ONE PLACE that number is set. Times are seconds unless named ms.
 export const VERIFICATION = {
-  dailySendBudget: 900,
-  previewSendShare: 50, // of the 900: what staging / preview may send (voter AND team codes; 5 ran out on one partner
-  // signing in on his devices, 17 Nov 2026). Production gets the rest (850).
+  dailySendBudget: 1800,
+  previewSendShare: 50, // of the 1,800: what staging / preview may send (voter AND team codes; 5 ran out on one partner
+  // signing in on his devices, 17 Nov 2026). Production gets the rest (1,750).
   // Of each environment's share, the last few are kept for the team's sign-in codes (/team): the
   // voters' codes stop this many short, so testing or running the vote can never lock the team out
   // (Scooter, 18 Nov 2026: "look at the code-sending on the preview ... so I can get back in").

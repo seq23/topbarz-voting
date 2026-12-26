@@ -54,13 +54,16 @@ async function verified(mail, email, extra = {}) {
   return { token: v.body.token, code };
 }
 
-test("the numbers are the owner's: 900 emails a day (production 850), 10 minutes, 5 tries, 60 s, 3 an hour", () => {
-  assert.equal(VERIFICATION.dailySendBudget, 900);
-  assert.ok(VERIFICATION.dailySendBudget >= 850 + 50, "production keeps at least 850 a day (Sequoia, 23 Dec 2026: raise it significantly)");
-  // Production and staging count in separate databases: their shares add up to the 50, never more.
+test("the numbers are the owner's: 1,800 emails a day (production 1,750), 10 minutes, 5 tries, 60 s, 3 an hour", () => {
+  // Sequoia, 23 Dec 2026: raise it significantly. The account read 2,000 a day on 26 Dec 2026 and is shared.
+  assert.equal(VERIFICATION.dailySendBudget, 1800);
+  // Production and staging count in separate databases: their shares add up to the budget, never more.
   const production = sendBudget({ APP_ENV: "production" }), preview = sendBudget({ APP_ENV: "preview" });
-  assert.deepEqual([production, preview], [850, 50]);
+  assert.deepEqual([production, preview], [1750, 50]);
   assert.equal(production + preview, VERIFICATION.dailySendBudget);
+  // The last 25 of each share are the team's: the voters' codes stop short of them.
+  assert.equal(VERIFICATION.teamReserve, 25);
+  assert.deepEqual([voterSendBudget({ APP_ENV: "production" }), voterSendBudget({ APP_ENV: "preview" })], [1725, 25]);
   assert.equal(sendBudget({}), production, "anything that is not preview gets production's share, never more");
   assert.equal(sendBudget(env), production);
   assert.equal(VERIFICATION.codeTtl, 600);
@@ -323,7 +326,7 @@ test("the daily budget (party off): the last email of the share goes out, then a
   assert.equal(await verifyVoterToken(env, res.body.token), r.id);
   assert.equal((await like(res.body.token)).status, 200, "the vote is not lost");
   assert.equal(mail.attempts.length, 1, "nothing is sent past the budget");
-  assert.equal(await sendsCounted(), share, "never more than its share of the 50 in 24 hours");
+  assert.equal(await sendsCounted(), share, "never more than the voters' part of its share in 24 hours");
 
   // A voter still waiting on a code is let in the same way, and can still verify with it later.
   const waiting = await gate("budget.last@example.com");

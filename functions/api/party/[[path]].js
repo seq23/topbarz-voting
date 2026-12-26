@@ -304,7 +304,7 @@ async function members(context, m, extra = {}) {
   return json({ members: rows.map((r) => ({ id: r.id, email: r.email, you: r.id === m.id, invited_at: r.invited_at ? new Date(r.invited_at * 1000).toISOString() : null })), ...extra });
 }
 // The invitation (Sequoia, 9 Dec 2026): one email with the link and a sign-in code, from the vote's own
-// sender, counted in the same 50-a-day budget as every code (functions/_lib/team.js takeTeamSlot).
+// sender, counted in the same daily budget as every code (functions/_lib/team.js takeTeamSlot).
 // Never a reason to refuse the add: a spent budget, a code sent under a minute ago or the mail
 // service down leaves the member added and says so, with the link to share by hand.
 async function invite(context, target, m) {

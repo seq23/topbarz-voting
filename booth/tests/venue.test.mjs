@@ -8,7 +8,7 @@ import { BAR, OTHER, OWNER, account, as, entry, insert, order, song } from "./ve
 import { boothStatus, busiestHours, feedLine } from "../functions/_lib/venue/report.js";
 import { nextMonday, parseWall, periodStarts, wallToUtc } from "../functions/_lib/venue/zone.js";
 import { salesSince } from "../functions/_lib/venue/db.js";
-import { ago, busiestLine, dollarsToCents, timeLeft } from "../public/js/venue-format.js";
+import { ago, busiestLine, clockLabel, dollarsToCents, timeLeft, typedWhen } from "../public/js/venue-format.js";
 
 const NY = "America/New_York";
 async function withBar(fn, extra) {
@@ -228,9 +228,17 @@ test("status: never 'open' for a booth nobody has heard from; a closed page or s
   assert.equal(st(null), "unknown");
   assert.equal(st({ kind: "heartbeat", created_at: at(10) }), "up");
   assert.equal(st({ kind: "heartbeat", created_at: at(60) }), "down");
-  assert.equal(st({ kind: "closing", created_at: at(1) }), "down");
-  assert.equal(st({ kind: "closing", created_at: at(1) }, true), "down", "down is said even when sales are paused");
+  assert.equal(st({ kind: "closing", created_at: at(59) }), "up", "a goodbye counts once it has stayed closed");
+  assert.equal(st({ kind: "closing", created_at: at(60) }), "down");
+  assert.equal(st({ kind: "closing", created_at: at(60) }, true), "down", "down is said even when sales are paused");
+  assert.equal(boothStatus({ last: { kind: "heartbeat", created_at: at(300) }, limitSeconds: 900, now }).text, "Selling, but the iPad has been quiet for a few minutes");
   assert.equal(st({ kind: "heartbeat", created_at: at(1) }, true), "paused");
+  // 25 Dec 2026: the door said closed while the owner's page said "Open and checking in".
+  const shut = (why, s = 10) => boothStatus({ last: { kind: "heartbeat", created_at: at(s) }, limitSeconds: 60, now, shut: why });
+  assert.match(shut("closed").text, /^Not selling: closed by your opening hours/);
+  assert.match(shut("no_beats").text, /^Not selling: no beats/);
+  assert.equal(shut(null).text, "Open and checking in");
+  assert.equal(shut("closed", 60).state, "down", "a silent iPad is still Down after closing");
 });
 
 // The door screen and the pay page arrive with P1. Until its route is in this tree there is no door to ask, and this says so by name.
@@ -309,4 +317,10 @@ test("page helpers: dollars, hours, time left", () => {
   assert.equal(timeLeft("2026-12-23T01:30:00Z", "2026-12-23T00:00:00Z"), "1 h 30 min left");
   assert.equal(timeLeft("2026-12-23T00:00:00Z", "2026-12-23T00:00:00Z"), "Ended");
   assert.equal(ago("2026-12-23T00:00:00Z", "2026-12-23T00:00:03Z"), "just now");
+});
+
+test("times read the way a bar says them", () => {
+  assert.deepEqual(["00:00", "09:05", "12:00", "17:00", "23:59"].map(clockLabel), ["12:00 AM", "9:05 AM", "12:00 PM", "5:00 PM", "11:59 PM"]);
+  assert.equal(typedWhen("2026-12-26T14:00"), "Sat, Dec 26 at 2:00 PM");
+  assert.equal(typedWhen("2027-01-01T00:30"), "Fri, Jan 1 at 12:30 AM");
 });

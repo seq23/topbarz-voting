@@ -52,11 +52,12 @@ export function ask({ title, text, yes, choices, input, value = "" }) {
   });
 }
 // Sends it; a "are you sure" answer from the server becomes a question, and Yes sends it again confirmed.
-export async function act(path, body) {
+// `shown(answer)` returns true when the form has put the words beside its own box; everything else is a toast.
+export async function act(path, body, shown) {
   let r = await post(path, body);
   if (["confirm_first", "someone_inside"].includes(r.error) && !body.confirmed && (await ask({ title: r.error === "someone_inside" ? "Someone is in the booth" : "Are you sure?", text: r.message, yes: "Yes, do it" }))) r = await post(path, { ...body, confirmed: true });
   else if (["confirm_first", "someone_inside"].includes(r.error)) return r;
-  toast(r.message || (r.status === 0 ? "No internet. Nothing was sent." : r.ok ? "Done." : "That did not work. Try again."), !r.ok);
+  if (!shown?.(r)) toast(r.message || (r.status === 0 ? "No internet. Nothing was sent." : r.ok ? "Done." : "That did not work. Try again."), !r.ok);
   return r;
 }
 export async function load(path) {

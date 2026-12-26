@@ -5,14 +5,25 @@ import { stopSales } from "./_lib/live/gate.js";
 import { ACCT_COOKIE, PASS_COOKIE, PASS_SECONDS, authenticate, decide, normalizePath, policyFor } from "./_lib/core/auth.js";
 import { checkGuard, isLive, STOPS } from "./_lib/core/guard.js";
 import { NOINDEX, cookieHeader, isApiPath, json, redirect, stopResponse } from "./_lib/core/http.js";
+import { page, testLabel } from "./_lib/core/page.js";
 
-const page = (title, body, status) =>
-  new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${title}</title>` +
-      `<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;background:#111;color:#f4f4f4;text-align:center;padding:24px}@media(prefers-color-scheme:light){body{background:#fafafa;color:#161616}}h1{font-size:2rem;margin:0 0 8px}p{margin:0;opacity:.8}</style></head>` +
-      `<body><main><h1>${title}</h1><p>${body}</p></main></body></html>`,
-    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": NOINDEX } },
-  );
+// A guest holds a link or a code from the booth, never the booth password. A guest page that will not open says what to do next
+// (it never sends them to the staff password), by what the address was for: b = paying, s = a song, c = a vote.
+const GUEST = {
+  b: ["Scan the code again", "This payment page has run out, or the address is not complete. Scan the code on the booth screen again, or ask the bar staff. If you already paid, tell the bar staff before you pay again."],
+  s: ["This link does not open", "A song opens only with its full private link, and links run out. Open the full link you were given again. If it still will not open, tap \u201cLost your song?\u201d below."],
+  c: ["Scan the code again", "This voting page has run out, or the address is not complete. Scan the code on the booth screen again, or ask the bar staff."],
+};
+const GUEST_REFUSAL = "This link or code has run out. Scan the code on the booth screen again, or ask the bar staff.";
+// Said on the song page, where neither a booth code nor the bar staff can bring a song back.
+const SONG_REFUSAL = "This song link has run out, or it is not complete. Open the full link you were given again.";
+
+// The staff still have their way in, one quiet link below: signing in is the same page and the same password as before.
+const guestPage = (env, scope, status, next) =>
+  page(GUEST[scope][0], GUEST[scope][1], status, {
+    label: testLabel(env),
+    after: `${scope === "s" ? '<a href="/lost">Lost your song?</a> ' : ""}<a href="/login?next=${next}">Booth staff: sign in</a>`,
+  });
 
 const withNoindex = (res) => {
   const out = new Response(res.body, res);
@@ -58,11 +69,18 @@ export async function onRequest(context) {
 
   if (!verdict.allow) {
     if (verdict.action === "unconfigured") return stopResponse(verdict.stop, 503, "the door is not set up yet");
-    if (api) return stopResponse(verdict.stop, verdict.action === "deny" ? 403 : 401, verdict.action === "deny" ? "not allowed" : "sign in first");
-    if (verdict.action === "deny") return page("Not allowed", "This link or account cannot open this page.", 403);
+    const status = verdict.action === "deny" ? 403 : 401;
+    // The pages a guest has open call these routes: a refusal there is read by a guest, so it says what a guest can do.
+    if (api) return stopResponse(verdict.stop, status, verdict.action === "deny" ? "not allowed" : policy.who === "api_shared" ? GUEST_REFUSAL : "sign in first");
     const back = new URL(url);
     back.searchParams.delete("pass"); // a pass that failed is never copied into the sign-in address
     const next = encodeURIComponent(back.pathname + back.search);
+    if (policy.who === "pass_page" && (request.method === "GET" || request.method === "HEAD")) {
+      // The song page asks for its song's details by script: that answer is read as data, not as a page.
+      if (path.endsWith("/info")) return stopResponse(verdict.stop, status, SONG_REFUSAL);
+      return guestPage(env, policy.scope, status, next);
+    }
+    if (verdict.action === "deny") return page("Not allowed", "This link or account cannot open this page.", 403);
     return redirect(`/login?next=${next}${verdict.action === "account" ? "&step=account" : ""}`);
   }
 
@@ -80,5 +98,7 @@ export async function onRequest(context) {
   }
 
   const res = await context.next();
+  // Nothing answers this address: public/404.html is for a person; an API caller still gets data.
+  if (api && res.status === 404 && (res.headers.get("content-type") || "").startsWith("text/html")) return json({ ok: false, error: "not_found" }, 404);
   return withNoindex(isLive(env) ? await markLive(res) : res);
 }

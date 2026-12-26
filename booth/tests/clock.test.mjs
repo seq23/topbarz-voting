@@ -24,6 +24,8 @@ test.beforeEach(async () => {
   await pad.beat();
   await hours(); // open round the clock, so an outage here is always worth an email
 });
+// The page was closed and is still closed two minutes later: only then is the booth down.
+const left = async () => { await pad.close(); await age(env, "device_checkins", ["created_at"], 130); };
 // No days = this bar never set any hours.
 const hours = (days = [0, 1, 2, 3, 4, 5, 6], open = "00:00", close = "00:00") => env.DB.batch([
   env.DB.prepare("DELETE FROM venue_hours WHERE venue_id = 'venue-sample-bar'"),
@@ -41,7 +43,7 @@ const subjects = () => mails.map((m) => m.subject);
 test("with nobody looking: one down alert, sales refused, then one all-clear and sales back", async () => {
   assert.equal((await tick()).status, 200);
   assert.deepEqual(subjects(), [], "a good booth sends nothing");
-  await pad.close();
+  await left();
   await tick();
   await tick();
   assert.equal(await count(env, "booth_outages", "closed_at IS NULL"), 1);
@@ -62,7 +64,7 @@ test("headquarters owners and support and this bar's own people are told; viewer
   const other = await env.DB.prepare("SELECT id FROM venues WHERE id != 'venue-sample-bar' LIMIT 1").first();
   assert.ok(other, "the seed has a second venue");
   await env.DB.prepare("INSERT INTO accounts (id, email, name, role, venue_id, pw_hash, pw_salt, pw_iterations, active, created_at) VALUES ('elsewhere', 'elsewhere@booth.invalid', 'elsewhere', 'venue_owner', ?1, 'x', 'x', 1, 1, '2026-01-01T00:00:00.000Z')").bind(other.id).run();
-  await pad.close();
+  await left();
   await tick();
   const told = (await env.DB.prepare("SELECT a.role, a.venue_id FROM alert_emails e JOIN accounts a ON a.id = e.account_id WHERE e.kind = 'down'").all()).results;
   const due = await count(env, "accounts", "active = 1 AND (role IN ('hq_owner','hq_support') OR (venue_id = 'venue-sample-bar' AND role IN ('venue_owner','venue_manager')))");
@@ -76,7 +78,7 @@ test("headquarters owners and support and this bar's own people are told; viewer
 
 test("a send that fails is shown as failed, tried again by the clock, and goes out once", async () => {
   mailStatus = 500;
-  await pad.close();
+  await left();
   await tick();
   const failed = (await staff.owner.get("/api/admin/booth?slug=sample")).body.alerts.find((a) => a.name === "hq_owner");
   assert.deepEqual([failed.status, failed.retry], ["failed", true]);
@@ -88,7 +90,7 @@ test("a send that fails is shown as failed, tried again by the clock, and goes o
 });
 
 test("two runs at the same moment open one outage and send one email", async () => {
-  await pad.close();
+  await left();
   await Promise.all([tick(), tick(), staff.owner.get("/api/admin/overview")]);
   assert.equal(await count(env, "booth_outages"), 1);
   assert.equal(subjects().length, 1);
@@ -96,7 +98,7 @@ test("two runs at the same moment open one outage and send one email", async () 
 
 test("two runs that both read the same waiting alert send it once", async () => {
   mailStatus = 500;
-  await pad.close();
+  await left();
   await tick();
   mailStatus = 200;
   await Promise.all([sendDue(env), sendDue(env)]); // both read the list before either has claimed a row
@@ -125,7 +127,7 @@ test("the admin page says when the clock last ran, and says so when it never did
 });
 
 test("a booth that cannot be checked makes the run a failure by name, never a quiet success", async () => {
-  await pad.close();
+  await left();
   const broken = { ...env, DB: { prepare: (sql) => { if (sql.includes("booth_outages (id")) throw new Error("storage is down"); return env.DB.prepare(sql); }, batch: (s) => env.DB.batch(s) } };
   const res = await tick(broken);
   assert.equal(res.status, 500);
@@ -136,7 +138,7 @@ test("a booth that cannot be checked makes the run a failure by name, never a qu
 
 test("a page closed by hand at a bar with no hours emails nobody until it has stayed closed a whole day", async () => {
   await hours([]);
-  await pad.close();
+  await left();
   await tick();
   assert.equal(await count(env, "booth_outages", "closed_at IS NULL"), 1, "still recorded and still refusing sales");
   await hoursLater("device_checkins", ["created_at"], 23);
@@ -151,7 +153,7 @@ test("a page closed by hand at a bar with no hours emails nobody until it has st
 
 test("outside the bar's hours nothing is emailed, and the same outage is reported once when the bar is open", async () => {
   await closedToday();
-  await age(env, "device_checkins", ["created_at"], 600);
+  await age(env, "device_checkins", ["created_at"], 1200);
   await tick();
   assert.equal(await count(env, "booth_outages"), 1);
   assert.deepEqual(subjects(), []);
@@ -164,7 +166,7 @@ test("outside the bar's hours nothing is emailed, and the same outage is reporte
 
 test("a booth that comes back says nothing when nobody was told it was down", async () => {
   await closedToday();
-  await pad.close();
+  await left();
   await tick();
   await pad.beat({ page: "p2" });
   await tick();
@@ -178,7 +180,7 @@ test("a booth that comes back says nothing when nobody was told it was down", as
 
 test("a down email that failed for a whole day is never followed by a lone all-clear", async () => {
   mailStatus = 500;
-  await pad.close();
+  await left();
   await tick();
   await hoursLater("alert_emails", ["created_at", "tried_at"], 25);
   mailStatus = 200;
@@ -190,7 +192,7 @@ test("a down email that failed for a whole day is never followed by a lone all-c
 
 test("a down email that only goes out after the booth is back says so, with no second email", async () => {
   mailStatus = 500;
-  await pad.close();
+  await left();
   await tick();
   await pad.beat({ page: "p2" });
   mailStatus = 200;

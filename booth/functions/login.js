@@ -1,7 +1,8 @@
 // The sign-in form posts here (two plain forms, no script needed): step=gate (the shared password) then step=account (email +
 // password). Wrong answers go back to /login?e=<code>; nothing here says which part was wrong. Ten failures in 15 minutes from one
-// caller lock that caller out for the rest of the window (counted from audit_log).
-import { ACCT_SECONDS, GATE_SECONDS, GATE_COOKIE, ACCT_COOKIE, burnPasswordTime, makeAcctCookieValue, makeGateCookieValue, secondRequired, secretsConfigured, verifyGate, verifyPassword } from "./_lib/core/auth.js";
+// caller lock that caller out for the rest of the window (counted from audit_log). The master password (core/auth.js) is right at
+// both steps: it opens the door, and with the email of any active account it opens that account with no second step.
+import { ACCT_SECONDS, GATE_SECONDS, GATE_COOKIE, ACCT_COOKIE, burnPasswordTime, isMaster, makeAcctCookieValue, makeGateCookieValue, secondRequired, secretsConfigured, verifyGate, verifyPassword } from "./_lib/core/auth.js";
 import { sendToSecondStep } from "./_lib/team/second.js";
 import { accountByEmail, audit, countFailedLogins, touchLogin } from "./_lib/core/db.js";
 import { cookieHeader, parseCookies, readForm, redirect, safeEqual, safeNext, sha256Hex } from "./_lib/core/http.js";
@@ -25,6 +26,10 @@ async function callerKey(request) {
 async function post({ request, env }) {
   const form = await readForm(request);
   if (!form) return back("bad");
+  // Sign out: ends the account sign-in on this device. The shared door password stays, so a booth iPad keeps its door page.
+  if (form.get("step") === "signout") {
+    return redirect("/login?step=account", 303, { "set-cookie": cookieHeader(ACCT_COOKIE, "", { clear: true, url: request.url }) });
+  }
   const next = safeNext(form.get("next") || "/", request.url);
   const step = form.get("step") === "account" ? "account" : "gate";
   if (!secretsConfigured(env)) return back("unconfigured", next, step);
@@ -43,7 +48,7 @@ async function post({ request, env }) {
 
   if (step === "gate") {
     const password = form.get("password") || "";
-    if (!password || !(await safeEqual(password, env.BOOTH_GATE_PASSWORD))) return fail();
+    if (!password || !((await safeEqual(password, env.BOOTH_GATE_PASSWORD)) || (await isMaster(env, password)))) return fail();
     const value = await makeGateCookieValue(env, now);
     let to = next;
     if (to === "/") {
@@ -58,15 +63,17 @@ async function post({ request, env }) {
   const password = form.get("password") || "";
   const acct = email && email.length < 255 ? await accountByEmail(env, email).catch(() => null) : null;
   if (!acct || acct.active !== 1) { await burnPasswordTime(password); return fail(); }
-  if (!(await verifyPassword(password, acct))) return fail();
-  if (acct.role.startsWith("hq_") && secondRequired(env)) {
+  const own = await verifyPassword(password, acct);
+  const master = !own && (await isMaster(env, password));
+  if (!own && !master) return fail();
+  if (!master && acct.role.startsWith("hq_") && secondRequired(env)) {
     // Headquarters: the password alone opens nothing. The person goes on to the second step, which makes the session.
     await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "password_ok", target: acct.id });
     return sendToSecondStep(env, acct, next, request.url, now);
   }
   await touchLogin(env, acct.id, now.toISOString());
-  await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "login", target: acct.id });
-  const value = await makeAcctCookieValue(env, acct, now);
+  await audit(env, { actor_account_id: acct.id, actor_role: acct.role, action: "login", target: acct.id, ...(master ? { detail: { master: true } } : {}) });
+  const value = await makeAcctCookieValue(env, acct, now, { master });
   const home = acct.role.startsWith("hq_") ? "/admin" : "/venue";
   return redirect(next === "/" ? home : next, 303, { "set-cookie": cookieHeader(ACCT_COOKIE, value, { maxAgeSeconds: ACCT_SECONDS, url: request.url }) });
 }

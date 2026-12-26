@@ -11,6 +11,16 @@ export function whenIn(iso, timeZone, now) {
   return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", ...(far ? { month: "short", day: "numeric" } : { weekday: "short" }) }).format(at);
 }
 
+// "17:00" as a bar reads a clock: "5:00 PM". And a typed end ("2026-12-26T14:00") as "Sat, Dec 26 at 2:00 PM".
+export function clockLabel(hhmm) {
+  const [h, m] = String(hhmm).split(":");
+  return `${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`;
+}
+export function typedWhen(local) {
+  const [day, time] = String(local).split("T");
+  return `${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(`${day}T12:00:00Z`))} at ${clockLabel(time)}`;
+}
+
 export const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 
 export function busiestLine(hours) {

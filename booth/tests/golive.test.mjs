@@ -132,6 +132,14 @@ test("blank opening hours are a red row, and real money cannot be turned on", ()
   assert.equal((await switchState(env)).state, "off");
 }));
 
+test("the master password is taken where the owner's own is, and still needs the bar's name", () => liveBar(async ({ env, owner }) => {
+  POLICY.draft = false;
+  env.BOOTH_MASTER_PASSWORD = "test-master-value";
+  const name = (await owner.get()).body.venues[0].name;
+  assert.equal((await owner.post({ action: "turn_on", password: "test-master-value", venue_name: `${name} x` })).body.error, "name_mismatch");
+  assert.equal((await owner.post({ action: "turn_on", password: "test-master-value", venue_name: name })).body.ok, true);
+}));
+
 test("turning on is the owner's own step: the password again and the bar's name", () => liveBar(async ({ env, owner }) => {
   POLICY.draft = false;
   const page = await owner.get();

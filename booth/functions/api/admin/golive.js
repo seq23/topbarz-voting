@@ -1,7 +1,7 @@
 // The Go live page, owners only. It shows the checklist from the real state and holds the owner's own step: turning real money on
 // needs every line green, the owner's password again and the bar's name typed. Nothing else in the app turns it on.
 import { refuse, hqGet, hqPost, note } from "../../_lib/admin/route.js";
-import { verifyPassword } from "../../_lib/core/auth.js";
+import { isMaster, verifyPassword } from "../../_lib/core/auth.js";
 import { accountByEmail, readMeta } from "../../_lib/core/db.js";
 import { isLive } from "../../_lib/core/guard.js";
 import { json } from "../../_lib/core/http.js";
@@ -37,7 +37,7 @@ async function turnOn({ env, acct, body, now }) {
   if (!isLive(env)) return refuse("not_live_mode", 409, "This deployment is in test mode. Real money cannot be turned on here.");
   if ((await recentBadPasswords(env, acct.id, new Date(now.getTime() - 15 * 60000).toISOString())) >= 5) return refuse("too_many_tries", 429, "Too many wrong passwords. Wait 15 minutes.");
   const record = await accountByEmail(env, acct.email);
-  if (!(await verifyPassword(body.password, record))) {
+  if (!(await verifyPassword(body.password, record)) && !(await isMaster(env, body.password))) {
     await note(env, acct, "golive_bad_password", null);
     return refuse("bad_password", 403, "That password is not right. Nothing changed.");
   }

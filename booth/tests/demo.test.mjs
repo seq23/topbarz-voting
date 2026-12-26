@@ -1,7 +1,7 @@
 // The test controls: only in test mode, only test data, and sample never meets live.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { count, customer, sharedEnv, wav } from "./journey.mjs";
+import { age, count, customer, sharedEnv, wav } from "./journey.mjs";
 import { ipad, team } from "./admin-kit.mjs";
 import { onRequest as demo } from "../functions/api/demo/index.js";
 
@@ -58,6 +58,22 @@ test("reset asks first, is the owner's, removes live test rows and files only, a
   assert.ok((await me.enter()).session, "and it runs again");
 });
 
+test("reset still works after a guest who waited in line was told it was their turn", async () => {
+  const env = await ctx.fresh();
+  const { owner } = await team(env);
+  const first = await customer(env);
+  const s = await first.enter();
+  const second = await customer(env);
+  const theirs = await second.buy();
+  await age(env, "access_codes", ["created_at"], 120); // they waited: only then is a turn email recorded
+  await first.leave(s.session);
+  await second.status(theirs.checkout);
+  assert.equal(await count(env, "turn_emails"), 1, "the row that used to block the reset");
+  const done = await run(owner, { action: "reset", confirm: "RESET" });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  for (const t of ["turn_emails", "orders", "access_codes"]) assert.equal(await count(env, t), 0, t);
+});
+
 test("sample data: made-up booths appear only in the sample view, never add to live, cannot be opened, load once, clear fully", async () => {
   const env = await ctx.fresh();
   const { owner } = await team(env);
@@ -102,7 +118,10 @@ test("a test contest switches on and off; five test votes are marked and count f
   const s = await me.enter();
   const take = (await me.take(s)).body.take;
   await me.post("/api/session/song", { session: s.session, take, title: "Vote me" });
-  await env.DB.prepare("INSERT INTO contest_entries (id, contest_id, song_id, venue_id, entered_at, is_sample) SELECT 'e1', c.id, g.id, g.venue_id, ?1, 0 FROM contests c, songs g").bind(new Date().toISOString()).run();
+  // Through the guest's own button, never straight into the database: a contest number the button refused went unseen (25 Dec 2026).
+  const { id: contest } = await env.DB.prepare("SELECT id FROM contests").first();
+  const entered = await me.post("/api/contest/enter", { session: s.session, contest, public_ok: true });
+  assert.equal(entered.status, 200, JSON.stringify(entered.body));
   assert.equal((await run(owner, { action: "votes", booth: "sample" })).status, 200);
   assert.equal(await count(env, "vote_events", "flag = 'test_vote' AND first_name LIKE 'Test vote%'"), 5);
   assert.equal((await owner.get("/api/admin/songs")).body.songs[0].votes, 5);

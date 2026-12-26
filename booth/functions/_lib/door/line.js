@@ -12,10 +12,11 @@ import { isLive } from "../core/guard.js";
 import { saleStop } from "../live/gate.js";
 import { closeOutage, hoursOf, openOutage, openOutageOf, simsAt } from "../health/db.js";
 import { closesAt } from "../health/hours.js";
-import { reachability } from "../health/rules.js";
+import { QUIET_SECONDS, reachability } from "../health/rules.js";
 import { newId } from "../core/http.js";
 import { firstHoldTaken } from "../pay/db.js";
 import { closeStaleHolds } from "../pay/hold.js";
+import { venueBeats } from "../session/db.js";
 import { abandonSession, brokenTurns, claimTurnEmail, lastCheckin, lastEndedSession, liveCodes, moveCode, noteTurnEmail, pauseWaitingClocks, startTurn, turnEmailFacts } from "./db.js";
 import { claimRemedy } from "./remedy.js";
 
@@ -98,7 +99,7 @@ export async function settleBooth(env, booth, now = new Date()) {
 
   const inside = codes.find((c) => c.state === "door_opened" || c.state === "active") || null;
   let waiting = codes.filter((c) => c.state === "unused" && !c.skipped_at); // a guest who was not there waits outside the line
-  if (health.broken) {
+  if (health.stalled) {
     await pauseWaitingClocks(env, booth.id, iso, health.since);
     for (const c of waiting) if (c.expires_at && c.expires_at > health.since) Object.assign(c, { expires_at: null, turn_started_at: null });
   }
@@ -108,7 +109,7 @@ export async function settleBooth(env, booth, now = new Date()) {
       waiting = waiting.filter((w) => w !== c);
     }
   }
-  if (!health.broken && !inside && waiting[0] && !waiting[0].turn_started_at) {
+  if (!health.stalled && !inside && waiting[0] && !waiting[0].turn_started_at) {
     const minutes = await requireIntSetting(env, "access_code_minutes", scope);
     waiting[0].turn_started_at = iso;
     waiting[0].expires_at = plus(iso, minutes * 60);
@@ -126,17 +127,28 @@ export async function boothHealth(env, booth, now = new Date()) {
   let { state, why, reason } = reachability({ last, sims: sims.filter((s) => s !== "payment_failed"), limitSeconds, now });
   if (state === "up" && micBlocked(last.details)) [state, why, reason] = ["down", "mic", "The iPad is not allowed to use its microphone."];
   const broken = state === "down";
+  const stalled = broken || why === "quiet"; // no guest's clock runs while the iPad is not answering
   if (!broken && sims.includes("payment_failed")) ({ state, why, reason } = reachability({ last, sims, limitSeconds, now }));
   const since = why === "offline" || !last ? now.toISOString() : last.created_at;
-  const lasted = why !== "closed" || Date.parse(last.created_at) + limitSeconds * 1000 <= now.getTime();
-  return { state, why, reason, broken, since, lasted };
+  const lasted = why !== "closed" || Date.parse(last.created_at) + Math.min(QUIET_SECONDS, limitSeconds) * 1000 <= now.getTime(); // make-goods after 5 minutes closed
+  return { state, why, reason, broken, stalled, since, lasted };
 }
 
 // Can someone pay here right now? null = yes.
 export async function salesStop(env, booth, now = new Date()) {
   if ((await boothHealth(env, booth, now)).state === "down") return { error: "booth_down", message: "This booth is down right now, so we are not taking payments. Back soon." };
   if (booth.sales_paused) return { error: "sales_paused", message: "This booth is not selling sessions right now. Back soon." };
-  return isLive(env) ? saleStop(env, booth, { now }) : null;
+  if (isLive(env)) return saleStop(env, booth, { now }); // it asks for an approved beat too
+  // Nobody pays, or uses a free code, for a room with nothing to record over (25 Dec 2026: a test bar with no beats sold a session).
+  return (await venueBeats(env, booth.venue_id)).length ? null : { error: "no_beats", message: "This booth has no beats loaded yet, so we are not taking payments. Nothing was charged. Back soon." };
+}
+
+// What the door says in place of the price, so nobody scans or types their name to be told no: "closed", "no_beats" or null.
+// Reads only: the door asks every 2 seconds, and saleStop() can switch live sales off.
+export async function doorShut(env, booth, now = new Date()) {
+  const { timeZone, rows } = await hoursOf(env, booth.venue_id);
+  if (rows.length && closesAt(rows, timeZone, now) === null) return "closed";
+  return (await venueBeats(env, booth.venue_id)).length ? null : "no_beats";
 }
 
 // line_max is the most people a booth takes at once. Asked before anyone types a thing; the pay route takes the place itself.

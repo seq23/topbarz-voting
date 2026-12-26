@@ -8,6 +8,8 @@ import { EMAIL } from "../pay/quote.js";
 import { addLostCode, hasOrders, spendTry, useCode } from "./db.js";
 
 export const refuse = (error, status, message) => json({ ok: false, error, message }, status);
+// How long headquarters has to act on an ask to be deleted. The page says it to the person, so it is a promise.
+export const ASK_DAYS = 7;
 export const cleanEmail = (v) => {
   const e = String(v || "").trim().toLowerCase();
   return e.length <= 200 && EMAIL.test(e) ? e : null;

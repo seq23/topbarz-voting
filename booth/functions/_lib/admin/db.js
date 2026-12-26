@@ -171,6 +171,9 @@ export async function resetLive(env) {
   const tables = await factTables(env);
   await env.DB.batch([
     env.DB.prepare("PRAGMA defer_foreign_keys = ON"),
+    // The "your turn" email records carry no sample flag, so the list above misses them, and each one points at its order.
+    // Left behind, one is enough for the database to refuse the whole reset (FOREIGN KEY constraint failed). Before the orders go.
+    env.DB.prepare("DELETE FROM turn_emails WHERE order_id IN (SELECT id FROM orders WHERE is_sample = 0)"),
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE is_sample = 0`)),
     // A bar added by headquarters and not yet opened stays closed: only the seeded test booths are restarted.
     env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE sales_paused = 1 AND is_sample = 1"),

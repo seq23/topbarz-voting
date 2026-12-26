@@ -24,6 +24,49 @@ test("ROUTE_POLICY: every row is reachable and every sample path lands on the ro
   assert.equal(ROUTE_POLICY.at(-1).id, "default", "the last row is the gate-only default");
 });
 
+test("a guest link with no proof, a run-out pass or another thing's pass gets a plain guest page, never the staff password, and opens nothing", async () => {
+  const { env, dispose } = await makeEnv();
+  try {
+    const ran = await passCookie(env, { b: "sample" }, new Date(Date.now() - 3 * 3600 * 1000));
+    const other = await passCookie(env, { b: "sample-2" });
+    const cases = [
+      ["expired pay link", { path: `/pay/sample?pass=${encodeURIComponent(ran)}` }, 401, /Scan the code on the booth screen again/],
+      ["expired pay cookie", { path: "/pay/sample", cookies: { booth_pass: ran } }, 401, /If you already paid/],
+      ["song address typed with no pass", { path: `/s/${"0".repeat(64)}` }, 401, /full private link/],
+      ["song audio with no pass", { path: `/s/${"0".repeat(64)}/audio?download=1` }, 401, /full private link/],
+      ["vote page with no pass", { path: "/vote/abc" }, 401, /This voting page has run out/],
+      ["another booth's pass", { path: "/pay/sample", cookies: { booth_pass: other } }, 403, /Scan the code/],
+    ];
+    for (const [name, ask, status, says] of cases) {
+      const r = await send(env, ask);
+      assert.equal(r.status, status, name);
+      assert.equal(r.headers.get("location"), null, `${name}: not sent to sign-in`);
+      assert.match(r.headers.get("content-type"), /^text\/html/, name);
+      assert.match(r.text, says, name);
+      assert.match(r.text, /TEST MODE/, name);
+      assert.doesNotMatch(r.text, /password|<form|<input|<script|p1\./i, `${name}: no password box, nothing to run, no pass in the page`);
+      assert.match(r.text, /<a href="\/login\?next=[^"]*">Booth staff: sign in<\/a>/, `${name}: the staff's way in stays`);
+      assert.doesNotMatch(r.text, /pass=|pass%3D/i, `${name}: the failed pass is not carried to sign-in`);
+      assert.equal(r.headers.get("set-cookie"), null, name);
+    }
+    const info = await send(env, { path: `/s/${"0".repeat(64)}/info` });
+    assert.equal(info.status, 401);
+    assert.equal(info.body.message, "This song link has run out, or it is not complete. Open the full link you were given again.");
+    const dead = await send(env, { path: `/s/${"0".repeat(64)}` });
+    assert.match(dead.text, /<a href="\/lost">Lost your song\?<\/a>/, "a dead song link offers the way back");
+    assert.doesNotMatch(dead.text, /bar staff/, "the bar staff cannot fetch a song link");
+    for (const path of ["/pay/sample", "/vote/abc"]) assert.doesNotMatch((await send(env, { path })).text, /href="\/lost"/, path);
+    for (const path of ["/api/state?booth=sample", "/api/checkout/status?checkout=x"]) assert.match((await send(env, { path })).body.message, /Scan the code on the booth screen again/, path);
+    assert.equal((await send(env, { path: "/api/device/heartbeat", method: "POST" })).body.message, "sign in first", "a staff route keeps its own words");
+    // Nothing widened: the booth and staff pages still ask for the password.
+    for (const path of ["/booth/sample", "/admin", "/venue", "/booth/sample?pass=" + encodeURIComponent(other)]) {
+      const r = await send(env, { path });
+      assert.equal(r.status, 302, path);
+      assert.match(r.headers.get("location"), /^\/login/, path);
+    }
+  } finally { await dispose(); }
+});
+
 test("normalizePath: lower-cased, decoded once, and a path that cannot be read safely is null", () => {
   assert.equal(normalizePath("/Admin//Booths/"), "/admin/booths");
   assert.equal(normalizePath("/%41dmin"), "/admin");
@@ -126,7 +169,7 @@ test("a signed pass opens only what it names; the same pass never opens another 
     const contest = await passCookie(env, { c: "c1" });
     assert.equal((await send(env, { path: "/pay/sample", cookies: { booth_pass: pay } })).status, 200);
     assert.equal((await send(env, { path: "/pay/sample-2", cookies: { booth_pass: pay } })).status, 403, "another booth");
-    assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: song } })).body.error, "not_found", "let through to the page, which has no such song (song.test.mjs opens a real one)");
+    assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: song } })).status, 404, "let through to the page, which has no such song (song.test.mjs opens a real one)");
     assert.equal((await send(env, { path: "/s/other", cookies: { booth_pass: song } })).status, 403, "another song");
     assert.equal((await send(env, { path: "/s/abc123", cookies: { booth_pass: pay } })).status, 403, "a booth pass on a song page");
     assert.equal((await send(env, { path: "/vote/c1", cookies: { booth_pass: contest } })).status, 404, "let through to the page, which has no such contest (contest.test.mjs opens a real one)");
@@ -172,8 +215,8 @@ test("?pass= is taken only on a GET page a pass can open: swapped for an HttpOnl
     assert.match(post.headers.get("location"), /^\/login/, "a POST with a query pass goes to sign-in");
     assert.equal(post.headers.get("set-cookie"), null, "a POST never sets a pass cookie from the address");
     const bad = await send(env, { path: `/pay/sample?pass=${encodeURIComponent(tamper(pass))}` });
-    assert.equal(bad.status, 302);
-    assert.doesNotMatch(bad.headers.get("location"), /pass=|v1\.|p1\./, "a failed pass is never copied into the sign-in address");
+    assert.equal(bad.status, 401);
+    assert.doesNotMatch(bad.text, /pass=|pass%3D|v1\.|p1\./, "a failed pass is never copied into the guest page or its sign-in link");
   } finally { await dispose(); }
 });
 
@@ -209,6 +252,19 @@ test("accounts: sign-in needs the gate first, burns the same work for an unknown
       assert.match(r.headers.get("location"), /e=wrong/);
       assert.doesNotMatch(r.headers.get("location"), /not found|unknown|no such/i, "no hint which part was wrong");
     }
+  } finally { await dispose(); }
+});
+
+test("sign out ends the account sign-in on this device and leaves the door password alone", async () => {
+  const { env, dispose } = await makeEnv();
+  try {
+    const gate = await gateCookie(env);
+    const ok = await send(env, { method: "POST", path: "/login", form: { step: "account", email: HQ, password: HQ_PASSWORD }, cookies: { booth_gate: gate } });
+    const out = await send(env, { method: "POST", path: "/login", form: { step: "signout" }, cookies: { booth_gate: gate, booth_acct: setCookieValue(ok, "booth_acct") } });
+    assert.equal(out.status, 303);
+    assert.equal(out.headers.get("location"), "/login?step=account");
+    assert.match(out.headers.get("set-cookie"), /^booth_acct=; .*Max-Age=0/);
+    assert.doesNotMatch(out.headers.get("set-cookie"), /booth_gate/);
   } finally { await dispose(); }
 });
 

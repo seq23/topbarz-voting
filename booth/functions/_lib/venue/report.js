@@ -1,6 +1,7 @@
 // Puts the dashboard's one answer together, and the words of the live feed.
 import { nextPriceChange, resolvePrice } from "../core/price.js";
 import { requireIntSetting } from "../core/settings.js";
+import { doorShut } from "../door/line.js";
 import { lineView } from "../door/skip.js";
 import { hoursOf, simsAt } from "../health/db.js";
 import { reachability } from "../health/rules.js";
@@ -28,27 +29,32 @@ export function busiestHours(rows, timeZone) {
   return hours;
 }
 
+const SHUT = { closed: "Not selling: closed by your opening hours. The iPad is checking in.", no_beats: "Not selling: no beats are switched on. The iPad is checking in." };
+
 // Never "good" for a booth nobody has heard from. The same rule as the door's: a closing page or silence is Down.
-export function boothStatus({ paused, last, sims = [], limitSeconds, now }) {
+// shut is doorShut()'s answer, so the owner's page never says Open while the door says closed.
+export function boothStatus({ paused, last, sims = [], limitSeconds, now, shut = null }) {
   const reach = reachability({ last, sims, limitSeconds, now });
   if (reach.state === "down") return { state: "down", text: { closed: "Down: the booth page was closed", silent: "Down: the booth stopped checking in" }[reach.why] || `Down: ${reach.reason}` };
   if (paused) return { state: "paused", text: "Sales are paused" };
   if (reach.state === "unknown") return { state: "unknown", text: "Not checked in yet" };
+  if (SHUT[shut]) return { state: "shut", text: SHUT[shut] };
+  if (reach.why === "quiet") return { state: "up", text: "Selling, but the iPad has been quiet for a few minutes" };
   return { state: "up", text: "Open and checking in" };
 }
 
 async function boothView(env, s, booth, venue, now) {
   const iso = now.toISOString();
-  const [base, schedules, specials, last, limitSeconds, sims] = await Promise.all([
+  const [base, schedules, specials, last, limitSeconds, sims, shut] = await Promise.all([
     db.basePrice(env, s, booth.id, iso), db.schedules(env, s, booth.id), db.specials(env, s, booth.id, iso), db.lastCheckin(env, s, booth.id),
     requireIntSetting(env, "health_down_after_seconds", { booth_id: booth.id, venue_id: booth.venue_id }),
-    simsAt(env, booth.id),
+    simsAt(env, booth.id), doorShut(env, booth, now),
   ]);
   const prices = { base_cents: base?.price_cents, schedules, specials, now, timeZone: venue.timezone };
   const price = resolvePrice(prices);
   return {
     line: await lineView(env, booth.slug, { now }),
-    slug: booth.slug, name: booth.name, paused: booth.sales_paused === 1, status: boothStatus({ paused: booth.sales_paused === 1, last, sims, limitSeconds, now }),
+    slug: booth.slug, name: booth.name, paused: booth.sales_paused === 1, status: boothStatus({ paused: booth.sales_paused === 1, last, sims, limitSeconds, now, shut }),
     price_cents: price.price_cents, base_cents: base.price_cents, schedule_now: price.source === "schedule" ? price.ref : null, next_change: nextPriceChange(prices),
     specials: specials.map(({ id, name, price_cents, starts_at, ends_at }) => ({ id, name, price_cents, starts_at, ends_at })),
     schedules: schedules.map(({ id, name, days, start_local, end_local, price_cents }) => ({ id, name, days, start: start_local, end: end_local, price_cents })),

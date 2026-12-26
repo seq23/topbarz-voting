@@ -5,6 +5,9 @@
 //                                          shared api areas; it never opens /admin, /venue or the booth shell.
 //   booth_acct  `a1.<b64url json>.<sig>`  an account sign-in, 12 hours. The role and venue are RELOADED from the accounts row on
 //                                          every request; the cookie's copy must match or it is refused.
+// The master password (BOOTH_MASTER_PASSWORD, owner's ruling 25 Dec 2026): one password, held by the two owners of this app, that
+// opens the door and any active account, with no second step. Unset or shorter than 12 characters, it opens nothing. Every use is
+// an audit row marked master, wrong tries count toward the same lock, and changing it ends every session it opened.
 // If either secret is unset the gate refuses everything gated (it never opens by accident).
 import { accountById } from "./db.js";
 import { b64urlDecode, b64urlEncode, hmac, hmacOk, parseCookies, safeEqual, sha256Hex } from "./http.js";
@@ -124,8 +127,19 @@ export async function verifyPass(env, value, now = new Date()) {
   return p;
 }
 
-export async function makeAcctCookieValue(env, acct, now = new Date()) {
-  return signPayload(env, "acct", "a1", { aid: acct.id, role: acct.role, venue_id: acct.venue_id ?? null, se: acct.second_epoch ?? 0, exp: nowSec(now) + ACCT_SECONDS });
+export const MASTER_MIN = 12;
+const masterSet = (env) => typeof env.BOOTH_MASTER_PASSWORD === "string" && env.BOOTH_MASTER_PASSWORD.length >= MASTER_MIN;
+export async function isMaster(env, password) {
+  return masterSet(env) && typeof password === "string" && password !== "" && (await safeEqual(password, env.BOOTH_MASTER_PASSWORD));
+}
+async function masterTag(env) {
+  return masterSet(env) ? (await sha256Hex(`master-password:${env.BOOTH_MASTER_PASSWORD}`)).slice(0, 16) : null;
+}
+
+export async function makeAcctCookieValue(env, acct, now = new Date(), { master = false } = {}) {
+  const payload = { aid: acct.id, role: acct.role, venue_id: acct.venue_id ?? null, se: acct.second_epoch ?? 0, exp: nowSec(now) + ACCT_SECONDS };
+  if (master) payload.mp = await masterTag(env);
+  return signPayload(env, "acct", "a1", payload);
 }
 
 // Two-step sign-in for the team (headquarters roles). Required everywhere except a local run and the test harness, and when
@@ -165,7 +179,9 @@ export async function verifyAcct(env, value, now = new Date()) {
   if (!row || row.active !== 1) return null;
   if (row.role !== p.role || (row.venue_id ?? null) !== (p.venue_id ?? null)) return null;
   if ((row.second_epoch ?? 0) !== (Number.isInteger(p.se) ? p.se : 0)) return null; // a reset or a new enrolment ends older sessions
-  if (row.role.startsWith("hq_") && secondRequired(env) && row.second_on !== 1) return null; // no second step on file: not signed in
+  const master = p.mp !== undefined; // opened with the master password: good only while that password is the one in force
+  if (master && (typeof p.mp !== "string" || p.mp !== (await masterTag(env)))) return null;
+  if (!master && row.role.startsWith("hq_") && secondRequired(env) && row.second_on !== 1) return null; // no second step on file: not signed in
   return { id: row.id, email: row.email, name: row.name, role: row.role, venue_id: row.venue_id ?? null };
 }
 

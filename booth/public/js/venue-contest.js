@@ -3,7 +3,7 @@ import { api, h, post } from "/js/common.js";
 import { cropper, openPhoto, UNREADABLE } from "/js/flyer.js";
 import { contestOutcome } from "/js/prize-card.js";
 import { qrSvg } from "/js/qr.js";
-import { timeLeft } from "/js/venue-format.js";
+import { timeLeft, typedWhen } from "/js/venue-format.js";
 
 const PRIZE_NOTE = "(Demo prize, not awarded)";
 
@@ -48,7 +48,7 @@ export function startContest(root, { refresh, say }) {
     say(msg, "");
     previewing = true; form.hidden = true; preview.hidden = false;
     const launch = h("button", { class: "btn", type: "button", onclick: async () => { if (await act(f, "Your contest is live.")) { previewing = false; preview.hidden = true; form.reset(); } } }, "Launch");
-    preview.replaceChildren(h("h3", {}, f.name), h("p", {}, f.prompt), h("p", {}, `Prize: ${f.prize} ${PRIZE_NOTE}`), h("p", {}, `Most votes wins. Ends ${f.ends.replace("T", " at ")}, your bar's time.`),
+    preview.replaceChildren(h("h3", {}, f.name), h("p", {}, f.prompt), h("p", {}, `Prize: ${f.prize} ${PRIZE_NOTE}`), h("p", {}, `Most votes wins. Ends ${typedWhen(f.ends)}, your bar's time.`),
       launch, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { previewing = false; preview.hidden = true; form.hidden = false; say(msg, ""); } }, "Go back and edit"));
     launch.focus();
   });

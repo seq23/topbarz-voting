@@ -31,7 +31,7 @@ const wavSamples = (buf) => { // the left channel, as numbers
   return { rate: buf.readUInt32LE(24), x: Float32Array.from({ length: n }, (_, i) => buf.readInt16LE(44 + i * 2 * c) / 32768) };
 };
 
-test("three takes, a refresh gives none back, no fourth; pick one, name it, download it, open its link elsewhere", async ({ page, browser }) => {
+test("three takes, a refresh gives none back, no fourth; pick one, name it, download it, open its link elsewhere", async ({ page, browser, playwright }) => {
   await enter(page);
   await noOverflow(page);
   await page.getByRole("button", { name: "Preview Sample Beat 2" }).click();
@@ -81,6 +81,18 @@ test("three takes, a refresh gives none back, no fourth; pick one, name it, down
   await noOverflow(phone);
   const audio = await phone.request.get(`${new URL(phone.url()).pathname}/audio`);
   expect(Buffer.compare(await audio.body(), wav)).toBe(0); // the link plays the very song they kept
+  // The pass runs out while the page is open: the song's details are refused (the server's real answer to a caller with no pass), and the
+  // page says what to do. No song is emailed today, so it never sends anyone to an email.
+  const stranger = await playwright.request.newContext();
+  await phone.route("**/info", async (route) => route.fulfill({ response: await stranger.get(route.request().url()) }));
+  await phone.reload();
+  await expect(phone.getByRole("heading", { name: "SONG NOT FOUND" })).toBeVisible();
+  await expect(phone.getByText("This song link has run out, or it is not complete. Open the full link you were given again.")).toBeVisible();
+  await expect(phone.getByRole("link", { name: "Lost your song?" })).toBeVisible();
+  await expect(phone.locator("body")).not.toContainText("bar staff"); // staff cannot fetch a song link, and a booth code does not open a song
+  await expect(phone.locator("body")).not.toContainText("booth screen");
+  await expect(phone.locator("body")).not.toContainText("in your email");
+  await stranger.dispose();
   await phone.context().close();
 
   await page.locator("[data-action=done]").click();

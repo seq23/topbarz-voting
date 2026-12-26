@@ -1,7 +1,7 @@
 // The bar's dashboard. One answer every 2 seconds fills the page; the forms are built once, so typing is never wiped by an update.
 import { api, h, money, poll, post, priceText, showTestLabel } from "/js/common.js";
 import { startContest } from "/js/venue-contest.js";
-import { ago, busiestLine, dollarsToCents, whenIn } from "/js/venue-format.js";
+import { ago, busiestLine, clockLabel, dollarsToCents, whenIn } from "/js/venue-format.js";
 import { startCodes } from "/js/venue-codes.js";
 import { startOpenHours } from "/js/venue-open.js";
 import { startLook } from "/js/venue-look.js";
@@ -52,7 +52,9 @@ function drawSong(song) {
 const cards = new Map();
 function boothCard(b) {
   const words = h("span"); const pause = h("button", { type: "button", class: "btn btn-small btn-ghost" });
-  const line = h("li", { class: "v-status", "data-booth": b.slug }, h("div", {}, h("b", {}, b.name), words), pause);
+  // The guest line sits under the booth's own row in "Right now": it is what the bar acts on tonight.
+  const queue = h("div"); let queued = "";
+  const line = h("li", { "data-booth": b.slug }, h("div", { class: "v-status" }, h("div", {}, h("b", {}, b.name), words), pause), queue);
   const now = h("p", { class: "v-price-now", "data-price-now": b.slug }); const why = h("p", { class: "v-small" });
   const msg = h("p", { class: "v-msg", role: "status" }); const list = h("ul");
   const price = h("input", { name: "price", inputmode: "decimal", autocomplete: "off", required: true });
@@ -95,14 +97,13 @@ function boothCard(b) {
     field("Starts, in your bar's time", { name: "starts", type: "datetime-local" }), field("Ends, in your bar's time", { name: "ends", type: "datetime-local" }),
     field("Price in dollars", { name: "price", inputmode: "decimal", autocomplete: "off" }), h("button", { class: "btn btn-ghost", type: "submit" }, "Save special"));
   const dated = h("ul", { "data-specials": b.slug });
-  const queue = h("div"); let queued = "";
   const drawLine = (next) => {
     const key = JSON.stringify(next.line);
     if (key === queued) return; // the same line is not redrawn under somebody's thumb
     queued = key;
     queue.replaceChildren(...[lineCard(next.line, b.slug, async (body) => { const r = await post("/api/venue/line", body); if (r.ok) refresh(); return r; })].filter(Boolean));
   };
-  const box = h("div", { class: "card" }, h("h3", {}, b.name), queue, now, why, form, msg, list, dated,
+  const box = h("div", { class: "card" }, h("h3", {}, b.name), now, why, form, msg, list, dated,
     h("details", {}, h("summary", {}, "Schedule a happy hour"), happy), h("details", {}, h("summary", {}, "Schedule a special for set dates"), special));
   const card = { data: b, update(next, venue) {
     card.data = next;
@@ -112,7 +113,7 @@ function boothCard(b) {
     now.textContent = priceText(next.price_cents);
     const active = next.schedules.find((s) => s.id === next.schedule_now) || next.specials.find((s) => s.id === next.schedule_now);
     const when = (iso) => whenIn(iso, venue.timezone, new Date());
-    const running = active ? `${active.name} until ${active.end || when(active.ends_at)}. The usual price is ${priceText(next.base_cents)}.` : "The price right now.";
+    const running = active ? `${active.name} until ${(active.end && clockLabel(active.end)) || when(active.ends_at)}. The usual price is ${priceText(next.base_cents)}.` : "The price right now.";
     const coming = next.next_change ? `Next change: ${when(next.next_change.at)}, ${priceText(next.next_change.price_cents)}.` : "No change is coming up.";
     why.textContent = `${running} ${coming} You can pick ${money(venue.min_price_cents)} to ${money(venue.max_price_cents)}.`;
     const datedKey = JSON.stringify(next.specials);
@@ -124,7 +125,7 @@ function boothCard(b) {
     const key = JSON.stringify(next.schedules);
     if (list.dataset.key !== key) {
       list.dataset.key = key;
-      list.replaceChildren(...next.schedules.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${priceText(s.price_cents)}`), `${s.days.split(",").join(", ")}, ${s.start} to ${s.end}`),
+      list.replaceChildren(...next.schedules.map((s) => h("li", { class: "v-status" }, h("div", {}, h("b", {}, `${s.name}: ${priceText(s.price_cents)}`), `${s.days.split(",").join(", ")}, ${clockLabel(s.start)} to ${clockLabel(s.end)}`),
         h("button", { type: "button", class: "btn btn-small btn-ghost", "aria-label": `Stop ${s.name}`, onclick: () => send("/api/venue/schedule", { stop: s.id }, "Happy hour stopped.") }, "Stop"))));
     }
   } };

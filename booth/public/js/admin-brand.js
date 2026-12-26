@@ -37,7 +37,7 @@ function form(booths) {
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (busy) return;
-    const cents = dollarsToCents(pays.value);
+    const cents = dollarsToCents(pays.querySelector("input").value);
     const chosen = [...f.querySelectorAll("input[name=booth]:checked")].map((x) => x.value);
     if (who.value === "brand" && cents === null) return say("Enter the sponsor's payment like 1.00.", true);
     if (!chosen.length) return say("Choose at least one booth.", true);
@@ -50,7 +50,8 @@ function form(booths) {
     busy = false; go.disabled = false;
     if (!r.ok) return say(r.message || (r.status === 0 ? "No internet. Try again." : "That did not save."), true);
     reportNote = { path: r.report_path, note: r.report_note };
-    load();
+    say("");
+    showLink();
   });
   return f;
 }
@@ -90,7 +91,8 @@ function challenge(c) {
     const r = await post("/api/brand", { new_report_link: c.id });
     if (!r.ok) return say(r.message || "That did not work.", true);
     reportNote = { path: r.report_path, note: "The old link has stopped working." };
-    load();
+    say("");
+    showLink();
   } }, "New report link");
   return h("li", { class: "challenge", "data-challenge": c.id },
     h("h3", {}, `${c.brand_name}: ${c.name}`), h("p", {}, `${live ? "Running" : "Ended"}. ${c.entries} entries, ${c.votes} votes.`), h("p", { class: "muted" }, `Booths: ${c.booths.join(", ") || "none"}`),
@@ -98,8 +100,8 @@ function challenge(c) {
 }
 
 function draw(r) {
-  const once = reportNote && h("p", { class: "once", role: "status", "data-report-link": true }, `${reportNote.note} Sponsor report address: ${location.origin}${reportNote.path}`);
-  root.replaceChildren(h("h1", { class: "shell-title" }, "SPONSORED CHALLENGES"), once, h("h2", {}, "Launch one"), form(r.booths), h("h2", {}, "All challenges"),
+  const once = reportNote ? [h("p", { class: "once", role: "status", "data-report-link": true }, `${reportNote.note} Sponsor report address: ${location.origin}${reportNote.path}`)] : [];
+  root.replaceChildren(h("p", {}, h("a", { href: "/admin" }, "Back to headquarters")), h("h1", { class: "shell-title" }, "SPONSORED CHALLENGES"), ...once, h("h2", {}, "Launch one"), form(r.booths), h("h2", {}, "All challenges"),
     r.challenges.length ? h("ul", { class: "list", style: "list-style:none;padding:0;margin:0;display:grid;gap:12px" }, r.challenges.map(challenge)) : h("p", { class: "muted" }, "None yet."));
 }
 
@@ -107,5 +109,11 @@ async function load() {
   const r = await api("/api/brand");
   if (!r.ok) { root.replaceChildren(h("h1", { class: "shell-title" }, "SPONSORED CHALLENGES"), h("p", { class: "door-line" }, r.status === 0 ? "No internet. Reload to try again." : "This page is for the head office sign-in.")); return; }
   draw(r);
+}
+
+// The report address is shown once, at the top; the button that made it is further down, so bring the address into view.
+async function showLink() {
+  await load();
+  root.querySelector("[data-report-link]")?.scrollIntoView({ block: "center" });
 }
 load();

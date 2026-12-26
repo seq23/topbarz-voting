@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import { test, expect } from "@playwright/test";
 
 import { FAKE_MIC } from "../walk/lib.mjs";
@@ -161,8 +161,21 @@ test("guest at the door: pays on their own phone, keeps the code, types a wrong 
   await page.locator("[data-action=code]").click();
   await typeCode(page, code === "0000" ? "1111" : "0000");
   await shot(page, info, "guest-door-wrong-code", page.getByRole("alert").filter({ hasText: "INVALID CODE, TRY AGAIN" }), { kiosk: true });
+  // The welcome stays its full time: the 2-second status check must not draw OCCUPIED over it.
+  await page.evaluate(() => {
+    const box = document.querySelector("[data-door]");
+    window.welcomeMs = new Promise((done) => {
+      let from = 0;
+      new MutationObserver(() => {
+        const up = box.textContent.includes("WELCOME, STEP INSIDE");
+        if (up && !from) from = performance.now();
+        if (!up && from) done(performance.now() - from);
+      }).observe(box, { childList: true, subtree: true });
+    });
+  });
   await typeCode(page, code);
   await expect(page.getByText("WELCOME, STEP INSIDE")).toBeVisible();
+  expect(await page.evaluate(() => window.welcomeMs), "milliseconds the welcome stayed up").toBeGreaterThan(2150);
   await shot(page, info, "guest-door-occupied", page.getByText("OCCUPIED"), { kiosk: true });
   await emptyBooth(page, booth);
 
@@ -606,7 +619,8 @@ test("a guest who has left: one press passes them over, their code still works, 
   await buy(waiting, "Waiting");
 
   await bar.reload();
-  const next = bar.locator("[data-line-next]");
+  const rightNow = bar.locator("section[aria-labelledby=t-feed]"); // the line is under "Right now", not down by the price
+  const next = rightNow.locator("[data-line-next]");
   await expect(next).toContainText(`Gone, code ending ${code.slice(-2)}`, { timeout: 15000 });
   await expect(next, "the whole code opens the door, so the bar never sees it").not.toContainText(code);
   await everySize(bar, info, "bar-line", next);
@@ -621,9 +635,9 @@ test("a guest who has left: one press passes them over, their code still works, 
   await expect(waits.locator("input[name=unpaid_minutes]")).toHaveValue("10", { timeout: 15000 });
   await everySize(hq, info, "hq-wait-times", waits);
 
-  await bar.getByRole("button", { name: "Not here, next guest" }).click();
+  await rightNow.getByRole("button", { name: "Not here, next guest" }).click();
   await expect(next).toContainText("Waiting", { timeout: 15000 });
-  await everySize(bar, info, "bar-line-passed", bar.locator("[data-undo]"));
+  await everySize(bar, info, "bar-line-passed", rightNow.locator("[data-undo]"));
 
   await gone.reload();
   const passed = gone.locator("[data-passed-over]");

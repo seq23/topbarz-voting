@@ -9,8 +9,8 @@ const draw = (...nodes) => root.replaceChildren(...nodes.flat().filter(Boolean))
 async function load() {
   const s = await api(`/s/${id}/info`);
   if (!s.ok) {
-    draw(h("h1", { class: "shell-title" }, "SONG NOT FOUND"), h("p", { class: "door-line" }, s.status === 0 ? "No internet. Trying again." : "Open the link in your email again."),
-      s.status !== 0 && h("p", { class: "muted" }, h("a", { href: "/lost" }, "Lost your song? Get it by email")));
+    draw(h("h1", { class: "shell-title" }, "SONG NOT FOUND"), h("p", { class: "door-line" }, s.status === 0 ? "No internet. Trying again." : s.status === 401 || s.status === 403 ? s.message : "Check that you have the full link."),
+      s.status !== 0 && h("p", { class: "muted" }, h("a", { href: "/lost" }, "Lost your song?")));
     if (s.status === 0) setTimeout(load, 4000);
     return;
   }

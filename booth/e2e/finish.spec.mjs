@@ -1,7 +1,7 @@
 // What the finish round added, seen by a person: the sponsor's words and starter ideas at the booth, one visit's timeline and the
 // clock line in headquarters. Set BOOTH_PICTURES to a folder to keep a picture of each screen.
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./spawn-local.mjs";
 import { test, expect } from "@playwright/test";
 import { SHORT_TAKES } from "./short-takes.mjs";
 import { FAKE_MIC } from "../walk/lib.mjs";
@@ -25,6 +25,20 @@ const picture = async (page, info, name) => {
   if (process.env.BOOTH_PICTURES) await page.screenshot({ path: path.join(process.env.BOOTH_PICTURES, `${info.project.name}-${name}.png`), fullPage: true, animations: "disabled" });
 };
 
+test("headquarters can sign out: the page closes until the next sign-in", async ({ page }) => {
+  await signIn(page, "/admin");
+  await page.getByLabel("Email").fill(HQ.email);
+  await page.getByLabel("Password", { exact: true }).fill(HQ.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("[data-booths]")).toBeVisible({ timeout: 15000 });
+  await noOverflow(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/login\?.*step=account/);
+  await expect(page.getByLabel("Email")).toBeVisible();
+});
+
 test("the sponsor's words and ideas reach the booth, and headquarters can open that one visit", async ({ page, browser }, info) => {
   const hqPage = await (await browser.newContext()).newPage();
   await hqPage.setViewportSize(page.viewportSize());
@@ -43,8 +57,21 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   await hqPage.emulateMedia({ colorScheme: null });
 
   endContest();
-  const made = await hqPage.request.post("/api/brand", { data: { brand_name: "Test Sponsor", name: NAME, prompt: "A summer song", prize: "Demo prize", hours: 24, session_paid_by: "brand", brand_pays_cents: 300, venue_share_bps: 5000, booths: [booth], must_include: "Summer starts here", starter_ideas: ["Shout out your block."] } });
-  expect(made.status(), await made.text()).toBe(200);
+  // Launched from the page itself, by its own menu link: asked behind the screen, a payment box that was never read went unseen (25 Dec 2026).
+  await hqPage.getByRole("link", { name: "Sponsors" }).click();
+  const launch = hqPage.locator("[data-launch]");
+  await expect(launch).toBeVisible({ timeout: 15000 });
+  await expect(hqPage.locator("[data-brand]")).not.toContainText("null");
+  for (const [box, words] of [["brand_name", "Test Sponsor"], ["name", NAME], ["prompt", "A summer song"], ["must_include", "Summer starts here"], ["idea1", "Shout out your block."], ["prize", "Demo prize"], ["hours", "24"], ["pays", "3"], ["share", "50"]]) await launch.locator(`[name=${box}]`).fill(words);
+  await launch.locator(`input[name=booth][value="${booth}"]`).check();
+  await launch.getByRole("button", { name: "Launch challenge" }).click();
+  await expect(hqPage.locator("[data-report-link]")).toContainText("/brand/", { timeout: 15000 });
+  // The address is shown once: it must be on the screen, not above it, and "Launching." must not stay after it worked.
+  await expect(hqPage.locator("[data-report-link]")).toBeInViewport({ ratio: 1 });
+  await expect(hqPage.locator("[data-brand]")).not.toContainText("Launching.");
+  await expect(hqPage.locator("[data-challenge]").filter({ hasText: NAME }).first()).toContainText("Running");
+  await noOverflow(hqPage);
+  await picture(hqPage, info, "admin-sponsors");
 
   // The words to say show after the microphone opens. Only one browser here can fake a microphone, so all of them get a silent one.
   await page.addInitScript(FAKE_MIC);
@@ -110,7 +137,7 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
     await expect(hqPage.getByText(said)).toBeVisible({ timeout: 15000 });
   };
   await saveHours("17:00", "02:00", "Saved. Sales stop at closing, and down alerts wait for opening hours.");
-  await expect(hqPage.getByText("Mon 17:00 to 02:00")).toBeVisible({ timeout: 15000 });
+  await expect(hqPage.getByText("Mon 5:00 PM to 2:00 AM")).toBeVisible({ timeout: 15000 });
   await hours.locator("summary").click();
   await expect(hours.getByLabel("Monday opens")).toHaveValue("17:00");
   await noOverflow(hqPage);
@@ -119,6 +146,6 @@ test("the sponsor's words and ideas reach the booth, and headquarters can open t
   expect(await hqPage.locator(".btn:visible").evaluateAll((els) => els.length > 0 && els.every((e) => !getComputedStyle(e).borderTopLeftRadius.endsWith("%")))).toBe(true);
   await hours.locator("summary").click();
   await saveHours("", "", "Saved. No opening hours are set, so sales never stop for the time.");
-  await expect(hqPage.getByText("Mon 17:00 to 02:00")).toHaveCount(0);
+  await expect(hqPage.getByText("Mon 5:00 PM to 2:00 AM")).toHaveCount(0);
   await hqPage.context().close();
 });

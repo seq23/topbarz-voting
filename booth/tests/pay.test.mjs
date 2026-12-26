@@ -95,15 +95,23 @@ test("a booth that is down or paused takes no payment, at the start or in the mi
   assert.equal((await me.open()).error, "sales_paused");
   assert.equal((await me.pay(checkout.id)).body.error, "sales_paused");
   await env.DB.prepare("UPDATE booths SET sales_paused = 0 WHERE slug = 'sample'").run();
+  // A bar with nothing to record over sells nothing, not even a free session.
+  await env.DB.prepare("UPDATE venue_beats SET active = 0 WHERE venue_id = (SELECT venue_id FROM booths WHERE slug = 'sample')").run();
+  assert.equal((await me.open()).error, "no_beats");
+  assert.equal((await me.pay(checkout.id)).body.error, "no_beats");
+  assert.equal((await me.door()).shut, "no_beats", "the door says so before anyone scans");
+  await env.DB.prepare("UPDATE venue_beats SET active = 1 WHERE venue_id = (SELECT venue_id FROM booths WHERE slug = 'sample')").run();
   const checkin = (id, kind, ago) => env.DB.prepare("INSERT INTO device_checkins (id, booth_id, kind, created_at, is_sample) VALUES (?1, 'booth-sample-1', ?2, ?3, 0)").bind(id, kind, new Date(Date.now() - ago * 1000).toISOString()).run();
-  await checkin("c1", "heartbeat", 400);
+  await checkin("c1", "heartbeat", 1000);
   assert.equal((await me.open()).error, "booth_down");
   assert.equal((await me.pay(checkout.id)).body.error, "booth_down");
   assert.equal((await me.door()).state, "down");
-  await checkin("c2", "heartbeat", 5);
-  assert.equal((await me.open()).ok, true);
-  await checkin("c3", "closing", 1);
+  await checkin("c2", "heartbeat", 400);
+  assert.equal((await me.open()).ok, true, "a dozing iPad still sells");
+  await checkin("c3", "closing", 130);
   assert.equal((await me.open()).error, "booth_down");
+  await checkin("c4", "closing", 1);
+  assert.equal((await me.open()).ok, true, "a goodbye a moment old is a reload");
   assert.equal(await count(env, "orders"), 0);
 });
 
@@ -140,8 +148,12 @@ test("the QR on the door opens this booth's pay page without a password, and doe
   assert.equal((await me.get("/pay/nope")).status, 404);
 });
 
-test("codes: drawn from 0000 to 9999, and a code that is live at the booth is drawn again", async () => {
+test("codes: drawn from 0001 to 9999, never 0000, and a code that is live at the booth is drawn again", async (t) => {
   for (let i = 0; i < 200; i++) assert.match(drawCode(), /^\d{4}$/);
+  const numbers = [0, 10000, 50000, 65000, 10042];
+  const forced = t.mock.method(crypto, "getRandomValues", (buf) => { buf[0] = numbers.shift(); return buf; });
+  assert.equal(drawCode(), "0042", "every number that would read 0000 is drawn again");
+  forced.mock.restore();
   const buy = async (draw) => { const { checkout } = await me.open(); await me.pay(checkout.id); return fulfil(env, { checkout_id: checkout.id, payment_kind: "simulated", draw }); };
   assert.equal((await buy(() => "1234")).order.code, "1234");
   const draws = ["1234", "1234", "0042"];

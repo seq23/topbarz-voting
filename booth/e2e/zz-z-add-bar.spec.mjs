@@ -44,7 +44,23 @@ test("headquarters adds a bar, and its booth sells nothing until headquarters op
   // No price is filled in for anybody: without one, nothing is added and the words say why.
   await form.getByRole("button", { name: "Add this bar" }).click();
   await expect(page.getByText("Type the price of one visit, from $1 to $50.")).toBeVisible();
-  await form.locator("[name=price]").fill("5");
+  // The words are under the price box, the typing is put there, and no toast repeats them.
+  const priceBox = form.locator("[name=price]");
+  await expect(form.locator("label:has([name=price]) + .a-field-error")).toHaveText("Type the price of one visit, from $1 to $50.");
+  await expect(priceBox).toBeFocused();
+  await expect(priceBox).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("[data-toast]")).toBeHidden();
+  await shots(page, "price-error", form);
+  await priceBox.fill("5");
+  await expect(form.locator(".a-field-error")).toHaveCount(0);
+  // A day with only one half filled: the words are under that day, and its empty box has the typing.
+  await form.getByLabel("Saturday closes").fill("");
+  await form.getByRole("button", { name: "Add this bar" }).click();
+  await expect(form.locator('[data-day="6"] + .a-field-error')).toContainText("an opening and a closing time");
+  await expect(form.getByLabel("Saturday closes")).toBeFocused();
+  await shots(page, "hours-error", form);
+  await form.getByLabel("Saturday closes").fill("23:59");
+  await expect(form.locator(".a-field-error")).toHaveCount(0);
   await shots(page, "form", form);
   await form.getByRole("button", { name: "Add this bar" }).click();
   await expect(page.getByText("TEST Corner Room is added and closed")).toBeVisible();
@@ -65,4 +81,16 @@ test("headquarters adds a bar, and its booth sells nothing until headquarters op
   const price = page.locator("[data-price]");
   await expect(price).toHaveText(/\$5/, { timeout: 15000 });
   await shots(page, "door-open", price);
+
+  // Outside its hours the door says closed in place of the price, and a guest who already holds a code can still type it in.
+  await page.route("**/api/door/state*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), shut: "closed" } });
+  });
+  const closed = page.getByText("THE BOOTH IS CLOSED RIGHT NOW. COME BACK WHEN THE BAR IS OPEN.");
+  await expect(closed).toBeVisible({ timeout: 15000 });
+  await expect(price).toHaveCount(0);
+  await expect(page.locator("[data-action=pay-here]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "I have a code" })).toBeVisible();
+  await shots(page, "door-outside-hours", closed);
 });

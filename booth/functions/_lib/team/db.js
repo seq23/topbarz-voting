@@ -123,3 +123,23 @@ export async function auditRows(env, { action, actor, before, limit }) {
 }
 export const auditActions = async (env) => ((await env.DB.prepare("SELECT DISTINCT action FROM audit_log ORDER BY action").all()).results || []).map((r) => r.action);
 export const hqPeople = async (env) => (await env.DB.prepare("SELECT id, name FROM accounts WHERE role LIKE 'hq_%' ORDER BY name").all()).results || [];
+
+// ── The first account (migration 1060; scripts/first-owner.mjs makes the link) ──────────────────────────
+// Every statement here is dead the moment ANY account exists: it is not a second way in.
+export const liveFirstLink = (env, hash, nowIso) => env.DB.prepare(
+  `SELECT id, email, name FROM first_owner_links
+    WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2 AND NOT EXISTS (SELECT 1 FROM accounts)`).bind(hash, nowIso).first();
+
+// The account is made and the link is spent in ONE batch, as for an invite. Two presses, two links or a race make one account.
+export async function acceptFirstLink(env, { link, account, record, nowIso }) {
+  const insert = env.DB.prepare(
+    `INSERT INTO accounts (id, email, name, role, venue_id, pw_hash, pw_salt, pw_iterations, active, created_at)
+     SELECT ?2, email, name, 'hq_owner', NULL, ?3, ?4, ?5, 1, ?6 FROM first_owner_links
+      WHERE id = ?1 AND used_at IS NULL AND expires_at > ?6 AND NOT EXISTS (SELECT 1 FROM accounts)`)
+    .bind(link.id, account.id, record.pw_hash, record.pw_salt, record.pw_iterations, nowIso);
+  const spend = env.DB.prepare(
+    `UPDATE first_owner_links SET used_at = ?2 WHERE id = ?1 AND used_at IS NULL AND EXISTS (SELECT 1 FROM accounts WHERE id = ?3)`)
+    .bind(link.id, nowIso, account.id);
+  const [a, b] = await env.DB.batch([insert, spend]);
+  return a.meta.changes === 1 && b.meta.changes === 1;
+}

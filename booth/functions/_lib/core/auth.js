@@ -45,6 +45,8 @@ export const ROUTE_POLICY = [
   { id: "login", who: "open", test: exact("/login", "/login.html") },
   { id: "second-step", who: "open", test: exact("/second-step") },
   { id: "invite", who: "open", test: (p) => /^\/invite\/[^/]+$/.test(p) },
+  // The one-time link for the first headquarters account on an empty database; the link is the proof and dies once any account exists.
+  { id: "first-owner", who: "open", test: (p) => /^\/first-owner\/[^/]+$/.test(p) },
   // A customer who lost their song or wants their details deleted has no door password; an emailed code is their proof.
   { id: "lost", who: "open", test: (p) => p === "/lost" || p === "/lost.html" || p === "/js/lost.js" || p.startsWith("/api/lost/") },
   { id: "policies", who: "open", test: exact("/terms", "/refunds", "/privacy") },

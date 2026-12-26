@@ -176,3 +176,25 @@ test("a saved file is never replaced: the same one again is fine, a different on
     }
   }
 });
+
+test("two simultaneous uploads keep the first saved recording", async () => {
+  const s = await me.enter();
+  const { take } = (await me.take(s)).body;
+  const media = env.MEDIA;
+  const { promise: bothReady, resolve } = Promise.withResolvers();
+  let ready = 0;
+  env.MEDIA = {
+    get: media.get.bind(media),
+    async put(...args) {
+      if (++ready === 2) resolve();
+      await bothReady;
+      return media.put(...args);
+    },
+  };
+  const recordings = [wav(), wav({ frames: 8820 })];
+  const results = await Promise.all(recordings.map((file) => me.upload(s, take, "vocal", file)));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(results.find((r) => r.status === 409).body.error, "already_saved");
+  const saved = await media.get(`live/${s.session}/${take}-vocal.wav`);
+  assert.deepEqual(new Uint8Array(await saved.arrayBuffer()), new Uint8Array(recordings[results.findIndex((r) => r.status === 200)]));
+});

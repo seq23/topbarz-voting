@@ -30,9 +30,18 @@ async function put({ request, env }) {
   if (!wav) return refuse("not_a_wav", 400);
   const key = `live/${session.id}/${take.id}-${part}.wav`;
   try {
-    const old = await env.MEDIA.get(key);
-    if (!old) await env.MEDIA.put(key, buf, { httpMetadata: { contentType: "audio/wav" } });
-    else if ((await fingerprint(await old.arrayBuffer())) !== (await fingerprint(buf))) return refuse("already_saved", 409, "This take is already saved.");
+    let old = await env.MEDIA.get(key);
+    if (!old) {
+      const saved = await env.MEDIA.put(key, buf, {
+        onlyIf: new Headers({ "If-None-Match": "*" }),
+        httpMetadata: { contentType: "audio/wav" },
+      });
+      if (!saved) {
+        old = await env.MEDIA.get(key);
+        if (!old) throw new Error("Saved recording disappeared before it could be compared");
+      }
+    }
+    if (old && (await fingerprint(await old.arrayBuffer())) !== (await fingerprint(buf))) return refuse("already_saved", 409, "This take is already saved.");
   } catch {
     return refuse("storage_unavailable", 503, "The file could not be saved just now. It will be sent again.");
   }

@@ -124,7 +124,7 @@ export async function auditRows(env, { action, actor, before, limit }) {
 export const auditActions = async (env) => ((await env.DB.prepare("SELECT DISTINCT action FROM audit_log ORDER BY action").all()).results || []).map((r) => r.action);
 export const hqPeople = async (env) => (await env.DB.prepare("SELECT id, name FROM accounts WHERE role LIKE 'hq_%' ORDER BY name").all()).results || [];
 
-// ── The first account (migration 1031; scripts/first-owner.mjs makes the link) ──────────────────────────
+// ── The first account (migration 1060; scripts/first-owner.mjs makes the link) ──────────────────────────
 // Every statement here is dead the moment ANY account exists: it is not a second way in.
 export const liveFirstLink = (env, hash, nowIso) => env.DB.prepare(
   `SELECT id, email, name FROM first_owner_links

@@ -10,4 +10,4 @@ CREATE TABLE IF NOT EXISTS first_owner_links (
   used_at TEXT
 );
 
-INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('schema_version', '1031_first_owner', '2026-12-25T00:00:00.000Z');
+INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES ('schema_version', '1060_first_owner', '2026-12-25T00:00:00.000Z');

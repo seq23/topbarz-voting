@@ -18,7 +18,7 @@ A plain-words version of `BOOTH.md` (the contract wins where they differ). **TES
 GitHub also gives every pull request its own preview link.
 
 ## The guest's journey, start to finish
-1. **Arrives.** The door screen shows the price and a QR code (good for 2 hours). If the bar is closed, has no beats or the booth is down, the screen says so instead.
+1. **Arrives.** The door screen shows the price and a QR code. The door swaps in a fresh code by itself every 15 minutes, so the code on the wall never runs out. The 2 hours is how long a phone that scanned it can keep using the pay page (at least 1 h 45 min), so a link someone texts a friend or posts online stops working. If the bar is closed, has no beats or the booth is down, the screen says so instead.
 2. **Pays,** on their phone (after scanning) or on the bar's iPad. The price locks when the page opens. A promo code is optional, then name, email and one consent tick. Pressing Pay takes a place in line (10 at most). $0 and sponsor-paid orders go straight to a code. Every other payment is **simulated** today, because there's no Stripe key.
 3. **Waits.** Their page shows their code, the people ahead and "about N minutes" (10 per person). They get one "your turn" email if they had to wait. If they walk off, staff press "Not here, next guest", and the guest can tap "I'm back" to rejoin at the end. The shared iPad asks "Still there?" and wipes itself after a minute with no touch.
 4. **Enters the code** at the door. They have 15 minutes to use it, and wrong tries get a cooldown.

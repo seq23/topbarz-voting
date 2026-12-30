@@ -332,7 +332,7 @@ async function invite(context, target, m) {
   if (slot.refused) return unsent(slot.refused === "budget" ? "budget" : "cooldown");
   const code = newCode();
   await db.prepare(STORE_TEAM_CODE_SQL).bind(target.id, await teamCodeHmac(env, target.id, code), nowS + VERIFICATION.codeTtl, nowS).run();
-  const sent = await sendMail(env, target.email, teamInviteEmail(code, origin));
+  const sent = await sendMail(env, target.email, teamInviteEmail(code, origin, nyeOn(env)));
   if (!sent.ok) {
     if (sent.sent === "no") await releaseTeamSlot(db, slot.slot);
     return unsent("mail_error");
@@ -495,7 +495,8 @@ async function repoint(context, code, m) {
   if (!ids || ids.length > 20 || ids.some((v) => !Number.isInteger(v) || v < 1)) throw new HttpError(400, "bad_people", "Pick the people who are on this song.");
   const note = String(body.note ?? "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX);
   const now = Date.now();
-  if (await contestClosed(env, now)) throw new HttpError(403, "voting_closed", "Voting has closed, so songs can no longer change.");
+  // On the NYE night there is no vote, and December's close stops nothing here (syncEntry moves nothing after it).
+  if (!nyeOn(env) && await contestClosed(env, now)) throw new HttpError(403, "voting_closed", "Voting has closed, so songs can no longer change.");
   const db = env.DB;
   const track = await db.prepare(CONTEST_TRACK_SQL).bind(code).first();
   if (!track) throw new HttpError(404, "no_song", "No booth song has that code.");

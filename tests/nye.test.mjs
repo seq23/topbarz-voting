@@ -10,7 +10,7 @@ import * as party from "../functions/api/party/[[path]].js";
 import * as state from "../functions/api/state.js";
 import { _resetStateMemo } from "../functions/api/state.js";
 import { NYE_TERMS_VERSION, TERMS_VERSION, nyeOn } from "../functions/_lib/party.js";
-import { signTeamToken } from "../functions/_lib/team.js";
+import { signTeamToken, teamInviteEmail } from "../functions/_lib/team.js";
 import { NYE_WORDS } from "../functions/_lib/words.js";
 import { NYE_PRIVACY } from "../functions/_lib/party-privacy.js";
 import { COPY as JOIN, NYE_COPY as NYE_JOIN } from "../public/js/join-copy.js";
@@ -150,4 +150,23 @@ test("old links: a song on the December page is linked at /holiday-party", () =>
   assert.equal(trackLink("https://voting.topbarz.com", "bria", "/holiday-party"), "https://voting.topbarz.com/holiday-party#bria");
   assert.equal(trackLink("https://voting.topbarz.com", "bria", "/"), "https://voting.topbarz.com/#bria");
   assert.match(fs.readFileSync(path.join(ROOT, "public/js/nye.js"), "utf8"), /location\.replace\(`\/holiday-party\$\{location\.hash\}`\)/);
+});
+
+test("the December close stops nothing for tonight's team: a song can still be re-pointed", async () => {
+  const late = { ...env, VOTING_ENDS_AT: "2020-06-01T00:00:00Z" };
+  assert.equal((await post("join", person("Nia Fix", "nia.fix@example.com"))).status, 201);
+  const nia = await guestRow("nia.fix@example.com");
+  const { code } = await upload("Fix Me.mp3");
+  const fixed = await post(`team/songs/${code}/people`, { guest_ids: [nia.id], note: "wrong sign-up" }, { token, e: late });
+  assert.equal(fixed.status, 200, fixed.text);
+  assert.equal(fixed.body.song.people, 1);
+});
+
+test("the team invite names tonight, not the Christmas party", () => {
+  const night = teamInviteEmail("123456", "https://voting.topbarz.com", true);
+  for (const body of [night.text, night.html]) {
+    assert.match(body, /New Year's Eve at Dumbo House/);
+    assert.doesNotMatch(body, /Christmas/);
+  }
+  assert.match(teamInviteEmail("123456", "https://voting.topbarz.com").text, /Christmas party/);
 });

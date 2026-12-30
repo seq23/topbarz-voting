@@ -12,7 +12,9 @@
 
 // The public pages and the title each is counted under. Any other address is counted as "/other".
 export const PAGES = {
-  "/": "Vote",
+  "/": "Home",
+  "/holiday-party": "Vote",
+  "/nye-terms": "NYE Recording Terms",
   "/holiday-rules": "Official Rules",
   "/holiday-terms": "Guest Recording Terms",
   "/privacy": "Privacy note",

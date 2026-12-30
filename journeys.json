@@ -7,13 +7,11 @@
     {
       "id": "live-fan-opens-the-vote-page",
       "site": "voting",
-      "who": "A fan scans the QR after the contest and opens the live page read-only: the songs, the Top Voted order, the privacy note and the rules (nothing is typed or tapped that writes)",
+      "who": "A guest opens the live site read-only: the front page, the privacy note and the December 13 papers (nothing is typed or tapped that writes; the voting page's Top Voted order is walked on local data, journeys-local.json)",
       "must": true,
       "steps": [
         { "go": "/" },
         { "see": "JUMP IN THE BOOTH" },
-        { "tap": "button=Top Voted" },
-        { "see": "Showing the most-voted songs first." },
         { "go": "/privacy" },
         { "see": "Privacy note" },
         { "go": "/holiday-rules" },

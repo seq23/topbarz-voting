@@ -10,7 +10,7 @@ import { api } from "./api.js";
 import { $, h } from "./dom.js";
 import { festive } from "./festive.js";
 import { HOLIDAY } from "./party-copy.js";
-import { COPY as SHIPPED } from "./join-copy.js";
+import { COPY as SHIPPED, NYE_COPY } from "./join-copy.js";
 import { GUEST_KEY, GUEST_POLL_MS, isGuestKey, joinPayload, placeWords } from "./party-rules.js";
 
 const els = {
@@ -28,7 +28,10 @@ const app = { key: null, view: null, timer: null, busy: false };
 // ── The words, with any the team changed on /team laid over them (functions/join.js puts them in the page)
 const block = (id, empty) => { try { return JSON.parse(document.querySelector(`script#${id}[type="application/json"]`)?.textContent || empty); } catch { return JSON.parse(empty); } };
 const changed = () => block("tbz-words", "{}");
-const COPY = { ...SHIPPED, ...changed() };
+// functions/join.js marks the page on the NYE night.
+const NYE = document.documentElement.dataset.night === "nye";
+const COPY = { ...SHIPPED, ...(NYE ? NYE_COPY : {}), ...changed() };
+const TERMS = NYE ? "/nye-terms" : "/holiday-terms";
 document.title = `${COPY.headline} | Top Barz`;
 els.offTitle.textContent = HOLIDAY.off;
 els.offNote.textContent = HOLIDAY.offNote;
@@ -48,7 +51,7 @@ const asked = QUESTIONS.map((q) => {
   return { q, input, box: h("div", { class: "field" }, label, input) };
 });
 els.instagram.parentElement.after(...asked.map((a) => a.box));
-const termsLink = (text) => h("a", { href: "/holiday-terms", target: "_blank", rel: "noopener", text });
+const termsLink = (text) => h("a", { href: TERMS, target: "_blank", rel: "noopener", text });
 els.termsLead.replaceChildren(`${COPY.termsLead} `, termsLink(COPY.termsLink));
 $("tbz-join-agree-label").replaceChildren(COPY.agreeBefore, termsLink(COPY.agreeLink), COPY.agreeAfter);
 els.send.textContent = COPY.send;
@@ -59,7 +62,7 @@ els.again.textContent = COPY.again;
 // only by a tap, in a new tab so this page stays open behind it and keeps the place up to date. The
 // address is fixed in join-copy.js (https only); only the label can be reworded on /team.
 els.beats.textContent = COPY.beatsButton;
-if (/^https:\/\//.test(SHIPPED.beatsUrl)) els.beats.href = SHIPPED.beatsUrl; else els.beats.hidden = true;
+if (!NYE && /^https:\/\//.test(SHIPPED.beatsUrl)) els.beats.href = SHIPPED.beatsUrl; else els.beats.remove();
 els.forget.textContent = COPY.forget;
 
 // ── The one thing kept: the person's key
@@ -103,6 +106,7 @@ async function refresh() {
   try {
     const { data } = await api("/api/party/me", { method: "POST", body: { guest_key: app.key }, timeout: 10000 });
     els.refresh.hidden = true;
+    if (data?.needs_terms) { signAgain(); return; }
     draw(data);
   } catch (err) {
     if (err?.code === "no_guest") { dropKey(); app.key = null; show("form"); return; }
@@ -110,6 +114,14 @@ async function refresh() {
     els.refresh.hidden = false;
   }
   app.timer = setTimeout(refresh, GUEST_POLL_MS);
+}
+// A phone from an earlier night: these terms are new, so the person signs up again and ticks them.
+function signAgain() {
+  clearTimeout(app.timer);
+  dropKey();
+  app.key = null;
+  show("form");
+  sayError(COPY.newTerms);
 }
 function signedUp(view, key) {
   app.key = key;
@@ -158,6 +170,7 @@ els.again.addEventListener("click", async () => {
     signedUp(data, data.guest_key);
   } catch (err) {
     if (err?.code === "no_guest") { dropKey(); app.key = null; show("form"); return; }
+    if (err?.code === "terms_required") { signAgain(); return; }
     els.refresh.textContent = err?.message || COPY.failed;
     els.refresh.hidden = false;
   } finally {
@@ -185,6 +198,7 @@ if (!(await festive())) {
   const resume = async () => {
     try {
       const { data } = await api("/api/party/me", { method: "POST", body: { guest_key: key }, timeout: 10000 });
+      if (data?.needs_terms) { signAgain(); return; }
       signedUp(data, key);
     } catch (err) {
       if (err?.code === "no_guest") { dropKey(); show("form"); return; }

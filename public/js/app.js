@@ -302,7 +302,7 @@ async function copyLink(card) {
 }
 
 function openShare(card) {
-  const link = trackLink(location.origin, card.slug);
+  const link = trackLink(location.origin, card.slug, location.pathname);
   const href = smsHref(app.platform, shareMessage(card.track.label, link));
   card.shareLink.value = link;
   card.sharePanel.hidden = false;

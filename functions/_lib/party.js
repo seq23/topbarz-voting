@@ -26,6 +26,26 @@ export const RULES_PATH = "/holiday-rules";
 export const TERMS_VERSION = "holiday-2026-terms-final-1";
 export const TERMS_PATH = "/holiday-terms";
 
+// The NYE night (Scooter, 30 Dec 2026: "Can we turn the holiday party site into our NYE one for Dumbo
+// House?"): the same party machinery (sign-up, line, /team, upload station, song pickup) with no voting,
+// contest or prize, and its own recording terms. PARTY_EVENT = "nye" in wrangler.toml turns it on; it
+// needs the party switch on too. The December 13 voting page is then served at /holiday-party.
+export const nyeOn = (env) => holidayOn(env) && env?.PARTY_EVENT === "nye";
+export const HOLIDAY_PATH = "/holiday-party";
+export const NYE_TERMS_VERSION = "nye-2026-terms-1";
+export const NYE_TERMS_PATH = "/nye-terms";
+export const termsVersionFor = (env) => (nyeOn(env) ? NYE_TERMS_VERSION : TERMS_VERSION);
+// "Start with an empty line and keep all the old data": npm run new-night closes what is still open and
+// writes when it did, in this settings row. The team's line leaves out whoever was done or removed by
+// then; every row is kept.
+export const LINE_CLEARED_KEY = "party_line_cleared_at";
+export const LINE_CLEARED_SQL = `SELECT value FROM settings WHERE key = '${LINE_CLEARED_KEY}'`;
+export function sinceCleared(sessions, row) {
+  const at = Number(row?.value);
+  if (!Number.isFinite(at)) return sessions;
+  return sessions.filter((s) => !((s.done_at && s.done_at <= at) || (s.removed_at && s.removed_at <= at)));
+}
+
 export const PARTY_NAME_MAX = 80;
 export const PARTY_CITY_MAX = 80;
 export const PARTY_INSTAGRAM_MAX = 60;
@@ -187,10 +207,10 @@ export const NEW_SESSION_SQL = "INSERT OR IGNORE INTO party_sessions (code, crea
 // The name and city a sign-up gave, for the song owner's voter row (functions/api/booth/[[path]].js sendSongCode).
 export const GUEST_NAME_CITY_SQL = "SELECT name, city FROM party_guests WHERE email = ?1";
 export const GUEST_BY_EMAIL_SQL = "SELECT g.id, g.session_id, g.name, g.phone, g.city, g.instagram, s.status, s.done_at, s.removed_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.email = ?1";
-export const GUEST_BY_KEY_SQL = "SELECT g.id, g.name, g.session_id, s.code, s.status, s.done_at, s.removed_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.guest_key = ?1";
-export const INSERT_GUEST_SQL = `INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash, terms_at, terms_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, '${TERMS_VERSION}') RETURNING id`;
+export const GUEST_BY_KEY_SQL = "SELECT g.id, g.name, g.session_id, g.terms_version, s.code, s.status, s.done_at, s.removed_at FROM party_guests g JOIN party_sessions s ON s.id = g.session_id WHERE g.guest_key = ?1";
+export const INSERT_GUEST_SQL = `INSERT INTO party_guests (session_id, name, phone, email, city, instagram, guest_key, joined_at, ip_hash, terms_at, terms_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10) RETURNING id`;
 // Back in line: the same row, in the new session, with what they typed this time and a new key.
-export const REJOIN_GUEST_SQL = `UPDATE party_guests SET session_id = ?2, name = ?3, phone = ?4, city = ?5, instagram = ?6, guest_key = ?7, joined_at = ?8, ip_hash = ?9, terms_at = COALESCE(?10, terms_at), terms_version = CASE WHEN ?10 IS NULL THEN terms_version ELSE '${TERMS_VERSION}' END WHERE id = ?1`; // ?10: the tick's time on /join; null on a one-tap rejoin (no tick given, the old one kept)
+export const REJOIN_GUEST_SQL = `UPDATE party_guests SET session_id = ?2, name = ?3, phone = ?4, city = ?5, instagram = ?6, guest_key = ?7, joined_at = ?8, ip_hash = ?9, terms_at = COALESCE(?10, terms_at), terms_version = CASE WHEN ?10 IS NULL THEN terms_version ELSE ?11 END WHERE id = ?1`; // ?11: the terms that were on the page. ?10: the tick's time on /join; null on a one-tap rejoin (no tick given, the old one kept)
 export const VISIT_SQL = "INSERT INTO party_visits (guest_id, session_id, joined_at) VALUES (?1, ?2, ?3)";
 // The whole line, small enough to read at once at a bar (sessions with their guests).
 export const LINE_SESSIONS_SQL = "SELECT id, code, status, done_at, removed_at, created_at, status_at, texted_at, take_id FROM party_sessions WHERE id IN (SELECT DISTINCT session_id FROM party_guests)";

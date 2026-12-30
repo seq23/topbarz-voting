@@ -60,7 +60,7 @@ export const COPY = {
   flagged: "{name}: {why}. If that is not who just recorded, ask the ambassador to fix it on the team page before you upload.",
   // Uploading with nobody at the upload station: asked first, on the page itself (Scooter, 18 Nov
   // 2026: the browser's own pop-up "is easy to miss").
-  walkUpConfirm: "Upload with nobody on it? Nobody is at the upload station, so nobody can enter this song in the contest until the team puts its people on it from the team page.",
+  walkUpConfirm: "Upload with nobody on it? Nobody is at the upload station, so the song has nobody on it until the team puts its people on it from the team page.",
   walkUpPick: "Wait for the names",
   walkUpGo: "Upload with nobody on it",
   walkUpHeld: "Holding {file}. Nothing is uploaded. When the ambassador taps the last person of the recording out of the booth, their names show above and this page asks you to confirm them. Only your Yes uploads it.",

@@ -14,6 +14,10 @@ EMAIL_VERIFICATION = "on"
 # the go-live PR (#29, with Scooter's final rules and terms), which merges only on Scooter's typed yes;
 # "on" in preview. Back to "off" after the contest. See RUNBOOK.md, "The holiday party".
 HOLIDAY_EVENT = "on"
+# The NYE night at Dumbo House (30 Dec 2026): the party's sign-up, line, upload and pickup with no vote,
+# contest or prize, its own recording terms, and the December 13 voting page at /holiday-party. It needs
+# HOLIDAY_EVENT on. Remove this line to go back to the December 13 site. RUNBOOK.md, "NYE at Dumbo House".
+PARTY_EVENT = "nye"
 # The switchable parts (functions/_lib/parts.js): search, reactions, voter-prize, analytics, top-voted. Each can be on
 # without the others. "voter-prize" stays out of this line until its open details are settled
 # (VOTER_PRIZE.review in functions/_lib/voter-prize.js): tests/parts.test.mjs fails otherwise.
@@ -40,6 +44,7 @@ APP_ENV = "preview"
 ALLOW_END_OVERRIDE = "1"
 EMAIL_VERIFICATION = "on"
 HOLIDAY_EVENT = "on"
+PARTY_EVENT = "nye"
 # Every part; ?preview=<part> on the preview site shows one alone.
 PARTS_ON = "search reactions voter-prize analytics top-voted"
 

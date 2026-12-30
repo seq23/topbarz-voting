@@ -54,7 +54,7 @@ import { HttpError, fail, ipHash, json, readJson, route } from "../../_lib/http.
 import {
   ADD_GIF_SQL, ADD_PHOTO_SQL, GIFS_SHOWN_SQL, PHOTOS_SQL, PHOTO_MAX_BYTES, REMOVE_ALL_GIFS_SQL, REMOVE_PHOTO_SQL, RESTORE_GIFS_SQL, RESTORE_PHOTO_SQL, SET_GIFS_SHOWN_SQL, THUMB_MAX_BYTES, gifsShown, isJpeg, parsePhotoSizes, parseWindow, toPhoto,
   CLOSE_TAKE_SQL, END_TAKE_SQL, GIFS_SQL, GUEST_BY_EMAIL_SQL, GUEST_BY_KEY_SQL, INSERT_GUEST_SQL, LANE_COLUMNS, LINE_GUESTS_SQL, LINE_SESSIONS_SQL, NEW_SESSION_SQL, NEW_TAKE_SQL, OPEN_TAKE_SQL, REJOIN_GUEST_SQL, REMOVAL_EVENT_SQL, REMOVE_GIF_SQL, REMOVE_SQL, PUT_BACK_SQL, REMOVED, REOPEN_TAKE_SQL, SESSION_CODE_TRIES, SESSION_NAMES_SQL, SET_STATUS_SQL, SET_TAKE_SQL, STATUS_EVENT_SQL, TAKE_OF_SQL, TEXTED_SQL, VISIT_SQL,
-  firstOf, guestFlags, guestKey, holidayOn, isGuestKey, laneOf, lineOrder, parsePartyGif, parseSignUp, parseStatusChange, randomSessionCode, toGif,
+  firstOf, guestFlags, guestKey, holidayOn, isGuestKey, laneOf, lineOrder, nyeOn, sinceCleared, termsVersionFor, LINE_CLEARED_SQL, NYE_TERMS_VERSION, parsePartyGif, parseSignUp, parseStatusChange, randomSessionCode, toGif,
 } from "../../_lib/party.js";
 import { lineCsv, songsCsv, votersCsv, votesCsv } from "../../_lib/party-export.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../../_lib/ratelimit.js";
@@ -65,6 +65,7 @@ import { ANSWERS_SQL, addQuestion, answerSteps, changeQuestion, liveQuestions, p
 
 const segments = (params) => (Array.isArray(params?.path) ? params.path : [params?.path]).filter((s) => typeof s === "string" && s !== "");
 const off = () => { throw new HttpError(404, "party_off", "Nothing on right now."); };
+const noContest = () => { throw new HttpError(404, "contest_off", "There is no vote tonight."); };
 const limited = async (db, key, limit, what) => assertUnderLimit(await limitStatement(db, key, limit).all(), limit, what);
 
 // ── Guests ─────────────────────────────────────────────────────────────────────────────────────
@@ -121,8 +122,8 @@ async function join(context) {
   // no email, so a stranger who knows it must never change the name on that person's songs or the phone the team
   // texts. Changing details is the team's job at the booth.
   await db.batch(guests.map((g, i) => existing[i]
-    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip, now + i)
-    : db.prepare(INSERT_GUEST_SQL).bind(session.id, g.name, g.phone, g.email, g.city, g.instagram, keys[i], now + i, ip)));
+    ? db.prepare(REJOIN_GUEST_SQL).bind(existing[i].id, session.id, existing[i].name, existing[i].phone, existing[i].city, existing[i].instagram, keys[i], now + i, ip, now + i, termsVersionFor(env))
+    : db.prepare(INSERT_GUEST_SQL).bind(session.id, g.name, g.phone, g.email, g.city, g.instagram, keys[i], now + i, ip, termsVersionFor(env))));
   const ids = await db.batch(guests.map((g) => db.prepare("SELECT id FROM party_guests WHERE email = ?1").bind(g.email)));
   await db.batch([...ids.map((r, i) => db.prepare(VISIT_SQL).bind(r.results[0].id, session.id, now + i)), ...answerSteps(db, ids[0].results[0].id, answers.value, now, Boolean(existing[0]))]);
   maybePrune(context);
@@ -147,18 +148,25 @@ async function rejoin(context) {
   const found = await guestFrom(context, body.guest_key);
   const lane = laneOf(found);
   if (!FREE_LANES.includes(lane)) throw new HttpError(409, "already_in_line", lane === "booth" ? "You're in the booth right now." : lane === "upload" ? "You're just out of the booth: the engineer is saving your song. You can get back in line once it is uploaded." : "You already have a place in line.", { lane });
+  // New recording terms for NYE: one tap would skip them, so someone who last agreed to other terms
+  // signs up again and ticks the new box.
+  if (needsTerms(env, found)) throw new HttpError(409, "terms_required", "New night, new recording terms: fill in the sign-up again and tick the box.");
   const g = await db.prepare("SELECT id, name, phone, city, instagram FROM party_guests WHERE id = ?1").bind(found.id).first();
   const now = Date.now();
   const ip = await ipHash(request, env);
   await limited(db, `party:join:ip:${ip}`, LIMITS.partyJoinsPerIp, "sign-ups");
   const session = await newSession(db, now);
   const key = guestKey();
-  await db.batch([db.prepare(REJOIN_GUEST_SQL).bind(g.id, session.id, g.name, g.phone, g.city, g.instagram, key, now, ip, null), db.prepare(VISIT_SQL).bind(g.id, session.id, now)]);
+  await db.batch([db.prepare(REJOIN_GUEST_SQL).bind(g.id, session.id, g.name, g.phone, g.city, g.instagram, key, now, ip, null, null), db.prepare(VISIT_SQL).bind(g.id, session.id, now)]);
   return json({ guest_key: key, ...(await guestView(db, { name: g.name, session_id: session.id, status: "waiting", done_at: null })) }, 201);
 }
+// NYE: a guest out of the line who last agreed to other terms.
+const needsTerms = (env, guest) => nyeOn(env) && FREE_LANES.includes(laneOf(guest)) && guest.terms_version !== NYE_TERMS_VERSION;
 async function me(context) {
   const body = await readJson(context.request);
-  return json(await guestView(context.env.DB, await guestFrom(context, body.guest_key)));
+  const guest = await guestFrom(context, body.guest_key);
+  const view = await guestView(context.env.DB, guest);
+  return json(needsTerms(context.env, guest) ? { ...view, needs_terms: true } : view);
 }
 
 // ── The team's sign-in ───────────────────────────────────────────────────────────────────────
@@ -217,7 +225,7 @@ async function member(context) {
 async function line(context) {
   const db = context.env.DB;
   const now = Date.now();
-  const [sessions, guests, takes, said] = await db.batch([db.prepare(LINE_SESSIONS_SQL), db.prepare(LINE_GUESTS_SQL), db.prepare("SELECT id, opened_at, closed_at, track_id FROM party_takes WHERE id IN (SELECT take_id FROM party_sessions WHERE take_id IS NOT NULL AND done_at IS NULL)"), db.prepare(ANSWERS_SQL)]);
+  const [sessions, guests, takes, said, cleared] = await db.batch([db.prepare(LINE_SESSIONS_SQL), db.prepare(LINE_GUESTS_SQL), db.prepare("SELECT id, opened_at, closed_at, track_id FROM party_takes WHERE id IN (SELECT take_id FROM party_sessions WHERE take_id IS NOT NULL AND done_at IS NULL)"), db.prepare(ANSWERS_SQL), db.prepare(LINE_CLEARED_SQL)]);
   const answersOf = new Map();
   for (const a of said.results ?? []) answersOf.set(a.guest_id, [...(answersOf.get(a.guest_id) ?? []), { label: a.label, value: a.value }]);
   const bySession = new Map();
@@ -225,7 +233,7 @@ async function line(context) {
   const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
   return json({
     now: new Date(now).toISOString(),
-    sessions: lineOrder((sessions.results ?? []).map((s) => ({ ...s, guests: bySession.get(s.id) ?? [] }))).map((s) => ({ id: s.id, code: s.code, status: s.lane, place: s.place, take_id: s.take_id ?? null, created_at: iso(s.created_at), status_at: iso(s.status_at), texted_at: iso(s.texted_at), guests: s.guests })),
+    sessions: lineOrder(sinceCleared(sessions.results ?? [], cleared.results?.[0]).map((s) => ({ ...s, guests: bySession.get(s.id) ?? [] }))).map((s) => ({ id: s.id, code: s.code, status: s.lane, place: s.place, take_id: s.take_id ?? null, created_at: iso(s.created_at), status_at: iso(s.status_at), texted_at: iso(s.texted_at), guests: s.guests })),
     takes: (takes.results ?? []).map((t) => ({ id: t.id, opened_at: iso(t.opened_at), closed: t.closed_at !== null, closed_at: iso(t.closed_at), uploaded: t.track_id !== null })),
   });
 }
@@ -240,6 +248,11 @@ async function setStatus(context, id, m) {
   if (from === "done" && to === "upload") {
     const take = await db.prepare(TAKE_OF_SQL).bind(id).first();
     if (!take || take.track_id) throw new HttpError(409, "already_uploaded", "This person's song is already uploaded. To put them on a different song, use Change who's on it under Songs.");
+  }
+  // NYE: nobody is recorded without the NYE terms (a place left open from December, before new-night ran).
+  if (to === "booth" && nyeOn(context.env)) {
+    const other = await db.prepare("SELECT name FROM party_guests WHERE session_id = ?1 AND (terms_version IS NULL OR terms_version != ?2) LIMIT 1").bind(id, NYE_TERMS_VERSION).first();
+    if (other) throw new HttpError(409, "terms_required", `${firstOf(other.name)} has not agreed to the New Year's Eve recording terms. Ask them to sign up again on their phone.`);
   }
   const joining = to === "booth" && from === "waiting" ? await whichTake(db) : null;
   const removal = to === REMOVED || from === REMOVED;
@@ -436,6 +449,7 @@ async function windowView(context) {
   });
 }
 async function saveWindow(context, m) {
+  if (nyeOn(context.env)) noContest();
   const parsed = parseWindow(await readJson(context.request));
   if (!parsed.ok) throw new HttpError(400, parsed.error, parsed.message, { field: parsed.field });
   const db = context.env.DB;
@@ -458,6 +472,7 @@ async function songs(context) {
 }
 const songOf = async (db, code, fallback) => (await teamSongs(db)).find((s) => s.code === code) ?? fallback;
 async function pull(context, code, m) {
+  if (nyeOn(context.env)) noContest();
   const body = await readJson(context.request);
   if (typeof body.pulled !== "boolean") throw new HttpError(400, "bad_pull", "Send { pulled: true } or { pulled: false }.");
   const { env } = context;
@@ -502,7 +517,7 @@ export const onRequest = route({
   async GET(context) {
     const parts = segments(context.params);
     // GET /api/party (this catch-all also takes the bare path): whether the party is on here.
-    if (parts.length === 0) return json({ on: holidayOn(context.env) }, 200, { "cache-control": "public, max-age=30" });
+    if (parts.length === 0) return json({ on: holidayOn(context.env), ...(nyeOn(context.env) ? { night: "nye" } : {}) }, 200, { "cache-control": "public, max-age=30" });
     if (!holidayOn(context.env)) off();
     if (parts[0] !== "team") return fail(404, "not_found", "No such API route.");
     const m = await member(context);

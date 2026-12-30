@@ -4,8 +4,9 @@
 // ── Share
 // A track's own link. `origin` is the address the page is being read at, so a shared link always
 // opens the same site the sharer was on.
-export function trackLink(origin, slug) {
-  return `${String(origin).replace(/\/+$/, "")}/#${slug}`;
+// `path`: where the voting page is (/, or /holiday-party on the NYE night).
+export function trackLink(origin, slug, path = "/") {
+  return `${String(origin).replace(/\/+$/, "")}${path === "/holiday-party" ? path : "/"}#${slug}`;
 }
 
 export function shareMessage(label, link) {

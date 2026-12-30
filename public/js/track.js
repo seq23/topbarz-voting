@@ -22,7 +22,7 @@ import { $, h } from "./dom.js";
 import { boothShareMessage, detectPlatform, listenLink, safeMediaUrl, smsHref, voterTokenLive } from "./logic.js";
 import { CODE_INPUT_MAX, artworkFor, cleanEmail, cleanPeople, cleanTrack, codeFrom, codeFromSearch, isCode, safeArtUrl, shareRoute, squareCrop, voteWords } from "./booth-rules.js";
 import { createControls, createPlayer } from "./player.js";
-import { COPY } from "./track-copy.js";
+import { COPY, NYE_COPY } from "./track-copy.js";
 import { festive } from "./festive.js";
 import { LINE_POLL_MS, accessLine, cleanContest, contestLine } from "./party-rules.js";
 
@@ -114,6 +114,8 @@ function rememberSession(email, token) {
   try { localStorage.setItem(SESSION_KEY, JSON.stringify({ email, token })); } catch {}
 }
 const tokenOf = (track) => sessionFor(track?.you?.email);
+const isNye = (track) => track?.contest?.night === "nye";
+const wordsFor = (track) => (isNye(track) ? { ...COPY, ...NYE_COPY } : COPY);
 
 // ── The words (track-copy.js)
 document.title = `${COPY.headline} | Top Barz`;
@@ -220,7 +222,7 @@ function showTrack(track) {
   app.track = track;
   if (track.locked) {
     // Not theirs to hear yet: no player and no Download, only the line that says why.
-    els.list.replaceChildren(h("p", { class: "switch-note", text: COPY.locked }));
+    els.list.replaceChildren(h("p", { class: "switch-note", text: wordsFor(track).locked }));
     els.download.hidden = true;
   } else {
     app.row = createRow(track);
@@ -277,7 +279,7 @@ function drawVerify() {
   const show = Boolean(t) && !t.you.verified && (t.locked || Boolean(t.contest));
   els.verify.hidden = !show;
   if (!show) { els.verifyForm.hidden = true; els.verifyMsg.hidden = true; els.verifySend.hidden = false; return; }
-  els.verifyNote.textContent = (t.locked ? COPY.verifyLocked : COPY.verifyOpen).replace("{email}", t.you.email);
+  els.verifyNote.textContent = (t.locked ? COPY.verifyLocked : wordsFor(t).verifyOpen).replace("{email}", t.you.email);
 }
 function verifySay(text) {
   els.verifyMsg.textContent = text;
@@ -399,7 +401,7 @@ function drawContest() {
   els.actions.classList.toggle("is-square", Boolean(c));
   els.download.textContent = c ? COPY.downloadSong : COPY.download;
   els.share.textContent = c ? COPY.shareSong : COPY.share;
-  els.viewContest.hidden = !c;
+  els.viewContest.hidden = !c || isNye(app.track);
   if (c) els.viewContest.href = c.vote_url;
   for (const el of [els.publicRow, els.publicNote, els.publicGroup, els.voteRow, els.voteNote]) el.hidden = Boolean(c);
   els.artRow.hidden = Boolean(c) && !manages;
@@ -408,10 +410,10 @@ function drawContest() {
   // "You can hear and download this song" only when it is true: never on a locked song, never before the code step.
   els.listenOnly.hidden = !c || performer || Boolean(app.track?.locked) || !app.track?.you.verified;
   els.listenOnly.textContent = COPY.listenOnly;
-  els.onSong.textContent = manages ? COPY.youreOn : "";
+  els.onSong.textContent = manages ? wordsFor(app.track).youreOn : "";
   els.onSong.hidden = !manages;
   // The entry's status is everyone's to see; its box is everyone's on the song.
-  els.contest.hidden = !c || c.nobody;
+  els.contest.hidden = !c || c.nobody || isNye(app.track);
   drawShare();
   if (!c) return;
   els.contestBox.closest(".contest-check").hidden = !manages;

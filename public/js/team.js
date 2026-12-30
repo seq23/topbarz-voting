@@ -20,7 +20,7 @@ import { detectPlatform } from "./logic.js";
 import { HOLIDAY } from "./party-copy.js";
 import { formatEndsLine } from "./logic.js";
 import { LINE_POLL_MS, STATUS, TEAM_KEY, TEAM_TABS, UNDO_MS, clockWords, dashboardCounts, directory, fitWithin, flagWords, groupLabel, groupSmsHref, isTeamToken, moves, msToZoneLocal, nextTwo, recordings, tabFromHash, zoneLocalToMs } from "./party-rules.js";
-import { COPY } from "./team-copy.js";
+import { COPY, NYE_COPY } from "./team-copy.js";
 
 const els = Object.fromEntries([
   "headline", "loading", "off", "off-title", "off-note", "off-signed", "off-upload", "off-upload-link", "signin", "signin-title", "signin-intro", "email-form", "email", "email-label", "send", "code-form", "code-sent", "code", "code-label", "check", "resend", "change", "signin-error",
@@ -46,7 +46,8 @@ const ZONE = HOLIDAY.dates.closesZone;
 // ── The words
 document.title = `${COPY.headline} | Top Barz`;
 const words = { tabDashboard: "tabDashboard", tabLine: "tabLine", tabSongs: "tabSongs", tabGallery: "tabGallery", tabMore: "tabMore", dashTitle: "dashTitle", firstrun: "firstRun", linksTitle: "linksTitle", dirTitle: "dirTitle", dirFindLabel: "dirFind", lineTitle: "lineTitle", lineHelp: "lineHelp", wordsTitle: "wordsTitle", wordsIntro: "wordsIntro", wordsLogTitle: "wordsLogTitle", questionsTitle: "questionsTitle", questionsIntro: "questionsIntro", questionNewLabel: "questionNew", questionRequiredLabel: "questionRequired", questionAdd: "questionAdd", windowTitle: "windowTitle", windowRules: "windowRules", windowOpensLabel: "windowOpens", windowClosesLabel: "windowCloses", windowSave: "windowSave", windowDefault: "windowDefault", photosTitle: "photosTitle", photosIntro: "photosIntro", photosAddText: "photosAdd", photosNone: "photosNone", gifsShownLabel: "gifsShown", gifsRemoveAll: "gifsRemoveAll", headline: "headline", offNote: null, signinTitle: "signInTitle", signinIntro: "signInIntro", emailLabel: "emailLabel", send: "sendCode", codeLabel: "codeLabel", check: "check", change: "changeEmail", signout: "signOut", nextLabel: "nextUp", afterLabel: "afterThat", doneTitle: "doneTitle", waitingTitle: "waitingTitle", removedTitle: "removedTitle", boothTitle: "boothTitle", boothIntro: "boothIntro", boothNone: "boothNone", uploadTitle: "uploadTitle", uploadIntro: "uploadIntro", uploadNone: "uploadNone", repointIntro: "repointIntro", repointFindLabel: "repointFind", repointNoteLabel: "repointNote", repointSave: "repointSave", repointCancel: "cancel", songsTitle: "songsTitle", songsIntro: "songsIntro", songsNone: "songsNone", exportTitle: "exportTitle", exportIntro: "exportIntro", exportLine: "exportLine", exportSongs: "exportSongs", exportVotes: "exportVotes", exportVoters: "exportVoters", gifsTitle: "gifsTitle", gifsIntro: "gifsIntro", gifsChosenTitle: "gifsChosen", gifsNone: "gifsNone", gifSearchLabel: "gifsSearch", gifBy: "poweredBy", membersTitle: "teamTitle", membersIntro: "teamIntro", addLabel: "addLabel", addGo: "add", personClose: "close", confirmYes: "yes", confirmNo: "cancel", undo: "undo" };
-for (const [el, key] of Object.entries(words)) if (key) els[el].textContent = COPY[key];
+const sayWords = () => { for (const [el, key] of Object.entries(words)) if (key) els[el].textContent = COPY[key]; };
+sayWords();
 els.offTitle.textContent = HOLIDAY.off;
 els.offNote.textContent = HOLIDAY.offNote;
 els.loading.textContent = COPY.loading;
@@ -340,22 +341,23 @@ function songLine(s) {
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const firstNames = (names) => groupLabel(names.map((n) => String(n).split(" ")[0])) || COPY.nobodyOn;
 function drawSongs() {
+  const nye = app.night === "nye";
   els.songsNone.hidden = app.songs.length > 0;
   els.songs.replaceChildren(...app.songs.map((s) => {
-    const tone = s.pulled ? "stop" : s.entered ? "go" : "wait";
+    const tone = nye ? "wait" : s.pulled ? "stop" : s.entered ? "go" : "wait";
     const on = (s.members ?? []).map((p) => p.first_name || COPY.notSignedUp);
     return h("li", { class: `line-item is-${tone}` },
       h("div", { class: "line-head" },
-        h("span", { class: `pill pill-${tone}`, text: s.pulled ? COPY.songPulled : s.entered ? COPY.inVote : COPY.notInVote }),
+        nye ? null : h("span", { class: `pill pill-${tone}`, text: s.pulled ? COPY.songPulled : s.entered ? COPY.inVote : COPY.notInVote }),
         h("span", { class: "line-size", text: s.code })),
       h("p", { class: "next-names", text: s.label }),
       h("p", { class: "line-meta", text: s.needs_people ? COPY.songNobody : COPY.songOn.replace("{names}", groupLabel(on)) }),
-      h("p", { class: "line-meta", text: songLine(s) }),
+      h("p", { class: "line-meta", text: nye ? COPY.songUploaded.replace("{time}", new Date(s.uploaded_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : songLine(s) }),
       ...(s.repoints ?? []).map((r) => h("p", { class: "line-meta repoint-log", text: [COPY.repointLog.replace("{time}", clock(r.at)).replace("{by}", r.by || COPY.someone).replace("{before}", firstNames(r.before)).replace("{after}", firstNames(r.after)), r.note ? COPY.repointLogNote.replace("{note}", r.note) : null].filter(Boolean).join(" ") })),
       h("div", { class: "line-actions" },
         h("button", { type: "button", class: "btn btn-small", text: COPY.repoint, onclick: () => openRepoint(s) }),
         /^\/media\/booth\/[0-9a-f]{32}\.[a-z0-9]{2,4}\?dl=1$/.test(s.download_url ?? "") ? h("a", { class: "btn btn-small btn-ghost", href: s.download_url, download: "", text: COPY.songDownload }) : null,
-        s.pulled
+        nye ? null : s.pulled
           ? h("button", { type: "button", class: "btn btn-small btn-ghost", text: COPY.putBack, onclick: () => askSong(s, false) })
           : s.entered ? h("button", { type: "button", class: "btn btn-status btn-stop", text: COPY.pullOut, onclick: () => askSong(s, true) }) : null));
   }));
@@ -751,13 +753,15 @@ const LINKS = [
   ["linkLine", "#line"], ["linkUpload", "/upload"], ["linkSongs", "#songs"], ["linkGallery", "#gallery"], ["linkWindow", "#window"], ["linkDownloads", "#downloads"], ["linkTeam", "#team"],
   ["linkJoin", "/join"], ["linkTrack", "/track"], ["linkVote", "/"], ["linkJoinQr", "/join-qr"], ["linkTrackQr", "/track-qr"], ["linkRules", "/holiday-rules"],
 ];
-const drawLinks = (editor) => els.links.replaceChildren(...[...(editor ? [["linkWords", "#words"]] : []), ...LINKS].map(([k, href]) => h("li", {}, h("a", { class: "dash-link", href, text: COPY[k], ...(href.startsWith("/") && href !== "/upload" ? { target: "_blank", rel: "noopener" } : {}) }))));
+// The links that lead to the vote, its window, its rules or its gallery: not on the NYE night.
+const CONTEST_LINKS = ["linkGallery", "linkWindow", "linkVote", "linkRules"];
+const drawLinks = (editor) => els.links.replaceChildren(...[...(editor ? [["linkWords", "#words"]] : []), ...LINKS].filter(([k]) => app.night !== "nye" || !CONTEST_LINKS.includes(k)).map(([k, href]) => h("li", {}, h("a", { class: "dash-link", href, text: COPY[k], ...(href.startsWith("/") && href !== "/upload" ? { target: "_blank", rel: "noopener" } : {}) }))));
 drawLinks(false);
 function drawDashboard() {
   const c = dashboardCounts({ sessions: app.sessions, takes: app.takes, songs: app.songs });
   const tile = (n, label, href) => h("li", {}, h("a", { class: "dash-count", href }, h("span", { class: "dash-n", text: String(n) }), h("span", { class: "dash-label", text: label })));
-  els.counts.replaceChildren(tile(c.waiting, COPY.countWaiting, "#line"), tile(c.booth, COPY.countBooth, "#line"), tile(c.station, COPY.countStation, "/upload"), tile(c.songsToday, COPY.countSongs, "#songs"), tile(c.inVote, COPY.countInVote, "#songs"));
-  drawVotingNow();
+  els.counts.replaceChildren(tile(c.waiting, COPY.countWaiting, "#line"), tile(c.booth, COPY.countBooth, "#line"), tile(c.station, COPY.countStation, "/upload"), tile(c.songsToday, COPY.countSongs, "#songs"), ...(app.night === "nye" ? [] : [tile(c.inVote, COPY.countInVote, "#songs")]));
+  if (app.night !== "nye") drawVotingNow();
   drawDirectory();
 }
 function drawDirectory() {
@@ -773,7 +777,8 @@ els.dirFind.addEventListener("input", drawDirectory);
 
 // ── Tabs: Dashboard, Line, Songs, Gallery, More (the window, downloads and the team). The #hash picks one.
 function showTab() {
-  const { tab, section } = tabFromHash(location.hash);
+  let { tab, section } = tabFromHash(location.hash);
+  if (app.night === "nye" && (tab === "gallery" || section === "window")) { tab = "dashboard"; section = null; }
   app.tab = tab;
   for (const el of els.board.querySelectorAll(".team-tab")) el.hidden = el.dataset.tab !== tab;
   for (const t of TEAM_TABS) els[`tab${t[0].toUpperCase()}${t.slice(1)}`].setAttribute("aria-current", t === tab ? "page" : "false");
@@ -794,6 +799,7 @@ async function openBoard() {
   call("/api/party/team/members").then(({ data }) => drawMembers(data.members)).catch(() => {});
   call("/api/party/team/words").then(({ data }) => drawWords(data)).catch(() => {});
   call("/api/party/team/questions").then(({ data }) => drawQuestions(data)).catch(() => {});
+  if (app.night === "nye") return; // the gallery is on the December 13 voting page
   call("/api/party/team/gifs").then(({ data }) => takeGifs(data)).catch(() => {});
   call("/api/party/team/photos").then(({ data }) => { app.photos = data.photos ?? []; drawPhotos(); }).catch(() => {});
   searchGifs();
@@ -808,8 +814,21 @@ function showSignedOff() {
   els.offUpload.hidden = false;
 }
 
+// The NYE night: its own words, and nothing about a contest.
+function dressNight() {
+  if (app.night !== "nye") return;
+  Object.assign(COPY, NYE_COPY);
+  sayWords();
+  els.votingNow.hidden = true;
+  els.tabGallery.hidden = true;
+  document.getElementById("tbz-window").hidden = true;
+  drawLinks(false);
+}
+
 view("loading");
-app.partyOn = await festive();
+app.night = await festive();
+app.partyOn = Boolean(app.night);
+dressNight();
 if (!app.partyOn) {
   const kept = saved();
   if (kept) { app.token = kept.token; app.me = kept.email ?? ""; showSignedOff(); } else { els.signinIntro.textContent = COPY.offSignIn; view("signin"); }

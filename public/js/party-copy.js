@@ -1,9 +1,9 @@
 // The holiday party's shared words (Scooter, 17 Nov 2026, his revision list of 18 Nov: "Event names
 // use "&": Dick & Jane's and Blitz & Bubbles"). Scooter's final Official Rules and Guest Recording
 // Terms (sent 9 Dec 2026, 9:28 PM CT) win over every earlier note: "Voting opens 12:00pm ET on
-// Dec 13 and closes 11:59pm PT on Dec 17". The prize is Sequoia's ruling of 10 Dec 2026 (below). The partner logos are white marks on the black (scripts/make-partner-logos.mjs; Google Flow
-// Music's is the white lockup sent with the rules), sized by visual weight, in one row under "in
-// partnership with".
+// Dec 13 and closes 11:59pm PT on Dec 17". The prize is Sequoia's ruling of 10 Dec 2026 (below). The partner
+// logos came off on 30 Dec 2026 (Scooter: "Take off Dick & Jane's, Blitz & Bubbles and Flow Music"); the
+// words here are the December 13 record, served at /holiday-party on the NYE night.
 export const HOLIDAY = {
   title: "Top Barz Christmas Party",
   // The dates: the party is Sunday, December 13 (18 Nov 2026). Voting opens and closes when the
@@ -23,13 +23,6 @@ export const HOLIDAY = {
   papers: [
     { href: "/holiday-rules", text: "Official contest rules" },
     { href: "/holiday-terms", text: "Guest recording terms" },
-  ],
-  partnersWith: "in partnership with",
-  // height: on a desktop; mobile: on a phone (px). Order as Scooter wrote it.
-  partners: [
-    { name: "Google Flow Music", src: "/img/partners/google-flow-music.png", width: 914, height: 96, desktop: 30, mobile: 20 },
-    { name: "Dick & Jane's", src: "/img/partners/dick-and-janes.png", width: 578, height: 270, desktop: 42, mobile: 36 },
-    { name: "Blitz & Bubbles", src: "/img/partners/blitz-and-bubbles.png", width: 782, height: 270, desktop: 30, mobile: 26 },
   ],
   // The voting page while the party is on (Scooter's copy direction, 17 Nov 2026).
   home: {

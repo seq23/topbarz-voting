@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The nightly song backup (RUNBOOK.md, "Backups (songs and the line)"): every night at 02:00 on
      the Mac's clock (Central), production's songs and the line into the private Drive folder.
-     The script itself does nothing outside 13-31 Dec 2026 (- -nightly prints SKIPPED and exits 0).
+     The script itself does nothing outside 13 Dec 2026 to 7 Jan 2027 (- -nightly prints SKIPPED and exits 0).
      Install: cp scripts/launchd/xyz.topbarz.backup-songs.plist ~/Library/LaunchAgents/ &&
               launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/xyz.topbarz.backup-songs.plist
      Remove:  launchctl bootout gui/$(id -u)/xyz.topbarz.backup-songs -->

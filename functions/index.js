@@ -8,7 +8,7 @@
 // The words come from public/js/party-copy.js, the same object the page's own script uses, with any the
 // team changed on /team laid over them (functions/_lib/words.js).
 import { END_SETTING_SQL, START_SETTING_SQL, votingPhase } from "./_lib/config.js";
-import { holidayOn } from "./_lib/party.js";
+import { holidayOn, nyeOn } from "./_lib/party.js";
 import { freshPage, withParts } from "./_lib/parts.js";
 import { savedWords } from "./_lib/words.js";
 import { HOLIDAY, notOpenWords } from "../public/js/party-copy.js";
@@ -59,10 +59,28 @@ export function dressVotingPage(response, { startsAt = NaN, endsAt = NaN, words 
     .transform(response);
 }
 
-export const onRequest = async (context) => withParts(context, await votingPage(context));
+// On the NYE night (functions/_lib/party.js nyeOn) the front page is the NYE landing (public/nye.html),
+// and the voting page is at /holiday-party (functions/holiday-party.js).
+export const onRequest = async (context) => withParts(context, nyeOn(context.env) ? await landing(context) : await votingPage(context));
 
-async function votingPage(context) {
-  const res = await freshPage(context);
+// The asset server's copy of another page, asked for without the browser's "304, use your copy".
+export function assetPage(context, pathname) {
+  const headers = new Headers(context.request.headers);
+  headers.delete("if-none-match");
+  headers.delete("if-modified-since");
+  return context.next(new Request(new URL(pathname, context.request.url), { method: context.request.method, headers }));
+}
+
+async function landing(context) {
+  const res = await assetPage(context, "/nye");
+  const headers = new Headers(res.headers);
+  headers.delete("etag");
+  headers.set("cache-control", "no-cache");
+  return new Response(res.body, { status: res.status, headers });
+}
+
+export async function votingPage(context, res = null) {
+  res ??= await freshPage(context);
   if (!holidayOn(context.env) || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
   // The window as the whole site reads it (the team's saved one, else the default); a database that
   // does not answer leaves the end lines to the page's script, which reads /api/state.

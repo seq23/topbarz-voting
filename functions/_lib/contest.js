@@ -23,7 +23,7 @@ import { fileBody, isCodeFreeKey, mediaKey } from "./booth.js";
 import { END_SETTING_SQL, START_SETTING_SQL, votingPhase } from "./config.js";
 import { HttpError } from "./http.js";
 import { isScooterTaylor, isTestName } from "./exclusions.js";
-import { RULES_PATH, firstOf, groupLabel, holidayOn } from "./party.js";
+import { HOLIDAY_PATH, RULES_PATH, firstOf, groupLabel, holidayOn } from "./party.js";
 
 export const TITLE_MAX = 60;
 
@@ -215,7 +215,7 @@ const nameFor = (track, people, email) => {
 // is one of the song's people, which is what holds the controls (`you.can_manage`). First names only;
 // the one email is the asker's own, and it is not in here. `vote_url` is the voting page, at this
 // song when it is in.
-export function contestView(song, email, { entered, closed, production, slug = null }) {
+export function contestView(song, email, { entered, closed, production, slug = null, nye = false }) {
   const { track, people, change = null } = song;
   const verdict = contestVerdict({ track, people, production });
   const me = people.find((p) => p.email === email);
@@ -224,6 +224,9 @@ export function contestView(song, email, { entered, closed, production, slug = n
   const onIt = Boolean(me) || host;
   return {
     on: true,
+    // NYE (functions/_lib/party.js nyeOn): /track keeps who is on the song and its controls, with no
+    // contest box, entry line or View Contest.
+    ...(nye ? { night: "nye" } : {}),
     rules_url: RULES_PATH,
     title: track.title ?? "",
     entered: Boolean(entered),
@@ -245,7 +248,7 @@ export function contestView(song, email, { entered, closed, production, slug = n
     // words, "No policy framing, and nothing about who can or cannot enter").
     production: Boolean(production),
     // "View Contest should open the contest page with all the entered tracks" (Scooter, 19 Nov 2026).
-    vote_url: entered && slug ? `/#${slug}` : "/",
+    vote_url: nye ? `${HOLIDAY_PATH}${entered && slug ? `#${slug}` : ""}` : entered && slug ? `/#${slug}` : "/",
   };
 }
 export { holidayOn };

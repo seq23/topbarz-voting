@@ -668,6 +668,7 @@ dialog::backdrop { background: var(--color-backdrop); }
 .faq a, .rules a, .check a { text-decoration: underline; }
 .rules { padding-block: var(--space-6) var(--space-10); }
 .rules h2:not(.page-title) { margin: var(--space-6) 0 0; color: var(--color-accent); }
+.rules ul { display: grid; gap: var(--space-1); padding-left: 1.2em; list-style: disc; }
 
 /* ── The holiday party, Scooter's revision list (18 Nov 2026) ─────────────────────────────────── */
 /* A square VOTE button. */

@@ -1,7 +1,7 @@
 {
   "sites": { "vote-local": "http://127.0.0.1:8788" },
   "allow_errors": [{ "name": "Refused to apply a stylesheet because its hash", "reason": "WebKit phone scroll run only: the scroll check tool's own screenshot/style is refused by this site's style-src self; no such error in Chromium or in the walked journeys (seq-bin #429 comment 8004488623); remove once the tool stops injecting it" }],
-  "buy_paths": ["/"],
+  "buy_paths": ["/", "/track"],
   "journeys": [
     {
       "id": "fan-votes-from-the-qr",
@@ -53,6 +53,18 @@
         { "see": "Official Rules" },
         { "go": "/select" },
         { "see": "JUMP IN THE BOOTH" }
+      ]
+    },
+    {
+      "id": "artist-enters-the-crew-code",
+      "site": "vote-local",
+      "who": "An artist types the code the engineer read out, with their email, and gets their track (throwaway local data: scripts/walk-server.mjs seeds the song)",
+      "must": true,
+      "steps": [
+        { "go": "/track" },
+        { "fill": { "Your code": "2733", "Your email": "walk-artist@example.com" } },
+        { "tap": "button=Go" },
+        { "see": "Your track" }
       ]
     }
   ]

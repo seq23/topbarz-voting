@@ -2,9 +2,9 @@ name: journeys
 
 # The customer walk of the voting site in a real browser (Chromium and WebKit) with the shared scroll check and the
 # dead-end crawl. Two jobs:
-#   local: the vote path (heart, gate, "Vote counted", search, Top Voted) against THROWAWAY local data
+#   local: the vote path (heart, gate, "Vote counted", search, Top Voted) and the crew code against THROWAWAY local data
 #          (scripts/walk-server.mjs: a temp database, email codes off, no mail key, no analytics, never booth/).
-#   live:  read-only pages of voting.topbarz.com and the crew-code entry on the PREVIEW site (demo code 2733). Nothing
+#   live:  read-only pages of voting.topbarz.com (the crew-code entry is walked in the local job). Nothing
 #          is written to production: voting is closed there and no step types into a production form.
 # It never presses pay or send, holds no secrets and reads no vault. journeys.json (live and preview) and
 # journeys-local.json (local) are the lists of journeys.

@@ -36,6 +36,16 @@ test("the live walk only reads, and holds on the December 13 site and the NYE on
   assert.deepEqual(live.filter((s) => s.see).map((s) => s.see), ["JUMP IN THE BOOTH", "Privacy note", "Official Rules", "Guest Recording Terms"]);
 });
 
+test("the crew code is walked on local data, on the song the walk server seeds", () => {
+  // staging.topbarz-voting.pages.dev is redirected to the live site between deploys (the old-copies sweep), so a
+  // walk that types there types into production.
+  const walk = steps("journeys-local.json", "artist-enters-the-crew-code");
+  const code = read("scripts/walk-server.mjs").match(/WALK_CODE = "(\d+)"/)[1];
+  assert.equal(walk.find((s) => s.fill).fill["Your code"], code);
+  assert.ok(after(walk, (s) => s.tap === "button=Go").some((s) => s.see === "Your track"), "nothing checks that the song opened");
+  assert.deepEqual(Object.keys(JSON.parse(read("journeys.json")).sites), ["voting"]);
+});
+
 test("the walk tool is one pin, and not the one that could scroll a page twice", () => {
   const pins = [...read(".github/workflows/journeys.yml").matchAll(/(?:seq-bin\/\.github\/workflows\/journeys\.yml@|tool_ref: )(\S+)/g)].map((m) => m[1]);
   assert.equal(pins.length, 4);

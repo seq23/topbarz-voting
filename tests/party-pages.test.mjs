@@ -321,6 +321,26 @@ test("the QR sign encodes exactly the sign-up address, and the committed SVG is 
   assert.match(read("public/join-qr.html"), /<img class="qr-code" src="\/img\/join-qr\.svg"/);
 });
 
+test("New Year's Eve: the string is gold and white only, on the NYE pages and not on the December 13 page", () => {
+  const css = read("public/css/site.css");
+  const token = (name) => new RegExp(`--color-${name}: hsl\\((\\d+) (\\d+)% (\\d+)%`).exec(css).slice(1).map(Number);
+  const colours = new Set();
+  for (const n of [0, 1, 2, 3]) {
+    // the last rule naming this bulb under the NYE night is the one that paints it
+    const rule = new RegExp(`\\[data-night="nye"\\] \\.bulb-${n}\\b[^{]*\\{ background: var\\(--color-(nye-\\w+)\\)`).exec(css);
+    assert.ok(rule, `bulb ${n} is repainted for NYE`);
+    colours.add(rule[1]);
+  }
+  assert.deepEqual([...colours].sort(), ["nye-gold", "nye-white"]);
+  const [hue, sat] = token("nye-gold");
+  assert.ok(hue >= 38 && hue <= 50 && sat >= 70, "gold is gold");
+  assert.equal(token("nye-white")[2], 100, "white is white");
+  const festive = read("public/js/festive.js");
+  assert.match(festive, /const here = location\.pathname\.startsWith\("\/holiday-"\) \? "holiday" : night;/);
+  assert.match(festive, /if \(here === "nye"\) document\.documentElement\.dataset\.night = "nye";/, "the pages dressed by script carry the night");
+  assert.match(read("public/nye.html"), /<html[^>]*data-night="nye"/, "the front page carries it itself");
+});
+
 test("contrast: the team's green, red and waiting buttons carry dark text that passes; the lights are decoration", () => {
   const css = read("public/css/site.css");
   const tok = (name) => new RegExp(`--${name}: ([^;]+);`).exec(css)[1];

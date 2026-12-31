@@ -9,7 +9,7 @@
 
 // The one address this Worker sends from. wrangler.toml allowed_sender_addresses repeats it, so a
 // bug here still cannot send as anyone else (tests/mailer.test.mjs checks they agree).
-export const FROM = { email: "topbarz@mail.joinwestpeek.com", name: "Top Barz Voting" };
+export const FROM = { email: "topbarz@mail.joinwestpeek.com", name: "Top Barz" };
 
 // Cloudflare's documented error codes that mean the message was NOT accepted
 // (developers.cloudflare.com/email-service/api/send-emails/workers-api, "Error handling").

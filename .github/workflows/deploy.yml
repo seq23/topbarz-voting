@@ -85,5 +85,8 @@ jobs:
         run: npm run deploy:production
       - name: Production answers, with voting switched on
         run: npm run smoke:production
+      # Last on purpose: if it fails, the site is already up and codes keep going out from the sender it had.
+      - name: The code-mail sender (preview and production share it)
+        run: npm run deploy:mailer
       - name: Say what shipped
         run: echo "staging and production <- ${{ steps.pick.outputs.sha }}" >> "$GITHUB_STEP_SUMMARY"

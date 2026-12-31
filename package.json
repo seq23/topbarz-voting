@@ -32,6 +32,7 @@
     "clean-test-data": "node scripts/clean-test-data.mjs",
     "demo-song": "node scripts/demo-song.mjs",
     "new-night": "node scripts/new-night.mjs",
+    "deploy:mailer": "node scripts/deploy-mailer.mjs",
     "check-analytics": "node scripts/check-analytics.mjs"
   },
   "devDependencies": {

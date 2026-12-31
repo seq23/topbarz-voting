@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { VERIFICATION } from "../functions/_lib/config.js";
 import worker, { FROM, NOT_SENT_CODES } from "../workers/topbarz-mailer/src/index.js";
 import { sendMail, sendCode, FALLBACK_CODES, codeEmail } from "../functions/_lib/verify.js";
 import { stubMail, VERIFY_ENV, RESEND_STUB, TEST_MAIL_KEY } from "./verify-helpers.mjs";
@@ -33,6 +34,19 @@ test("worker: sends one email from the one allowed address and says ok", async (
   assert.equal(email.sent.length, 1);
   assert.deepEqual(email.sent[0].from, FROM);
   assert.equal(email.sent[0].to, "voter@example.com");
+});
+
+test("the codes are sent as Top Barz, by both senders, and the release puts that Worker up", () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+  assert.equal(FROM.name, "Top Barz");
+  assert.match(VERIFICATION.from, /^Top Barz </);
+  const worker = /^name = "([^"]+)"/m.exec(read("workers/topbarz-mailer/wrangler.toml"))[1];
+  const bound = [...read("wrangler.toml").matchAll(/^service = "([^"]+)"/gm)].map((m) => m[1]);
+  assert.deepEqual(bound, [worker, worker], "production and preview reach the Worker this folder deploys");
+  assert.equal(JSON.parse(read("package.json")).scripts["deploy:mailer"], "node scripts/deploy-mailer.mjs");
+  const deploy = read(".github/workflows/deploy.yml");
+  const live = deploy.indexOf("run: npm run smoke:production");
+  assert.ok(live > 0 && deploy.indexOf("run: npm run deploy:mailer") > live, "the sender ships with the release, after the site is proven live");
 });
 
 test("worker: FROM is the address wrangler.toml lets it send as, and nothing else", () => {

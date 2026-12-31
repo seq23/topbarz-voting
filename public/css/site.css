@@ -51,6 +51,12 @@
   --color-holly: hsl(355 72% 46%);
   --color-pine: hsl(150 48% 30%);
   --color-wire: hsl(150 20% 22%);
+  /* New Year's Eve (30 Dec 2026; Scooter: "gold and white New Year's lights"). */
+  --color-nye-gold: hsl(44 92% 55%);
+  --color-nye-gold-glow: hsl(44 92% 55% / 0.65);
+  --color-nye-white: hsl(0 0% 100%);
+  --color-nye-white-glow: hsl(0 0% 100% / 0.6);
+  --color-nye-wire: hsl(44 35% 30%);
   --color-go: hsl(145 63% 45%);
   --color-stop: hsl(357 85% 62%);
   --color-wait: hsl(31.65 90.1% 80.2%);
@@ -531,6 +537,10 @@ dialog::backdrop { background: var(--color-backdrop); }
 .bulb-2 { animation-delay: 1.2s; }
 .bulb-3 { background: var(--color-pine); animation-delay: 1.8s; }
 @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+[data-night="nye"] .lights { border-top-color: var(--color-nye-wire); }
+[data-night="nye"] .bulb-0, [data-night="nye"] .bulb-2 { background: var(--color-nye-gold); box-shadow: 0 0 10px 2px var(--color-nye-gold-glow); }
+[data-night="nye"] .bulb-1, [data-night="nye"] .bulb-3 { background: var(--color-nye-white); box-shadow: 0 0 10px 2px var(--color-nye-white-glow); }
+[data-night="nye"] .slogan { text-shadow: 0 0 18px var(--color-nye-gold-glow); }
 .stand-in { border: 2px dashed var(--color-warm); color: var(--color-warm); padding-inline: var(--space-1); }
 .stand-in-mark { font-size: var(--text-xs); text-transform: uppercase; color: var(--color-warm); }
 .prize-line { margin-top: var(--space-3); }

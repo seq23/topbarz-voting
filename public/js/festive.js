@@ -1,4 +1,5 @@
-// The party look (Scooter, 17 Nov 2026, with his preview notes): string lights across the top and the
+// The party look (Scooter, 17 Nov 2026, with his preview notes): string lights across the top (gold and
+// white on the NYE night, 30 Dec 2026) and the
 // Top Barz logo at its usual size, on the guest pages, only while the party is switched on
 // (GET /api/party). On the voting page it also swaps the CultureCon words for the party's
 // (party-copy.js). Off, every page is exactly as it was. The lights are drawn in CSS and stand still for
@@ -51,13 +52,15 @@ export function footLinks(doc = document, night = "holiday") {
 }
 
 export function dressUp(night = "holiday") {
+  // /holiday-party keeps December 13's lights and papers, also on the NYE night.
+  const here = location.pathname.startsWith("/holiday-") ? "holiday" : night;
   document.documentElement.classList.add("is-holiday");
+  if (here === "nye") document.documentElement.dataset.night = "nye";
   const top = document.querySelector(".top");
   if (!top || top.querySelector(".lights")) return;
   const bulbs = Array.from({ length: 24 }, (_, i) => h("span", { class: `bulb bulb-${i % 4}` }));
   top.prepend(h("div", { class: "lights", "aria-hidden": "true" }, bulbs));
-  // /holiday-party keeps the December 13 papers, also on the NYE night.
-  footLinks(document, location.pathname.startsWith("/holiday-") ? "holiday" : night);
+  footLinks(document, here);
   dressHome();
 }
 

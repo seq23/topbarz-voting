@@ -71,11 +71,11 @@ export function teamCodeEmail(code) {
 // an email invitation"). It carries a sign-in code too, so it is one email, not two: the code works
 // for 10 minutes; after that "Send me a code" on the page sends a new one. `origin` is the site's own
 // address (https only), so the link opens the environment the member was added on.
-export function teamInviteEmail(code, origin) {
+export function teamInviteEmail(code, origin, nye = false) {
   const minutes = Math.round(VERIFICATION.codeTtl / 60);
   const link = `${origin}/team`;
   const lines = [
-    "You're on the Top Barz team for the Christmas party.",
+    `You're on the Top Barz team for ${nye ? "New Year's Eve at Dumbo House" : "the Christmas party"}.`,
     `Open ${link} and sign in with this email.`,
     `Your sign-in code is ${code}. It works for ${minutes} minutes; after that, tap "Send me a code" on the page for a new one.`,
   ];

@@ -13,7 +13,7 @@
 //    row: file names and counts only. Nothing is written inside the repo (audio waits in the
 //    system's temp folder and is removed at the end; the CSVs go from memory to Drive).
 // --dry-run: step 1 and the list, nothing written, no Drive. --nightly (the launchd job): outside
-// 13–31 Dec 2026 Central it prints SKIPPED and exits 0; by hand it always runs.
+// 13 Dec 2026 to 7 Jan 2027 Central it prints SKIPPED and exits 0; by hand it always runs.
 // Every run says, once, what it owed and did (Boss OS reads these): `OWED <n> backup files` (every
 // song plus line.csv and songs.csv; `unknown` when the songs could not be read), printed as soon as
 // it is counted so a killed run reads as short, and `OUTPUT <n> backup files` (those in Drive).
@@ -228,7 +228,7 @@ async function main(argv) {
   if (!ENVS.includes(args.env)) return stop(2, `STOPPED: say which data: --env ${ENVS.join(" | ")}`);
   if (args.nightly) {
     const gate = nightlyGate(Date.now());
-    if (!gate.run) { console.log(gate.line); notOwed("tonight is outside the 13 to 31 Dec window"); return 0; }
+    if (!gate.run) { console.log(gate.line); notOwed("tonight is outside the 13 Dec to 7 Jan window"); return 0; }
   }
   let shareWith;
   try { shareWith = shareList(process.env.TBZ_BACKUP_SHARE_WITH ?? ""); } catch (e) { return stop(2, `STOPPED: ${e.message}`); }

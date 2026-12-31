@@ -1,33 +1,22 @@
-// The holiday look (Scooter, 17 Nov 2026, with his preview notes): string lights across the top,
-// the Top Barz logo at its usual size, and under it "in partnership with" and one row of the three
-// partners' logos (white versions of their marks on the black, sized by visual weight), on the guest
-// pages, only while the party is switched on (GET /api/party). On the voting page it also swaps the
-// CultureCon words for the party's (party-copy.js). Off, every page is exactly as it was. The lights
-// are drawn in CSS and stand still for anyone who turns motion off.
+// The party look (Scooter, 17 Nov 2026, with his preview notes): string lights across the top (gold and
+// white on the NYE night, 30 Dec 2026) and the
+// Top Barz logo at its usual size, on the guest pages, only while the party is switched on
+// (GET /api/party). On the voting page it also swaps the CultureCon words for the party's
+// (party-copy.js). Off, every page is exactly as it was. The lights are drawn in CSS and stand still for
+// anyone who turns motion off. No partner logos (30 Dec 2026).
 import { h } from "./dom.js";
 import { HOLIDAY } from "./party-copy.js";
 
+// → false (no party), "holiday" or "nye" (the NYE night: same party, no contest).
 export async function partyOn() {
   try {
     const res = await fetch("/api/party", { headers: { accept: "application/json" }, credentials: "same-origin" });
-    return res.ok && (await res.json())?.on === true;
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data?.on === true ? (data.night === "nye" ? "nye" : "holiday") : false;
   } catch {
     return false;
   }
-}
-
-// The "in partnership with" row: each logo at its own height (a CSS variable per logo, desktop and
-// phone), so the row reads even.
-export function partnerRow() {
-  return h("div", { class: "partners" },
-    h("p", { class: "partners-with", text: HOLIDAY.partnersWith }),
-    h("ul", { class: "partners-row" }, ...HOLIDAY.partners.map((p) => {
-      const li = h("li", {}, h("img", { src: p.src, alt: p.name, width: p.width, height: p.height, decoding: "async" }));
-      // Through the CSSOM: the page's policy allows no inline style attribute.
-      li.style.setProperty("--h", `${p.desktop}px`);
-      li.style.setProperty("--h-phone", `${p.mobile}px`);
-      return li;
-    })));
 }
 
 // The voting page's words while the party is on: no CultureCon anywhere.
@@ -53,28 +42,31 @@ function dressHome() {
   for (const el of document.querySelectorAll(".foot-mark")) el.textContent = H.footMark;
 }
 
-// The contest's papers, one tap from every guest page's footer while the party is on (Scooter's final
+// The night's papers, one tap from every guest page's footer while the party is on (Scooter's final
 // rules and terms, 9 Dec 2026). A page that already links them (/join, the voting page) is left as it is.
-export function footLinks(doc = document) {
+export function footLinks(doc = document, night = "holiday") {
   const links = doc.querySelector(".foot .foot-links");
-  if (!links || doc.querySelector('.foot a[href="/holiday-rules"]')) return;
-  links.append(...HOLIDAY.papers.map((p) => h("a", { href: p.href, text: p.text })));
+  const papers = night === "nye" ? [{ href: "/nye-terms", text: "Recording terms" }] : HOLIDAY.papers;
+  if (!links || doc.querySelector(`.foot a[href="${papers[0].href}"]`)) return;
+  links.append(...papers.map((p) => h("a", { href: p.href, text: p.text })));
 }
 
-export function dressUp() {
+export function dressUp(night = "holiday") {
+  // /holiday-party keeps December 13's lights and papers, also on the NYE night.
+  const here = location.pathname.startsWith("/holiday-") ? "holiday" : night;
   document.documentElement.classList.add("is-holiday");
+  if (here === "nye") document.documentElement.dataset.night = "nye";
   const top = document.querySelector(".top");
   if (!top || top.querySelector(".lights")) return;
   const bulbs = Array.from({ length: 24 }, (_, i) => h("span", { class: `bulb bulb-${i % 4}` }));
   top.prepend(h("div", { class: "lights", "aria-hidden": "true" }, bulbs));
-  top.querySelector(".logo")?.after(partnerRow());
-  footLinks();
+  footLinks(document, here);
   dressHome();
 }
 
 // Ask once; dress the page up if the party is on. → whether it is.
 export async function festive() {
-  const on = await partyOn();
-  if (on) dressUp();
-  return on;
+  const night = await partyOn();
+  if (night) dressUp(night);
+  return night;
 }

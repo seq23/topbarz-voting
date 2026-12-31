@@ -41,3 +41,35 @@ export const PARTY_PRIVACY = {
   <p>The contest's <a href="/holiday-rules">official rules</a> say how entries and votes are used (section 8).</p>
   <p><a class="btn btn-small" href="/">Back to the vote</a></p>`,
 };
+
+// The NYE night's note (30 Dec 2026): the same sign-up and songs, no vote and no contest. Checked line by
+// line against the NYE guest recording terms (public/nye-terms.html).
+export const NYE_PRIVACY = {
+  pageTitle: "Privacy note | Top Barz",
+  description: "What Top Barz at Dumbo House on New Year's Eve collects at sign-up, why, and who sees it.",
+  html: `<h1>Privacy note</h1>
+  <p>This is Top Barz at Dumbo House on New Year's Eve. Here is what we collect when you sign up for the booth and record, and why.</p>
+  <h2>When you sign up for the booth</h2>
+  <ul>
+    <li>Your name, phone number, email and city, and your Instagram if you give it. Everyone signs up on their own.</li>
+    <li>Your answers to any extra questions the Top Barz team adds to the sign-up. Only the signed-in team sees them.</li>
+    <li>You tick one box: you are 18 or older and agree to the <a href="/nye-terms">guest recording terms</a>. We keep when you ticked it and which terms were on the page.</li>
+    <li>We use them to run the line, to text you when it is your turn and to put your song with the right people.</li>
+    <li>The signed-in Top Barz team sees your name, phone, email, city and Instagram on the line. A team member texts you from their own phone when it is your turn.</li>
+    <li>Your phone and email are never shown on the site. Next to a song, people see first names only.</li>
+    <li>Your details stay in this site's own database. They are not sold.</li>
+    <li>In the booth, Top Barz may film, photograph and record your session, and use that and your recording in its marketing, as the <a href="/nye-terms">guest recording terms</a> say.</li>
+  </ul>
+  <h2>Your song</h2>
+  <ul>
+    <li>The people on a song can hear and download it after entering the 6-digit code we email them. Any of them can switch on Share, which gives it a link that anyone who has it can open. Typing a song's code never puts anyone on the song.</li>
+  </ul>
+  <h2>Other services</h2>
+  <ul id="tbz-privacy-services">
+    <li>The site is served by Cloudflare.</li>
+    <li>Code emails are sent by Cloudflare Email Service, or by Resend if Cloudflare cannot send one; whichever sends it is given your email address to deliver the code.</li>
+  </ul>
+  <h2>Questions, or want your details removed?</h2>
+  <p>Email <a href="mailto:${CONTACT_INBOX}">${CONTACT_INBOX}</a>, or message <a href="https://www.instagram.com/topbarz.xyz" rel="noopener">@topbarz.xyz</a> on Instagram.</p>
+  <p><a class="btn btn-small" href="/">Back to Top Barz</a></p>`,
+};

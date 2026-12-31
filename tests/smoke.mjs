@@ -89,11 +89,13 @@ try {
   // CultureCon flow is unchanged), then the server is restarted with it on (Scooter's preview notes,
   // 17 Nov 2026: while it is on, a song's code only hears and downloads it).
   let holiday = "off";
+  // The NYE night (30 Dec 2026) is its own section at the end; everything before it is the site without it.
+  let night = "";
   // The dev server, startable more than once: the promote steps below run a second wrangler
   // against the same local D1 and R2, which is not safe while this one is serving them (on
   // Linux the server dies and the next fetch fails), so the server is stopped around them.
   const startServer = async () => {
-    server = spawn(WRANGLER, ["pages", "dev", "public", "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", dir, "--service", "MAILER=topbarz-mailer", ...bindings, "--binding", `HOLIDAY_EVENT=${holiday}`, "--show-interactive-dev-session=false"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+    server = spawn(WRANGLER, ["pages", "dev", "public", "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", dir, "--service", "MAILER=topbarz-mailer", ...bindings, "--binding", `HOLIDAY_EVENT=${holiday}`, "--binding", `PARTY_EVENT=${night}`, "--show-interactive-dev-session=false"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
     server.stdout.on("data", (d) => { log += d; });
     server.stderr.on("data", (d) => { log += d; });
     const deadline = Date.now() + 90_000;
@@ -343,7 +345,7 @@ try {
   ok(asked.status === 200 && asked.body.verification === "code_sent" && asked.body.sent === true && asked.body.resend_in_seconds === 60 && asked.body.expires_in_seconds === 600 && !tokenIn(asked), "POST /api/voters emails a code and returns NO token");
   const mail = mailbox[0] ?? {};
   const code = /^([0-9]{6}) is your Top Barz voting code$/.exec(mail.subject ?? "")?.[1];
-  ok(mailbox.length === 1 && code && mail.to?.[0] === "smoke.tester@example.com" && mail.via === "cloudflare" && mail.from === "Top Barz Voting <topbarz@mail.joinwestpeek.com>" && mail.text.includes(code) && mail.html.includes(code) && !mail.auth, "one email went out through the Cloudflare Worker (MAILER binding), not Resend: the code, from Top Barz Voting, to that address");
+  ok(mailbox.length === 1 && code && mail.to?.[0] === "smoke.tester@example.com" && mail.via === "cloudflare" && mail.from === "Top Barz <topbarz@mail.joinwestpeek.com>" && mail.text.includes(code) && mail.html.includes(code) && !mail.auth, "one email went out through the Cloudflare Worker (MAILER binding), not Resend: the code, from Top Barz, to that address");
   const again = await post("/api/voters", { name: "Smoke Tester", email: "smoke.tester@example.com", city: "Brooklyn" });
   ok(again.status === 200 && again.body.sent === false && again.body.resend_in_seconds > 0 && mailbox.length === 1 && !tokenIn(again), "asking again inside the cooldown sends nothing and returns no token");
   const wrong = await post("/api/voters/verify", { email: "smoke.tester@example.com", code: code === "000000" ? "000001" : "000000" });
@@ -476,7 +478,7 @@ try {
   await stopServer();
   holiday = "on";
   await startServer();
-  for (const page of ["/join", "/team", "/join-qr", "/holiday-rules", "/holiday-terms", "/img/partners/google-flow-music.png", "/img/partners/dick-and-janes.png", "/img/partners/blitz-and-bubbles.png"]) {
+  for (const page of ["/join", "/team", "/join-qr", "/holiday-rules", "/holiday-terms"]) {
     const r = await fetch(base + page);
     await r.arrayBuffer();
     ok(r.status === 200 && /text\/html|image\/png/.test(r.headers.get("content-type") ?? ""), `${page} is served (${r.status})`);
@@ -588,7 +590,44 @@ try {
   ok(/data-parts="reactions"/.test(r1.t), "preview: ?preview=reactions shows reactions alone");
   ok((await pv("/tag", "tbz_preview=search")).r.status === 404, "preview: with analytics not in view, /tag is not served");
   ok((await pv("/?preview=all")).r.headers.get("set-cookie")?.includes("Max-Age=0"), "preview: ?preview=all goes back to everything together");
-  if (passed < 148) throw new Error(`only ${passed} checks ran`);
+  // ── NYE at Dumbo House (30 Dec 2026): the same party with no vote, contest or prize. The real pages,
+  // dressed by the real server.
+  {
+    const was = await fetch(base + "/holiday-party", { redirect: "manual" });
+    await was.arrayBuffer();
+    ok(was.status === 302 && was.headers.get("location") === "/", `off the NYE night /holiday-party sends people to / (${was.status})`);
+    await stopServer();
+    holiday = "on";
+    night = "nye";
+    await startServer();
+    const read = async (p) => { const r = await fetch(base + p, { redirect: "manual" }); return { status: r.status, location: r.headers.get("location"), csp: r.headers.get("content-security-policy") ?? "", text: await r.text() }; };
+    // What a person can see or a link preview shows: no comments, and not the site's own address.
+    const said = (t) => t.replace(/<!--[\s\S]*?-->| (id|class|for|aria-[a-z]+|data-[a-z]+)="[^"]*"/g, " ").replace(/(https?:\/\/)?voting\.topbarz\.com/g, " ");
+    const contestWords = /\b(vote[sd]?|voting|contest|prize|entry|winner)\b|dick|blitz|flow ?music|christmas|culturecon/i;
+    const home = await read("/");
+    ok(home.status === 200 && home.text.includes("New Year's Eve at Dumbo House") && home.text.includes('href="/join"') && home.text.includes('href="/track"'), `/ is the NYE landing (${home.status})`);
+    const at = said(home.text).search(contestWords);
+    ok(at < 0, `the NYE landing says nothing of a vote, a contest or a December partner${at < 0 ? "" : `: ${said(home.text).slice(Math.max(0, at - 200), at + 100)}`}`);
+    ok(home.csp.includes("script-src 'self'"), "the landing keeps the content security policy");
+    for (const p of ["/join", "/track", "/nye-terms", "/privacy", "/join-qr", "/track-qr"]) {
+      const page = await read(p);
+      const found = contestWords.exec(said(page.text));
+      ok(page.status === 200 && !found, `${p} is served with no contest words (${page.status}${found ? `, "${found[0]}"` : ""})`);
+    }
+    const join = await read("/join");
+    ok(join.text.includes('data-night="nye"'), "/join is marked as the NYE night, so its script shows the NYE words and terms");
+    ok((await read("/nye-terms")).text.includes("You own your song"), "the NYE recording terms");
+    const hp = await read("/holiday-party");
+    ok(hp.status === 200 && hp.text.includes("Vote for your favorite Christmas jingle | Top Barz") && hp.text.includes('<link rel="canonical" href="https://voting.topbarz.com/holiday-party">'), `/holiday-party is the December 13 page at its new address (${hp.status})`);
+    ok(hp.text.includes('href="/privacy?holiday"') && !hp.text.includes("img/partners"), "it keeps its own privacy note and shows no partner logo");
+    ok((await read("/privacy?holiday")).text.includes("Christmas party"), "the December 13 privacy note is still there");
+    for (const p of ["/rules", "/entry", "/nye"]) { const r = await read(p); ok(r.status === 302 && r.location === "/", `${p} goes to / (${r.status} ${r.location})`); }
+    for (const p of ["/holiday-rules", "/holiday-terms", "/img/og-nye.png"]) ok((await read(p)).status === 200, `${p} is served`);
+    const api = await j("/api/party");
+    ok(api.body?.night === "nye", "GET /api/party says it is the NYE night");
+    ok((await j("/api/state")).status === 200, "the December 13 songs still answer");
+  }
+  if (passed < 160) throw new Error(`only ${passed} checks ran`);
   console.log(`smoke: ${passed} checks passed`);
 } catch (err) {
   console.error(String(err.message ?? err));

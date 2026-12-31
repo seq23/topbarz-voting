@@ -92,3 +92,10 @@ export const COPY = {
   verifyFirst: "Confirm it's you first: we email you a code.",
   locked: "Only the people on this song can hear it until it is in the contest.",
 };
+
+// NYE at Dumbo House (30 Dec 2026): the same page with no contest. These replace their namesakes above.
+export const NYE_COPY = {
+  youreOn: "You're on this song. Everyone on it can change the artwork and share it.",
+  verifyOpen: "To change it (artwork, Share), confirm it's you: we email a 6-digit code to {email}.",
+  locked: "Only the people on this song can hear it.",
+};

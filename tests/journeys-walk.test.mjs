@@ -27,9 +27,23 @@ test("the local walk proves the search hides songs and Top Voted reorders them",
   assert.match(read("scripts/walk-server.mjs"), /WALK_LIKES = \{ "walk-dee": 3, "walk-cy": 2, "walk-ben": 1 \}/);
 });
 
-test("the live walk checks what tapping Top Voted did", () => {
-  const next = after(steps("journeys.json", "live-fan-opens-the-vote-page"), tapsTopVoted)[0];
-  assert.equal(next.see, "Showing the most-voted songs first.");
+test("the live walk only reads, and holds on the December 13 site and the NYE one alike", () => {
+  // It runs on the PR against the site as it is BEFORE the merge, so it names nothing only one of them has.
+  // The voting page's taps and what they do are walked on local data (above).
+  const live = steps("journeys.json", "live-fan-opens-the-vote-page");
+  assert.deepEqual(live.filter((s) => s.tap || s.fill), [], "nothing is tapped or typed on production");
+  assert.deepEqual(live.filter((s) => s.go).map((s) => s.go), ["/", "/privacy", "/holiday-rules", "/holiday-terms"]);
+  assert.deepEqual(live.filter((s) => s.see).map((s) => s.see), ["JUMP IN THE BOOTH", "Privacy note", "Official Rules", "Guest Recording Terms"]);
+});
+
+test("the crew code is walked on local data, on the song the walk server seeds", () => {
+  // staging.topbarz-voting.pages.dev is redirected to the live site between deploys (the old-copies sweep), so a
+  // walk that types there types into production.
+  const walk = steps("journeys-local.json", "artist-enters-the-crew-code");
+  const code = read("scripts/walk-server.mjs").match(/WALK_CODE = "(\d+)"/)[1];
+  assert.equal(walk.find((s) => s.fill).fill["Your code"], code);
+  assert.ok(after(walk, (s) => s.tap === "button=Go").some((s) => s.see === "Your track"), "nothing checks that the song opened");
+  assert.deepEqual(Object.keys(JSON.parse(read("journeys.json")).sites), ["voting"]);
 });
 
 test("the walk tool is one pin, and not the one that could scroll a page twice", () => {

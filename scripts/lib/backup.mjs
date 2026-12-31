@@ -12,7 +12,7 @@ export const BACKUP_FOLDER = "Top Barz holiday backups";
 export const OWNER = "sequoia@westpeek.ventures";
 // The nightly window, in Central dates (both days included).
 export const NIGHTLY_FIRST = "2026-12-13";
-export const NIGHTLY_LAST = "2026-12-31";
+export const NIGHTLY_LAST = "2027-01-07"; // past NYE at Dumbo House: its songs are recorded after 31 Dec's run
 export const SONGS_SQL = "SELECT id, code, file_name, content_type, size, media_key FROM booth_tracks ORDER BY uploaded_at, id";
 
 // A song in Drive: its code, then the engineer's file name.
@@ -58,8 +58,8 @@ export const centralDate = (now) => new Intl.DateTimeFormat("en-CA", { timeZone:
 // --nightly only (what the launchd job passes): outside 13–31 Dec 2026 Central it does nothing.
 export function nightlyGate(now) {
   const d = centralDate(now);
-  if (d > NIGHTLY_LAST) return { run: false, line: "SKIPPED: past the nightly window (13–31 Dec 2026)" };
-  if (d < NIGHTLY_FIRST) return { run: false, line: "SKIPPED: before the nightly window (13–31 Dec 2026)" };
+  if (d > NIGHTLY_LAST) return { run: false, line: "SKIPPED: past the nightly window (13 Dec 2026 to 7 Jan 2027)" };
+  if (d < NIGHTLY_FIRST) return { run: false, line: "SKIPPED: before the nightly window (13 Dec 2026 to 7 Jan 2027)" };
   return { run: true };
 }
 

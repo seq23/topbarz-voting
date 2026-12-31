@@ -45,7 +45,7 @@ import { LIMITS, VERIFICATION, verificationStatus } from "../../_lib/config.js";
 import { bearer, verifyVoterToken } from "../../_lib/token.js";
 import { parseEmail } from "../../_lib/validate.js";
 import { newCode, releaseSendSlot, sendMail, songCodeEmail, storeCode, takeSendSlot } from "../../_lib/verify.js";
-import { CLAIM_TAKE_SQL, GUEST_NAME_CITY_SQL, IN_BOOTH_NOW_SQL, NEXT_TAKE_SQL, RECORDING_NOW_SQL, RULES_VERSION, STATION_TAKES_SQL, TAKE_PEOPLE_SQL, firstOf, groupLabel, guestFlags, takeKey } from "../../_lib/party.js";
+import { CLAIM_TAKE_SQL, GUEST_NAME_CITY_SQL, IN_BOOTH_NOW_SQL, NEXT_TAKE_SQL, RECORDING_NOW_SQL, RULES_VERSION, STATION_TAKES_SQL, TAKE_PEOPLE_SQL, firstOf, groupLabel, guestFlags, nyeOn, takeKey } from "../../_lib/party.js";
 import { HttpError, fail, ipHash, json, readJson, route } from "../../_lib/http.js";
 import { assertUnderLimit, limitStatement, maybePrune } from "../../_lib/ratelimit.js";
 import { requireMember } from "../../_lib/team.js";
@@ -194,7 +194,7 @@ async function enter(context, code) {
     const track = toTrack(row);
     const hears = entry.entered || onIt;
     if (!hears) { track.audio_url = null; track.download_url = null; }
-    const contest = holidayOn(env) ? contestView(song, me, { ...entry, closed: await contestClosed(env, now), production }) : undefined;
+    const contest = holidayOn(env) ? contestView(song, me, { ...entry, closed: await contestClosed(env, now), production, nye: nyeOn(env) }) : undefined;
     if (contest) contest.you.verified = Boolean(key); // a proven mailbox that is not on this song is still proven
     maybePrune(context);
     const you = youAnd(song.people, me);
@@ -210,9 +210,11 @@ async function enter(context, code) {
 
 // ── The holiday contest ────────────────────────────────────────────────────────────────────────
 const partyOff = () => { throw new HttpError(404, "party_off", "Nothing on right now."); };
+// NYE has no vote, contest or prize: nothing new goes in, and no title or choice is taken for one.
+const noContest = () => { throw new HttpError(404, "contest_off", "There is no vote tonight."); };
 async function contestFor(env, code, email, now, song) {
   const s = song ?? await readSong(env.DB, code);
-  return contestView(s, email, { ...(await entryOf(env.DB, s.track)), closed: await contestClosed(env, now), production: env.APP_ENV === "production" });
+  return contestView(s, email, { ...(await entryOf(env.DB, s.track)), closed: await contestClosed(env, now), production: env.APP_ENV === "production", nye: nyeOn(env) });
 }
 // The song's entry is the whole song's (Scooter, 19 Nov 2026: "Any group member can enter or withdraw
 // it for everyone. Show who last changed it, and preserve its votes if it's withdrawn and entered
@@ -224,6 +226,7 @@ async function contestFor(env, code, email, now, song) {
 async function contest(context, code) {
   const { request, env } = context;
   if (!holidayOn(env)) partyOff();
+  if (nyeOn(env)) noContest();
   const body = await readJson(request);
   if (typeof body.enter !== "boolean") throw new HttpError(400, "bad_enter", "Send { enter: true } or { enter: false }.");
   if (body.enter && body.agree !== true) throw new HttpError(400, "agree_required", "Tick the box to agree to the official rules.");
@@ -261,6 +264,7 @@ async function contestStatus(context, code) {
 async function setTitle(context, code) {
   const { request, env } = context;
   if (!holidayOn(env)) partyOff();
+  if (nyeOn(env)) noContest();
   const body = await readJson(request);
   const title = cleanTitle(body.title);
   if (title === null) throw new HttpError(400, "bad_title", "Send { title: \"…\" }.");
@@ -413,6 +417,7 @@ async function sendSongCode(context, code) {
 // page can say who is still out (as a number, never a name).
 async function vote(context, code) {
   const { request, env } = context;
+  if (nyeOn(env)) noContest();
   const body = await readJson(request);
   if (typeof body.opt_in !== "boolean") throw new HttpError(400, "bad_opt_in", "Send { opt_in: true } or { opt_in: false }.");
   const now = Date.now();

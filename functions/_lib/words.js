@@ -6,7 +6,8 @@
 // the sign-up, terms_version), the prize, the short rules and the voting dates. They must say what the
 // official rules and the guest terms say, so they change with those papers, never on their own.
 import { HttpError } from "./http.js";
-import { COPY as JOIN } from "../../public/js/join-copy.js";
+import { COPY as JOIN, NYE_COPY } from "../../public/js/join-copy.js";
+import { nyeOn } from "./party.js";
 import { HOLIDAY } from "../../public/js/party-copy.js";
 
 const H = HOLIDAY.home;
@@ -43,7 +44,10 @@ export const WORDS = [
   vote("shareTitle", "Title when the link is shared", 120),
   vote("shareDescription", "Line when the link is shared", 300),
 ];
-const BY_KEY = new Map(WORDS.map((w) => [w.key, w]));
+// The NYE night edits its own sign-up words (keys "nye.<name>"): the same boxes without the beats button.
+export const NYE_WORDS = WORDS.filter((w) => w.page === "join" && w.name !== "beatsButton").map((w) => ({ ...w, key: `nye.${w.name}`, shipped: NYE_COPY[w.name] ?? w.shipped }));
+const wordsFor = (env) => (nyeOn(env) ? NYE_WORDS : WORDS);
+const byKey = (list) => new Map(list.map((w) => [w.key, w]));
 
 export const EDITOR_SQL = "SELECT words_editor FROM team_members WHERE id = ?1 AND removed_at IS NULL";
 const READ_SQL = "SELECT key, value FROM site_words";
@@ -54,7 +58,9 @@ const CHANGES_SQL = "SELECT c.key, c.before_value, c.after_value, c.at, m.email 
 export async function savedWords(env, page) {
   try {
     const { results } = await env.DB.prepare(READ_SQL).all();
-    return Object.fromEntries((results ?? []).map((r) => [BY_KEY.get(r.key), r.value]).filter(([w]) => w?.page === page).map(([w, value]) => [w.name, value]));
+    // /holiday-party keeps the December 13 voting page's saved words on the NYE night.
+    const known = byKey(page === "join" ? wordsFor(env) : WORDS);
+    return Object.fromEntries((results ?? []).map((r) => [known.get(r.key), r.value]).filter(([w]) => w?.page === page).map(([w, value]) => [w.name, value]));
   } catch (err) {
     console.error("site words unread", err?.message ?? String(err));
     return {};
@@ -69,10 +75,12 @@ export async function requireEditor(env, member) {
 export async function wordsView(env) {
   const [saved, changes] = await env.DB.batch([env.DB.prepare(READ_SQL), env.DB.prepare(CHANGES_SQL)]);
   const now = new Map((saved.results ?? []).map((r) => [r.key, r.value]));
+  const list = wordsFor(env);
+  const known = byKey(list);
   return {
-    words: WORDS.map(({ key, page, label, max, needs, shipped }) => ({ key, page, label, max, needs, shipped, value: now.get(key) ?? shipped, changed: now.has(key) })),
-    changes: (changes.results ?? []).filter((c) => BY_KEY.has(c.key)).map((c) => {
-      const w = BY_KEY.get(c.key);
+    words: list.map(({ key, page, label, max, needs, shipped }) => ({ key, page, label, max, needs, shipped, value: now.get(key) ?? shipped, changed: now.has(key) })),
+    changes: (changes.results ?? []).filter((c) => known.has(c.key)).map((c) => {
+      const w = known.get(c.key);
       return { key: c.key, page: w.page, label: w.label, before: c.before_value ?? w.shipped, after: c.after_value ?? w.shipped, by: c.email ?? "", at: new Date(c.at).toISOString() };
     }),
   };
@@ -89,8 +97,9 @@ export async function saveWords(env, member, body) {
   const before = new Map(((await env.DB.prepare(READ_SQL).all()).results ?? []).map((r) => [r.key, r.value]));
   const at = Date.now();
   const steps = [];
+  const known = byKey(wordsFor(env));
   for (const [key, raw] of Object.entries(asked)) {
-    const w = BY_KEY.get(key);
+    const w = known.get(key);
     if (!w) throw new HttpError(400, "words_unknown", "Those words cannot be changed here.", { field: key });
     if (raw !== null && typeof raw !== "string") throw new HttpError(400, "words_bad", `${w.label}: type some words.`, { field: key });
     const text = raw === null ? null : cleanWords(raw);

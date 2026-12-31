@@ -3,7 +3,8 @@
 // Scooter's consolidated revision list of 18 Nov 2026). Exits non-zero on the first failure and
 // prints one line starting FIRST_RUN OK when every step passed.
 //   node scripts/first-run.mjs --url https://<branch>.topbarz-voting.pages.dev   (or FIRST_RUN_URL)
-// Steps: every changed page loads with no placeholder text or error (and the partner logos load);
+// On the NYE night (/api/party says night "nye") it plays the NYE session instead: playNye below.
+// Steps (the December 13 site): every changed page loads with no placeholder text or error;
 // the party is on, the end (17 Dec, 11:59 PM PT, unless the team moved it on /team), the prize line and the updates box are as Scooter set them; two people sign up, each on their own (no codes, no group
 // setup), and a reload still shows the first; the same email cannot sign up again while in line
 // ("already in line", said, not a silent block); with nobody at the upload station, a walk-up
@@ -41,17 +42,102 @@ async function req(path, { method = "GET", body, headers = {}, raw } = {}) {
   return { status: res.status, json, text };
 }
 
+// ── NYE at Dumbo House (30 Dec 2026): the guest's first night, on the preview. Sign up, see it kept after a
+// reload, pick up a song, with no vote, contest, prize or partner anywhere; the December 13 page at its new
+// address. With FIRST_RUN_TEAM_TOKEN, the team's side too: into the booth, out, the upload, the pickup.
+async function playNye() {
+  const tag = Date.now().toString(36);
+  const page = async (p) => {
+    const r = await fetch(`${base}${p}`, { headers: { accept: "text/html" }, redirect: "manual" });
+    return { status: r.status, location: r.headers.get("location"), text: await r.text() };
+  };
+  // What a guest reads: no markup, and not the site's own address (voting.topbarz.com).
+  const said = (t) => t.replace(/<!--[\s\S]*?-->|<nav class="preview-bar"[\s\S]*?<\/nav>|<[^>]*>/g, " ").replace(/(https?:\/\/)?voting\.topbarz\.com/g, " ");
+  const contest = /\b(vote[sd]?|voting|contest|prize|entry|winner)\b|dick & jane|blitz|flow ?music|christmas|culturecon/i;
+  for (const p of ["/", "/join", "/track", "/team", "/upload", "/nye-terms", "/privacy", "/join-qr", "/track-qr", "/listen/0000000000000000"]) {
+    const r = await page(p);
+    if (r.status !== 200) fail(`${p} answered ${r.status}`);
+    if (/lorem ipsum|\bTODO\b|coming soon|<title>[^<]*(error|not found)/i.test(r.text)) fail(`${p} carries placeholder or error text`);
+    // /team and /upload are filled by their scripts; a track page carries hidden December controls.
+    if (["/", "/join", "/nye-terms", "/privacy", "/join-qr", "/track-qr"].includes(p) && contest.test(said(r.text))) fail(`${p} says "${contest.exec(said(r.text))[0]}"`);
+  }
+  ok("every NYE page loads with no placeholder text, and none of the pages a guest reads says vote, contest, prize or a December partner");
+  if (!(await page("/")).text.includes("New Year's Eve at Dumbo House")) fail("/ is not the NYE landing");
+  const hp = await page("/holiday-party");
+  if (hp.status !== 200 || !hp.text.includes("Vote for your favorite Christmas jingle")) fail(`/holiday-party answered ${hp.status} without the December 13 page`);
+  for (const p of ["/rules", "/entry", "/nye"]) { const r = await page(p); if (r.status !== 302 || r.location !== "/") fail(`${p} answered ${r.status} ${r.location}`); }
+  const songs = (await req("/api/state")).json?.tracks ?? null;
+  if (!Array.isArray(songs)) fail("/api/state gives no songs list");
+  ok(`/ is the NYE landing; /holiday-party is the December 13 page with its ${songs.length} song(s)`);
+
+  const guest = { name: `Test Nye ${tag}`, phone: "555 010 2030", email: `first-run-nye-${tag}@example.com`, city: "Brooklyn", instagram: "" };
+  const join = await req("/api/party/join", { method: "POST", body: { ...guest, website: "", agree_terms: true } });
+  if (join.status !== 201 || join.json?.session?.status !== "waiting") fail(`the sign-up: ${join.status} ${join.text.slice(0, 160)}`);
+  const reload = await req("/api/party/me", { method: "POST", body: { guest_key: join.json.guest_key } });
+  if (reload.json?.session?.status !== "waiting" || reload.json.needs_terms) fail(`after a reload the sign-up reads ${reload.text.slice(0, 120)}`);
+  const twice = await req("/api/party/join", { method: "POST", body: { ...guest, website: "", agree_terms: true } });
+  if (twice.status !== 409) fail(`signing up twice answered ${twice.status}`);
+  ok(`signed up and in line (number ${reload.json.session.place}), still there after a reload; a second sign-up is refused with where they are`);
+  const unsigned = await req("/api/party/team/line");
+  if (unsigned.status !== 401) fail(`the team's line without signing in answered ${unsigned.status}`);
+  ok("the team's line refuses anyone not signed in");
+
+  // Song pickup: the preview's permanent demo song (npm run demo-song), whose singer needs no emailed code.
+  const { DEMO_SONG } = await import("../functions/_lib/contest.js");
+  const code = arg("demo") ?? DEMO_SONG.code, email = arg("demo-email") ?? DEMO_SONG.email;
+  const token = process.env.FIRST_RUN_TEAM_TOKEN;
+  if (token) {
+    const auth = { authorization: `Bearer ${token}` };
+    const mine = async () => (await req("/api/party/team/line", { headers: auth })).json?.sessions?.find((s) => s.guests?.some((g) => g.email === guest.email));
+    const card = await mine();
+    if (!card) fail("the team's line does not show the sign-up");
+    for (const [status, from] of [["booth", "waiting"], ["upload", "booth"]]) {
+      const r = await req(`/api/party/team/sessions/${card.id}/status`, { method: "POST", headers: auth, body: { status, from } });
+      if (r.json?.session?.status !== status) fail(`moving to ${status}: ${r.status} ${r.text.slice(0, 120)}`);
+    }
+    const station = (await req("/api/booth/sessions")).json;
+    if (station?.next?.size !== 1 || !station.next.names.includes("Test")) {
+      ok(`another recording is at the upload station (${station?.next?.names ?? "none"}), so the upload waits for a free booth`);
+    } else {
+      const bytes = new Uint8Array(2048).map((_, i) => (i < 3 ? [0x49, 0x44, 0x33][i] : i % 251));
+      const up = await req("/api/booth/tracks", { method: "POST", headers: { "x-file-name": encodeURIComponent(`Test - NYE ${tag}.mp3`), "content-type": "audio/mpeg", "content-length": String(bytes.byteLength), "x-party-take": station.next.key, ...auth }, raw: bytes });
+      if (up.status !== 200 || up.json?.tagged !== true) fail(`the upload: ${up.status} ${up.text.slice(0, 120)}`);
+      if ((await mine())?.status !== "done") fail("the upload did not mark the guest done");
+      ok(`signed in as the team: into the booth, out, and the engineer's upload landed on them as ${up.json.code}; they read Done after a reload`);
+    }
+  }
+  const opened = await req(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email } });
+  if (opened.status !== 200 || !opened.json?.download_url) fail(`the demo song ${code} does not open (${opened.status}): run npm run demo-song -- --env preview`);
+  if (opened.json.contest?.night !== "nye") fail("the song page is not told it is the NYE night");
+  const audio = await fetch(`${base}${opened.json.download_url}`);
+  if (audio.status !== 200) fail(`the song's download answered ${audio.status}`);
+  const no = await req(`/api/booth/tracks/${code}/contest`, { method: "POST", body: { email, enter: true, agree: true } });
+  if (no.status !== 404 || no.json?.error !== "contest_off") fail(`the contest route answered ${no.status}`);
+  ok(`song ${code} opens and downloads with its email; there is no contest to enter (404 contest_off)`);
+
+  let cleaned = "";
+  try {
+    const { cleanTestData } = await import("./clean-test-data.mjs");
+    const { targets } = await import("./lib/cf.mjs");
+    const { picked } = await cleanTestData(targets(/\/\/(localhost|127\.0\.0\.1)/.test(base) ? "local" : "preview"), { tag });
+    cleaned = `; cleared its own test rows (${picked.guests.length} sign-ups, ${picked.tracks.length} uploads)`;
+  } catch (err) {
+    cleaned = `; its test rows are still there (${String(err.message).split("\n")[0].slice(0, 120)})`;
+  }
+  console.log(`FIRST_RUN OK ${base}: ${step} steps (NYE)${cleaned}${token ? "" : " (the team's emailed-code sign-in is a person's step: set FIRST_RUN_TEAM_TOKEN to cover the booth and the upload too)"}`);
+}
+if ((await req("/api/party")).json?.night === "nye") {
+  await playNye();
+  process.exit(0);
+}
+
 // 1. The pages: each loads, and none ships a placeholder or an error page.
 for (const page of ["/join", "/team", "/track", "/", "/upload", "/holiday-rules", "/join-qr", "/listen/0000000000000000"]) {
   const r = await req(page, { headers: { accept: "text/html" } });
   if (r.status !== 200) fail(`${page} answered ${r.status}`);
   if (/lorem ipsum|\bTODO\b|coming soon|<title>[^<]*(error|not found)/i.test(r.text)) fail(`${page} carries placeholder or error text`);
 }
-for (const logo of ["google-flow-music", "dick-and-janes", "blitz-and-bubbles"]) {
-  const r = await fetch(`${base}/img/partners/${logo}.png`);
-  if (r.status !== 200 || !/image\/png/.test(r.headers.get("content-type") ?? "")) fail(`the ${logo} logo answered ${r.status}`);
-}
-ok("every changed page loads (join, team, track, the vote, booth, holiday rules, the QR sign, listen) with no placeholder text, and the three partner logos load");
+ok("every changed page loads (join, team, track, the vote, booth, holiday rules, the QR sign, listen) with no placeholder text");
 const party = await req("/api/party");
 if (party.json?.on !== true) fail(`the party is not switched on here (/api/party: ${party.text.slice(0, 80)})`);
 ok("the holiday party is on");

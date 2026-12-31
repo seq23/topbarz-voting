@@ -1123,7 +1123,7 @@ test("link preview: Open Graph tags and a 1200x630 image", async () => {
 // ── Wiring: nothing the page needs is missing, nothing inline, nothing heavy ─────────────────
 // Each page that runs a script, and the one script it runs. Every other script is reached from
 // one of these by import, and belongs to the page (or pages) that reach it.
-const PAGE_SCRIPTS = { "index.html": "app.js", "select.html": "select.js", "upload.html": "booth.js", "track.html": "track.js", "listen.html": "listen.js", "entry.html": "entry.js", "join.html": "join.js", "team.html": "team.js" };
+const PAGE_SCRIPTS = { "index.html": "app.js", "select.html": "select.js", "upload.html": "booth.js", "track.html": "track.js", "listen.html": "listen.js", "entry.html": "entry.js", "join.html": "join.js", "team.html": "team.js", "nye.html": "nye.js" };
 // What each pair of pages may have in common. The vote's page shares its helpers and player with
 // the select page, the rapper's page and the listen page (the same four files for each); the
 // engineer's page takes only the DOM helpers; the three booth pages share the booth's rules.
@@ -1173,6 +1173,9 @@ const ENTRY_SCRIPTS = ["entry-copy.js", "entry-rules.js", "entry.js"];
 const PARTY_SCRIPTS = ["festive.js", "join-copy.js", "join.js", "party-copy.js", "party-rules.js", "team-copy.js", "team.js"];
 // … and the Google tag (14 Dec 2026): added to public pages by the server (functions/_lib/parts.js), and the empty /tag page.
 const ANALYTICS_SCRIPTS = ["analytics.js", "tag.js"];
+// The NYE landing (30 Dec 2026) runs one script of its own, which only sends an old song link on.
+const NYE_SCRIPTS = ["nye.js"];
+for (const entry of Object.values(PAGE_SCRIPTS)) if (entry !== "nye.js") SHARED[[entry, "nye.js"].sort().join("+")] = [];
 function scriptsOf(entry) {
   const seen = new Set();
   const walk = (file) => {
@@ -1242,7 +1245,7 @@ test("wiring: every file a page names exists; every element a page's scripts loo
   assert.deepEqual([...new Set([...scriptsOf("booth.js"), ...scriptsOf("track.js"), ...scriptsOf("listen.js")])].filter((f) => !VOTE_SCRIPTS.includes(f) && !PARTY_SCRIPTS.includes(f)).sort(), BOOTH_ONLY_SCRIPTS, "and these belong only to the booth's pages");
   assert.deepEqual(scriptsOf("entry.js").filter((f) => !VOTE_SCRIPTS.includes(f) && !BOOTH_ONLY_SCRIPTS.includes(f)).sort(), ENTRY_SCRIPTS, "the entry page's own scripts are exactly these three; the rest it shares are the booth's");
   assert.deepEqual([...new Set([...scriptsOf("join.js"), ...scriptsOf("team.js")])].filter((f) => !VOTE_SCRIPTS.includes(f)).sort(), PARTY_SCRIPTS, "the party's two pages run the party's scripts and the vote's helpers, nothing of the booth's");
-  assert.deepEqual([...VOTE_SCRIPTS, ...BOOTH_ONLY_SCRIPTS, ...ENTRY_SCRIPTS, ...PARTY_SCRIPTS, ...ANALYTICS_SCRIPTS].sort(), [...JS].map((f) => f.replace(/^js\//, "")).sort(), "the five lists are every script there is");
+  assert.deepEqual([...VOTE_SCRIPTS, ...BOOTH_ONLY_SCRIPTS, ...ENTRY_SCRIPTS, ...PARTY_SCRIPTS, ...ANALYTICS_SCRIPTS, ...NYE_SCRIPTS].sort(), [...JS].map((f) => f.replace(/^js\//, "")).sort(), "the five lists are every script there is");
 });
 
 test("safety: text is never written as markup, nothing runs inline, and the page loads only its own files and Giphy's GIFs", () => {
@@ -1283,7 +1286,7 @@ test("weight: no libraries, and the whole page is small", () => {
   weigh(entryJs < 24_000, `the scripts belonging only to the contest entry page are ${entryJs} bytes together`);
   const partyJs = PARTY_SCRIPTS.reduce((n, f) => n + size(`js/${f}`), 0);
   weigh(partyJs < 95_000, `the holiday party's own scripts are ${partyJs} bytes together (83,xxx on 9 Dec 2026 with the dashboard, directory, voting window, photos, GIF switch and invites; 63,9xx on 22 Nov 2026 with the team's two CSV downloads; 61,5xx on 19 Nov 2026 with the same-song-or-new question on the green tap, the recordings that stay open until their upload and who last entered or withdrew a song; 57,5xx on 18 Nov 2026 with the dates and the reasons a song cannot enter; 56,2xx on 17 Nov 2026 with Put this group on it for a song uploaded with nobody on it, and the voting page's words also written by the server; 52,4xx on 17 Nov 2026 after Scooter's preview notes: the hand-around group sign-up, the four lanes, the partner logo row and the party's homepage words; 46,8xx earlier with who is on each contest song and Remove from this song; 44,0xx with the team's Contest songs and Take out of the vote; 40,1xx before: /join, /team, the festive look and the party's rules)`);
-  assert.equal(voteJs + boothJs + entryJs + partyJs + ANALYTICS_SCRIPTS.reduce((n, f) => n + size(`js/${f}`), 0), JS.reduce((n, f) => n + size(f), 0), "and the five together are every script in public/js");
+  assert.equal(voteJs + boothJs + entryJs + partyJs + [...ANALYTICS_SCRIPTS, ...NYE_SCRIPTS].reduce((n, f) => n + size(`js/${f}`), 0), JS.reduce((n, f) => n + size(f), 0), "and the five together are every script in public/js");
   weigh(pageJs("join.js") < 67_000, `the sign-up page's scripts are ${pageJs("join.js")} bytes before compression (60,9xx on 9 Dec 2026 with the shared party rules for the dashboard and window; 56,6xx on 18 Nov 2026 with the party night before voting opens; 54,2xx on 17 Nov 2026 with the hand-around group sign-up and the partner logo row)`);
   weigh(pageJs("team.js") < 120_000, `the team's page's scripts are ${pageJs("team.js")} bytes before compression (105,5xx on 9 Dec 2026 with the dashboard, directory, voting window, photos, GIF switch and invites; 84,0xx on 22 Nov 2026 with the two CSV downloads; 81,2xx on 19 Nov 2026 with the same-song-or-new question and the recordings kept open until their upload; 76,7xx on 18 Nov 2026 with per-person cards, the takes, the flags and Change who's on it; 74,5xx on 18 Nov 2026 with "a code already went to you" for a resend inside the minute; 74,1xx on 18 Nov 2026 with the party dates, the reasons a song cannot enter and the party night before voting opens; 72,6xx on 17 Nov 2026 with Put this group on it; 68,8xx on 17 Nov 2026 with the four lanes and the partner logo row; 64,2xx earlier with Remove from this song)`);
   weigh(pageJs("entry.js") < 43_000, `the contest entry page's scripts are ${pageJs("entry.js")} bytes before compression (39,3xx on 9 Dec 2026 with the shared Pacific-time words; 38,0xx on 4 Dec 2026 with the listen page's audio by share id; 37,2xx on 15 Nov 2026 with the closed state)`);

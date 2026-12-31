@@ -165,14 +165,15 @@ test("--dry-run: the R2 check and the list, nothing written and Drive never open
   assert.match(r.lines.at(-1), /^DRY RUN OK 2 songs in R2/);
 });
 
-test("the nightly window: 13–31 Dec 2026, Central dates; past it SKIPPED", () => {
+test("the nightly window: 13 Dec 2026 to 7 Jan 2027, Central dates (NYE's songs are copied); past it SKIPPED", () => {
   const at = (iso) => nightlyGate(Date.parse(iso));
   assert.equal(at("2026-12-13T08:00:00Z").run, true, "02:00 Central on 13 Dec runs");
   assert.equal(at("2026-12-13T05:59:00Z").run, false, "23:59 Central on 12 Dec does not");
-  assert.equal(at("2027-01-01T05:59:00Z").run, true, "23:59 Central on 31 Dec still runs");
-  const past = at("2027-01-01T08:00:00Z");
-  assert.equal(past.run, false, "02:00 Central on 1 Jan is past it");
-  assert.equal(past.line, "SKIPPED: past the nightly window (13–31 Dec 2026)");
+  assert.equal(at("2027-01-01T08:00:00Z").run, true, "02:00 Central on 1 Jan, the night of NYE, runs");
+  assert.equal(at("2027-01-08T05:59:00Z").run, true, "23:59 Central on 7 Jan still runs");
+  const past = at("2027-01-08T08:00:00Z");
+  assert.equal(past.run, false, "02:00 Central on 8 Jan is past it");
+  assert.equal(past.line, "SKIPPED: past the nightly window (13 Dec 2026 to 7 Jan 2027)");
   assert.equal(at("2027-06-01T12:00:00Z").run, false);
 });
 

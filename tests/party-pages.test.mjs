@@ -51,7 +51,8 @@ test("individual sign-up (Scooter, 18 Nov 2026): one person, on their own phone,
   // The box's words are the terms' own sign-up text, word for word, with the terms one tap away.
   assert.equal(JOIN.agreeBefore + JOIN.agreeLink + JOIN.agreeAfter, "I am 18 or older. I have read and agree to the Top Barz guest recording terms, including the recording, photo/video and marketing permissions described above.");
   assert.ok(read("public/holiday-terms.html").includes(`“${JOIN.agreeBefore + JOIN.agreeLink + JOIN.agreeAfter}”`), "the same words the terms page quotes");
-  assert.match(join, /const termsLink = \(text\) => h\("a", \{ href: "\/holiday-terms", target: "_blank", rel: "noopener", text \}\);/, "the terms open in a new tab, the form keeps what was typed");
+  assert.match(join, /const TERMS = NYE \? "\/nye-terms" : "\/holiday-terms";/, "the night's own terms");
+  assert.match(join, /const termsLink = \(text\) => h\("a", \{ href: TERMS, target: "_blank", rel: "noopener", text \}\);/, "the terms open in a new tab, the form keeps what was typed");
   assert.match(join, /\$\("tbz-join-agree-label"\)\.replaceChildren\(COPY\.agreeBefore, termsLink\(COPY\.agreeLink\), COPY\.agreeAfter\);/);
   assert.match(join, /els\.termsLead\.replaceChildren\(`\$\{COPY\.termsLead\} `, termsLink\(COPY\.termsLink\)\);/, "and are linked above the box");
   assert.ok(!/21 or older|over_21|over21/.test(join + html + JSON.stringify(JOIN) + read("public/js/party-rules.js")), "the draft's 21+ is gone from the sign-up");
@@ -182,7 +183,7 @@ test("the song on /track (Scooter, 18 and 19 Nov 2026): everyone with the code s
   assert.match(js, /els\.actions\.classList\.toggle\("is-square", Boolean\(c\)\);/);
   assert.match(js, /els\.download\.textContent = c \? COPY\.downloadSong : COPY\.download;/);
   assert.match(js, /els\.share\.textContent = c \? COPY\.shareSong : COPY\.share;/);
-  assert.match(js, /els\.viewContest\.hidden = !c;\s*if \(c\) els\.viewContest\.href = c\.vote_url;/);
+  assert.match(js, /els\.viewContest\.hidden = !c \|\| isNye\(app\.track\);\s*if \(c\) els\.viewContest\.href = c\.vote_url;/);
   assert.deepEqual([TRACK.downloadSong, TRACK.shareSong, TRACK.viewContest], ["Download Song", "Share Song", "View Contest"], "his labels");
   assert.match(read("public/css/site.css"), /\.found-actions\.is-square \.btn \{[^}]*border-radius: 0;/, "square, not ovals");
   assert.match(js, /els\.artRow\.hidden = Boolean\(c\) && !manages;/, "and the artwork");
@@ -243,41 +244,14 @@ test("the team's page: every change asks first and can be undone; no swipe can c
   assert.match(read("public/team.html"), /<meta name="robots" content="noindex">/);
 });
 
-test("the partners: white marks made from the files Scooter sent, named with \"&\", one row under the Top Barz logo, each sized by weight within 20 to 46 px; the prize and the papers are Scooter's final ones; preview only", async () => {
-  assert.deepEqual(HOLIDAY.partners.map((p) => p.name), ["Google Flow Music", "Dick & Jane's", "Blitz & Bubbles"], "each mark's alt text is its name");
-  for (const p of HOLIDAY.partners) {
-    assert.ok(p.desktop >= 20 && p.desktop <= 46 && p.mobile >= 20 && p.mobile <= 46, `${p.name}: ${p.mobile}/${p.desktop} px`);
-    assert.ok(fs.existsSync(path.join(ROOT, "public", p.src)), p.src);
-  }
-  assert.ok(new Set(HOLIDAY.partners.map((p) => p.desktop)).size > 1, "by visual weight, not one matching height");
-  // White marks: every pixel white (no inverted image), the mark carried by transparency.
-  const sharp = (await import("sharp")).default;
-  const { LOGOS } = await import("../scripts/make-partner-logos.mjs");
-  for (const l of LOGOS) {
-    const file = path.join(ROOT, "public/img/partners", `${l.name}.png`);
-    const { data, info } = await sharp(file).raw().toBuffer({ resolveWithObject: true });
-    assert.equal(info.channels, 4);
-    let opaque = 0;
-    for (let i = 0; i < data.length; i += 4) { assert.ok(data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255, `${l.name}: white only`); if (data[i + 3] > 128) opaque++; }
-    assert.ok(opaque > 1000, `${l.name}: the mark is there`);
-    const shown = HOLIDAY.partners.find((p) => p.src === `/img/partners/${l.name}.png`);
-    assert.deepEqual([shown.width, shown.height], [info.width, info.height], `${l.name}: the page reserves the mark's real size`);
-  }
-  // Scooter, 19:44Z 17 Nov 2026: "use this Blitz & Bubbles logo instead of the one in my last email.
-  // It's already white". The committed mark is that file (wide, 782 x 270), never the first one.
-  assert.equal(LOGOS.find((l) => l.name === "blitz-and-bubbles").ink, "white");
-  const { checkSource, REPLACED } = await import("../scripts/make-partner-logos.mjs");
-  const blitz = LOGOS.find((l) => l.name === "blitz-and-bubbles");
-  assert.equal(blitz.sha1, "0007630642b891488423bb0b4d39a8a686cd16fc", "made from the 19:44Z file");
-  assert.ok(REPLACED["blitz-and-bubbles"].includes("a11f567a4d9634309c8499162b06c1abf80e7a19"), "the first file is named as replaced");
-  for (const l of LOGOS) assert.match(l.sha1, /^[0-9a-f]{40}$/, `${l.name}: its source is pinned`);
-  assert.throws(() => checkSource(blitz, Buffer.from("not his file")), /REFUSED blitz-and-bubbles/, "any other bytes are refused");
-  assert.deepEqual((({ width, height }) => [width, height])(await sharp(path.join(ROOT, "public/img/partners/blitz-and-bubbles.png")).metadata()), [782, 270]);
+test("no partner logos anywhere (Scooter, 30 Dec 2026: \"Take off Dick & Jane's, Blitz & Bubbles and Flow Music\"); the party look and the Top Barz logo stay", async () => {
+  assert.equal(HOLIDAY.partners, undefined);
+  assert.ok(!fs.existsSync(path.join(ROOT, "public/img/partners")), "the three marks are gone");
   const festive = read("public/js/festive.js");
-  assert.match(festive, /top\.querySelector\("\.logo"\)\?\.after\(partnerRow\(\)\);/, "the row sits under the Top Barz logo");
-  assert.match(festive, /if \(on\) dressUp\(\);/, "off, the page is exactly as it was");
+  assert.ok(!/partner(Row|s-row|sWith)|img\/partners/.test(festive), "nothing draws a partner row");
+  assert.match(festive, /if \(night\) dressUp\(night\);/, "off, the page is exactly as it was");
+  assert.ok(!/\.partners/.test(read("public/css/site.css")));
   const css = read("public/css/site.css");
-  assert.match(css, /\.partners-row img \{ display: block; height: var\(--h-phone\); width: auto; opacity: 0\.9; \}/);
   assert.match(css, /\.logo img \{ width: 116px; \}/, "the Top Barz logo keeps its size (116 px wide, about 102 px tall)");
   assert.ok(!/culturecon/i.test(JSON.stringify(HOLIDAY)), "no CultureCon in the party's words");
   assert.match(HOLIDAY.home.lede, /JUMP IN THE BOOTH/);
@@ -297,12 +271,12 @@ test("the partners: white marks made from the files Scooter sent, named with \"&
     assert.match(read(page), /<meta name="robots" content="noindex">/, page);
     assert.ok(!/DRAFT|\[Open:/i.test(read(page)), `${page}: no draft words left`);
   }
-  assert.match(read("functions/holiday-terms.js"), /if \(holidayOn\(context\.env\)\) return withParts\(context, await freshPage\(context\)\);/, "the terms too");
+  assert.match(read("functions/holiday-terms.js"), /if \(holidayOn\(context\.env\)\) return withParts\(context, decemberLinks\(context\.env, await freshPage\(context\)\)\);/, "the terms too");
   // CultureCon's own rules and entry page (another prize) send people to the holiday rules while the party is on.
   for (const f of ["functions/rules.js", "functions/entry.js"]) {
-    assert.match(read(f), /if \(!holidayOn\(context\.env\)\) return (?:context\.next\(\)|withParts\(context, await freshPage\(context\)\));\n  return new Response\(null, \{ status: 302, headers: \{ location: "\/holiday-rules"/, `${f}: off as before; on, to /holiday-rules`);
+    assert.match(read(f), /if \(!holidayOn\(context\.env\)\) return (?:context\.next\(\)|withParts\(context, await freshPage\(context\)\));\n  return new Response\(null, \{ status: 302, headers: \{ location: nyeOn\(context\.env\) \? "\/" : "\/holiday-rules"/, `${f}: off as before; on, to /holiday-rules`);
   }
-  assert.match(read("functions/holiday-rules.js"), /if \(holidayOn\(context\.env\)\) return withParts\(context, await freshPage\(context\)\);/, "served only where the party is on");
+  assert.match(read("functions/holiday-rules.js"), /if \(holidayOn\(context\.env\)\) return withParts\(context, decemberLinks\(context\.env, await freshPage\(context\)\)\);/, "served only where the party is on");
 });
 
 test("Scooter's final Official Rules and Guest Recording Terms (9 Dec 2026) are on the site word for word", () => {
@@ -345,6 +319,26 @@ test("the QR sign encodes exactly the sign-up address, and the committed SVG is 
   assert.equal(JOIN_URL, "https://voting.topbarz.com/join", "the printed sign is the .com address");
   assert.equal(read("public/img/join-qr.svg"), await joinQrSvg());
   assert.match(read("public/join-qr.html"), /<img class="qr-code" src="\/img\/join-qr\.svg"/);
+});
+
+test("New Year's Eve: the string is gold and white only, on the NYE pages and not on the December 13 page", () => {
+  const css = read("public/css/site.css");
+  const token = (name) => new RegExp(`--color-${name}: hsl\\((\\d+) (\\d+)% (\\d+)%`).exec(css).slice(1).map(Number);
+  const colours = new Set();
+  for (const n of [0, 1, 2, 3]) {
+    // the last rule naming this bulb under the NYE night is the one that paints it
+    const rule = new RegExp(`\\[data-night="nye"\\] \\.bulb-${n}\\b[^{]*\\{ background: var\\(--color-(nye-\\w+)\\)`).exec(css);
+    assert.ok(rule, `bulb ${n} is repainted for NYE`);
+    colours.add(rule[1]);
+  }
+  assert.deepEqual([...colours].sort(), ["nye-gold", "nye-white"]);
+  const [hue, sat] = token("nye-gold");
+  assert.ok(hue >= 38 && hue <= 50 && sat >= 70, "gold is gold");
+  assert.equal(token("nye-white")[2], 100, "white is white");
+  const festive = read("public/js/festive.js");
+  assert.match(festive, /const here = location\.pathname\.startsWith\("\/holiday-"\) \? "holiday" : night;/);
+  assert.match(festive, /if \(here === "nye"\) document\.documentElement\.dataset\.night = "nye";/, "the pages dressed by script carry the night");
+  assert.match(read("public/nye.html"), /<html[^>]*data-night="nye"/, "the front page carries it itself");
 });
 
 test("contrast: the team's green, red and waiting buttons carry dark text that passes; the lights are decoration", () => {
@@ -407,9 +401,9 @@ test("the papers are one tap from every guest page while the party is on; the te
   assert.deepEqual(HOLIDAY.papers.map((p) => p.href), ["/holiday-rules", "/holiday-terms"]);
   const festive = read("public/js/festive.js");
   // dressUp adds them to the footer's links on any guest page that does not link the rules already.
-  assert.match(festive, /export function dressUp\(\) \{[\s\S]*?footLinks\(\);[\s\S]*?\n\}/, "dressing a page up adds the papers to its footer");
-  assert.match(festive, /if \(!links \|\| doc\.querySelector\('\.foot a\[href="\/holiday-rules"\]'\)\) return;/, "never twice");
-  assert.match(festive, /links\.append\(\.\.\.HOLIDAY\.papers\.map\(/);
+  assert.match(festive, /export function dressUp\(night = "holiday"\) \{[\s\S]*?footLinks\(document, [^\n]*\);[\s\S]*?\n\}/, "dressing a page up adds the papers to its footer");
+  assert.match(festive, /if \(!links \|\| doc\.querySelector\(`\.foot a\[href="\$\{papers\[0\]\.href\}"\]`\)\) return;/, "never twice");
+  assert.match(festive, /const papers = night === "nye" \? \[\{ href: "\/nye-terms", text: "Recording terms" \}\] : HOLIDAY\.papers;/, "NYE pages link the NYE terms, never the contest's papers");
   for (const page of ["track.html", "listen.html"]) assert.match(read(`public/${page}`), /<footer class="foot">[\s\S]*<p class="foot-links">/, `${page} has the footer links the papers join`);
   for (const page of ["track.js", "listen.js"]) assert.match(read(`public/js/${page}`), /festive\(\)/, `${page} dresses its page up while the party is on`);
   // The team's window form: the opening in Eastern time, the close in Pacific time.
@@ -461,4 +455,10 @@ test("/team with the party off: the sign-in shows (for booth uploads), and a sig
   assert.match(team, /if \(app\.partyOn\) openBoard\(\); else showSignedOff\(\);/, "after the code: the dashboard only while the party is on");
   assert.match(read("public/team.html"), /<a class="btn btn-small" href="\/upload" id="tbz-team-off-upload-link"><\/a>/);
   for (const k of ["offSignIn", "offSignedIn", "offUpload"]) assert.ok(TEAM[k], k);
+});
+
+// Scooter, 31 Dec 2026: publish the NYE site "without the beats"; they are built after, as their own preview.
+test("New Year's Eve: the sign-up has no beats button, the December night keeps it", () => {
+  const join = read("public/js/join.js");
+  assert.match(join, /if \(!NYE && [^\n]*els\.beats\.href = SHIPPED\.beatsUrl; else els\.beats\.remove\(\);/);
 });

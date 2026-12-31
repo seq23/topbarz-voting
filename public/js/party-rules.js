@@ -135,6 +135,7 @@ export function cleanContest(c) {
   const ch = c.changed && typeof c.changed === "object" && ["entered", "withdrawn"].includes(c.changed.action) && Number.isFinite(Date.parse(c.changed.at))
     ? { action: c.changed.action, by: name(c.changed.by), at: c.changed.at } : null;
   return {
+    ...(c.night === "nye" ? { night: "nye" } : {}),
     rules_url: "/holiday-rules",
     title: typeof c.title === "string" ? c.title.slice(0, 60) : "",
     entered: c.entered === true,

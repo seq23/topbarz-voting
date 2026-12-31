@@ -19,6 +19,8 @@ if (switches.length !== 2 || switches[0] !== switches[1] || !["on", "off"].inclu
   process.exit(2);
 }
 const codesWanted = switches[0] === "on";
+// On the NYE night (PARTY_EVENT = "nye") there are no contest rules to read, so /entry goes to the front page.
+const entryTarget = /^PARTY_EVENT = "nye"/m.test(toml) ? "/" : "/holiday-rules";
 const base = (process.argv[2] ?? "").replace(/\/$/, "");
 if (!/^https?:\/\//.test(base)) { console.error("STOPPED: give the address to check, e.g. https://staging.topbarz-voting.pages.dev"); process.exit(2); }
 // Stand-in beats (test files) are for staging and a local run only.
@@ -40,10 +42,11 @@ for (let attempt = 1; attempt <= 12; attempt++) {
     if (nf.status !== 404 || !(nf.headers.get("content-type") ?? "").includes("json")) problems.push("unknown /api paths are not answered by the Functions");
     const select = await fetch(`${base}/select?smoke=${Date.now()}`);
     if (select.status !== 200 || !(await select.text()).includes('id="tbz-beats-list"')) problems.push(`/select is not serving the select page (${select.status})`);
-    // While the holiday party is on, CultureCon's entry page sends people to the holiday rules (functions/entry.js).
+    // While the holiday party is on, CultureCon's entry page sends people away (functions/entry.js): to the
+    // holiday rules, or on NYE to the front page.
     const partyOn = (await fetch(`${base}/api/party?smoke=${Date.now()}`).then((r) => r.json()).catch(() => null))?.on === true;
     const entry = await fetch(`${base}/entry?smoke=${Date.now()}`, { redirect: "manual" });
-    if (partyOn) { if (entry.status !== 302 || entry.headers.get("location") !== "/holiday-rules") problems.push(`/entry should send people to /holiday-rules while the party is on (${entry.status})`); }
+    if (partyOn) { if (entry.status !== 302 || entry.headers.get("location") !== entryTarget) problems.push(`/entry should send people to ${entryTarget} while the party is on (${entry.status})`); }
     else if (entry.status !== 200 || !(await entry.text()).includes('id="tbz-entry-form"')) problems.push(`/entry is not serving the entry page (${entry.status})`);
     const entriesGet = await fetch(`${base}/api/entries?smoke=${Date.now()}`);
     if (entriesGet.status !== 405) problems.push(`GET /api/entries should answer 405, it answered ${entriesGet.status}`);

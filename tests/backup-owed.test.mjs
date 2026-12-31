@@ -84,7 +84,7 @@ test("a dry run owes nothing and says why", async () => {
 
 // ── The command line, as launchd runs it.
 const AT = (iso) => `data:text/javascript,Date.now=()=>${Date.parse(iso)}`;
-const AFTER = "2027-01-05T08:00:00Z";
+const AFTER = "2027-01-12T08:00:00Z"; // past the nightly window
 
 const made = [];
 after(() => made.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
@@ -112,7 +112,7 @@ test("outside the nightly window: nothing owed, with the reason", () => {
   const r = cli(home(), ["--env", "production", "--nightly"]);
   assert.equal(r.status, 0);
   assert.deepEqual(r.owed, ["OWED 0 backup files"]);
-  assert.match(r.text, /^NOTHING OWED because tonight is outside the 13 to 31 Dec window$/m);
+  assert.match(r.text, /^NOTHING OWED because tonight is outside the 13 Dec to 7 Jan window$/m);
 });
 
 test("a bad call says unknown, not nothing owed", () => {

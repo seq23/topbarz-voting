@@ -6,10 +6,10 @@
 //   node scripts/walk-server.mjs            (stays running; Ctrl-C or kill stops it and deletes the data)
 //
 // What it does: a temp folder is the whole database and bucket (wrangler `--persist-to`); the local D1 gets the
-// real migrations; 4 made-up tracks go in with a small silent audio file and a few made-up likes; the dev server starts on port 8788 with
+// real migrations; 4 made-up tracks go in with a small silent audio file and a few made-up likes, plus one booth song for the crew code; the dev server starts on port 8788 with
 // the vote window pinned open, the email code and the holiday party switched OFF (no mail is ever sent: there is
 // no mail key), and analytics off (nothing leaves the machine). It never reads the vault, never talks to
-// Cloudflare, and never touches booth/. The same bindings tests/smoke.mjs uses.
+// Cloudflare, and never touches the real booth/. The same bindings tests/smoke.mjs uses.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -18,6 +18,7 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const WRANGLER = path.join(ROOT, "node_modules", ".bin", "wrangler");
+export const WALK_CODE = "2733";
 export const PORT = Number(process.env.WALK_PORT ?? 8788);
 export const WALK_TRACKS = [
   { slug: "walk-ava", label: "Ava Walker" },
@@ -58,6 +59,12 @@ wr(["d1", "execute", "topbarz-voting", "--local", "--yes", "--command", [
   `INSERT INTO voters (name, email, email_key, city, created_at) VALUES ${fans.map((e) => `('Walk Seed', '${e}', '${e}', 'Memphis', '${stamp}')`).join(", ")}`,
   ...Object.entries(WALK_LIKES).map(([slug, n]) => `INSERT INTO like_events (voter_id, track_id, action, created_at) SELECT v.id, t.id, 'like', '${stamp}' FROM voters v, tracks t WHERE t.slug = '${slug}' AND v.email IN (${fans.slice(0, n).map((e) => `'${e}'`).join(", ")})`),
 ].join("; ")]);
+
+// One booth song, so the walk can type a crew code at /track.
+const boothKey = `booth/${"0".repeat(32)}.mp3`;
+wr(["r2", "object", "put", `topbarz-voting-media/${boothKey}`, "--file", audio, "--content-type", "audio/mpeg", "--local"]);
+wr(["d1", "execute", "topbarz-voting", "--local", "--yes", "--command",
+  `INSERT INTO booth_tracks (code, file_name, content_type, size, media_key, uploaded_at) VALUES ('${WALK_CODE}', 'walk-song.mp3', 'audio/mpeg', 4096, '${boothKey}', ${Date.parse(stamp)})`]);
 
 const bindings = [
   "VOTING_ENDS_AT=2099-01-01T00:00:00Z", "VOTING_STARTS_AT=2020-01-01T00:00:00Z", "VOTER_TOKEN_SECRET=walk-only-not-a-secret",

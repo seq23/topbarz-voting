@@ -51,6 +51,12 @@
   --color-holly: hsl(355 72% 46%);
   --color-pine: hsl(150 48% 30%);
   --color-wire: hsl(150 20% 22%);
+  /* New Year's Eve (30 Dec 2026; Scooter: "gold and white New Year's lights"). */
+  --color-nye-gold: hsl(44 92% 55%);
+  --color-nye-gold-glow: hsl(44 92% 55% / 0.65);
+  --color-nye-white: hsl(0 0% 100%);
+  --color-nye-white-glow: hsl(0 0% 100% / 0.6);
+  --color-nye-wire: hsl(44 35% 30%);
   --color-go: hsl(145 63% 45%);
   --color-stop: hsl(357 85% 62%);
   --color-wait: hsl(31.65 90.1% 80.2%);
@@ -505,6 +511,7 @@ dialog::backdrop { background: var(--color-backdrop); }
 .switch-note { font-size: var(--text-sm); color: var(--color-ink-2); max-width: var(--measure); }
 .found-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); width: 100%; }
 .found-actions .btn { min-width: 160px; }
+.intro .found-actions { margin-top: var(--space-6); padding: 0 var(--space-5); } /* the NYE landing's two buttons */
 /* The listen page: the artwork or the mark, the title, the player, one line; or the private screen. */
 .listen { max-width: var(--column); margin: var(--space-6) auto 0; padding: 0 var(--space-3) var(--space-16); display: grid; gap: var(--space-4); justify-items: center; text-align: center; }
 .listen-song, .listen-private { display: grid; gap: var(--space-4); justify-items: center; width: 100%; }
@@ -530,14 +537,10 @@ dialog::backdrop { background: var(--color-backdrop); }
 .bulb-2 { animation-delay: 1.2s; }
 .bulb-3 { background: var(--color-pine); animation-delay: 1.8s; }
 @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
-/* "in partnership with" and one row of white partner marks (Scooter, 17 Nov 2026): each logo at
-   its own height (--h, --h-phone, from party-copy.js) by visual weight, optically centred, even
-   generous gaps (tighter on a phone), softened a little. The Top Barz logo keeps its size. */
-.partners { display: grid; justify-items: center; gap: var(--space-3); margin: calc(-1 * var(--space-4)) 0 var(--space-6); }
-.partners-with { font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-ink-2); }
-.partners-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 28px; max-width: 100%; }
-.partners-row li { display: flex; align-items: center; height: 46px; }
-.partners-row img { display: block; height: var(--h-phone); width: auto; opacity: 0.9; }
+[data-night="nye"] .lights { border-top-color: var(--color-nye-wire); }
+[data-night="nye"] .bulb-0, [data-night="nye"] .bulb-2 { background: var(--color-nye-gold); box-shadow: 0 0 10px 2px var(--color-nye-gold-glow); }
+[data-night="nye"] .bulb-1, [data-night="nye"] .bulb-3 { background: var(--color-nye-white); box-shadow: 0 0 10px 2px var(--color-nye-white-glow); }
+[data-night="nye"] .slogan { text-shadow: 0 0 18px var(--color-nye-gold-glow); }
 .stand-in { border: 2px dashed var(--color-warm); color: var(--color-warm); padding-inline: var(--space-1); }
 .stand-in-mark { font-size: var(--text-xs); text-transform: uppercase; color: var(--color-warm); }
 .prize-line { margin-top: var(--space-3); }
@@ -617,8 +620,6 @@ dialog::backdrop { background: var(--color-backdrop); }
   .top { padding-top: var(--space-10); padding-bottom: var(--space-8); }
   .logo { margin-bottom: var(--space-10); }
   .logo img { width: 116px; }
-  .partners-row { gap: 16px 56px; }
-  .partners-row img { height: var(--h); }
   .print-logo { width: 116px; }
   .slogan { max-width: none; }
   .strip { height: 300px; gap: var(--space-3); padding: 0 var(--space-16); scroll-padding: 0 var(--space-16); }
@@ -677,6 +678,7 @@ dialog::backdrop { background: var(--color-backdrop); }
 .faq a, .rules a, .check a { text-decoration: underline; }
 .rules { padding-block: var(--space-6) var(--space-10); }
 .rules h2:not(.page-title) { margin: var(--space-6) 0 0; color: var(--color-accent); }
+.rules ul { display: grid; gap: var(--space-1); padding-left: 1.2em; list-style: disc; }
 
 /* ── The holiday party, Scooter's revision list (18 Nov 2026) ─────────────────────────────────── */
 /* A square VOTE button. */

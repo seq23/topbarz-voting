@@ -456,3 +456,9 @@ test("/team with the party off: the sign-in shows (for booth uploads), and a sig
   assert.match(read("public/team.html"), /<a class="btn btn-small" href="\/upload" id="tbz-team-off-upload-link"><\/a>/);
   for (const k of ["offSignIn", "offSignedIn", "offUpload"]) assert.ok(TEAM[k], k);
 });
+
+// Scooter, 31 Dec 2026: publish the NYE site "without the beats"; they are built after, as their own preview.
+test("New Year's Eve: the sign-up has no beats button, the December night keeps it", () => {
+  const join = read("public/js/join.js");
+  assert.match(join, /if \(!NYE && [^\n]*els\.beats\.href = SHIPPED\.beatsUrl; else els\.beats\.remove\(\);/);
+});

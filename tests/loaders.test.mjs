@@ -166,10 +166,15 @@ test("contacts CSV: one row per voter, quoted properly, formulas defused", () =>
 
 // The only pictures in the repo are the page's four brand images, each at its fixed size.
 // Contest photos and tracks live in R2, never here.
-// og-nye.png is the NYE landing's link preview (30 Dec 2026). The partner marks came off that day.
+// how-1..4.png are the How it works icons. og-nye.png is the NYE landing's link preview (30 Dec 2026). The partner marks came off that day.
 const BRAND_IMAGES = {
   "public/img/apple-touch-icon.png": [180, 180],
   "public/img/favicon.png": [64, 64],
+  // Scooter's four "How it works" icons (31 Dec 2026), white on transparent.
+  "public/img/how-1.png": [217, 317],
+  "public/img/how-2.png": [278, 307],
+  "public/img/how-3.png": [347, 330],
+  "public/img/how-4.png": [239, 299],
   "public/img/logo.png": [212, 186],
   "public/img/og-nye.png": [1200, 630],
   "public/img/og.png": [1200, 630],

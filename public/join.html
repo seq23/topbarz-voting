@@ -20,6 +20,10 @@
 <link rel="modulepreload" href="/js/party-copy.js">
 <link rel="modulepreload" href="/js/party-rules.js">
 <link rel="modulepreload" href="/js/join-copy.js">
+<link rel="modulepreload" href="/js/beat-list.js">
+<link rel="modulepreload" href="/js/pick.js">
+<link rel="modulepreload" href="/js/player.js">
+<link rel="modulepreload" href="/js/select-copy.js">
 <script type="module" src="/js/join.js"></script>
 </head>
 <body>
@@ -65,6 +69,32 @@
     <p id="tbz-join-next" class="switch-note"></p>
     <p id="tbz-join-refresh" class="list-note" role="status" hidden></p>
     <button type="button" id="tbz-join-again" class="btn" hidden></button>
+    <!-- NYE only (public/js/join.js): the beats, heard and picked here; the same list as /select. -->
+    <div id="tbz-join-beat-panel" class="found-beats" hidden>
+    <section id="tbz-picked" class="picked" aria-labelledby="tbz-picked-title" hidden>
+      <svg class="ico picked-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+      <h2 id="tbz-picked-title" tabindex="-1"></h2>
+      <p id="tbz-picked-line"></p>
+      <p id="tbz-picked-note" class="picked-note" hidden>This browser will not remember your pick once you close the page.</p>
+      <button type="button" id="tbz-pick-change" class="btn btn-small btn-ghost"></button>
+    </section>
+    <p id="tbz-pick-say" class="sr-only" role="status"></p>
+
+    <section id="tbz-beats" class="tracks" aria-labelledby="tbz-beats-title">
+      <h2 id="tbz-beats-title" tabindex="-1"></h2>
+      <p id="tbz-beats-loading" class="list-note" role="status">Loading the beats…</p>
+      <div id="tbz-beats-error" class="list-note" role="alert" hidden>
+        <p id="tbz-beats-error-text">The beats did not load.</p>
+        <button type="button" id="tbz-beats-retry" class="btn btn-small">Try again</button>
+      </div>
+      <div id="tbz-beats-empty" class="empty" hidden>
+        <p class="empty-title">The beats land here soon</p>
+        <p>The beats are on their way into the booth. Come back to listen and pick yours.</p>
+        <p>Until then, follow <a class="tap-inline" href="https://www.instagram.com/topbarz.xyz" rel="noopener">@topbarz.xyz</a> on Instagram.</p>
+      </div>
+      <div id="tbz-beats-list" class="list" aria-busy="true"></div>
+    </section>
+    </div>
     <button type="button" id="tbz-join-forget" class="link-btn"></button>
   </section>
   <noscript><p class="list-note">This page needs JavaScript to sign you up. Turn it on and reload.</p></noscript>

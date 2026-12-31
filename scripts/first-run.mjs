@@ -70,6 +70,20 @@ async function playNye() {
   if (!Array.isArray(songs)) fail("/api/state gives no songs list");
   ok(`/ is the NYE landing; /holiday-party is the December 13 page with its ${songs.length} song(s)`);
 
+  // The beats (Scooter, 30 Dec 2026: "Beat A, B and C they can play on the page, in place of the old Flow
+  // Music link"): on the sign-up, linked from /, and each one's audio answers.
+  const front = (await page("/")).text, signup = (await page("/join")).text;
+  if (!front.includes('href="/select"')) fail("/ does not offer Hear the beats");
+  if (!signup.includes('id="tbz-join-beat-panel"') || !signup.includes('id="tbz-beats-list"')) fail("/join carries no beats panel");
+  if (/flowmusic\.app/i.test(front + signup)) fail("an NYE page still links the Flow Music playlist");
+  const beats = (await req("/api/beats")).json?.beats ?? [];
+  for (const letter of ["A", "B", "C"]) if (!beats.some((b) => b.name.startsWith(`Beat ${letter}`))) fail(`/api/beats has no Beat ${letter}`);
+  for (const b of beats) {
+    const r = await fetch(`${base}${b.audio_url}`, { headers: { range: "bytes=0-1" } });
+    if (r.status !== 206 || !(r.headers.get("content-type") ?? "").startsWith("audio/")) fail(`${b.name} does not play (${r.status})`);
+  }
+  ok(`${beats.map((b) => b.name).join(", ")}: on the sign-up page and linked from /, and each plays; no Flow Music link`);
+
   const guest = { name: `Test Nye ${tag}`, phone: "555 010 2030", email: `first-run-nye-${tag}@example.com`, city: "Brooklyn", instagram: "" };
   const join = await req("/api/party/join", { method: "POST", body: { ...guest, website: "", agree_terms: true } });
   if (join.status !== 201 || join.json?.session?.status !== "waiting") fail(`the sign-up: ${join.status} ${join.text.slice(0, 160)}`);

@@ -1148,23 +1148,24 @@ const SHARED = {
   "entry.js+listen.js": ["booth-rules.js", "dom.js"],
   // The holiday party's two pages (17 Nov 2026): /join and /team take the helpers, the festive look
   // and the party's rules; /track takes the party's rules for its contest box.
-  "app.js+join.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js"],
+  "app.js+join.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "player.js"],
   "app.js+team.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js"],
-  "join.js+select.js": ["api.js", "dom.js", "logic.js"],
+  // The NYE sign-up shows the select page's own list of beats (beat-list.js, 30 Dec 2026).
+  "join.js+select.js": ["api.js", "beat-list.js", "dom.js", "logic.js", "pick.js", "player.js", "select-copy.js"],
   "select.js+team.js": ["api.js", "dom.js", "logic.js"],
   "booth.js+join.js": ["dom.js"],
   "booth.js+team.js": ["dom.js"],
-  "join.js+track.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "party-rules.js"],
+  "join.js+track.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "party-rules.js", "player.js"],
   "team.js+track.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "party-rules.js"],
-  "join.js+listen.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js"],
+  "join.js+listen.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "player.js"],
   "listen.js+team.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js"],
   "entry.js+join.js": ["dom.js"],
   "entry.js+team.js": ["dom.js"],
   "join.js+team.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "party-rules.js"],
 };
-// The scripts of the two vote-side pages (the same eleven files as before the booth existed),
+// The scripts of the two vote-side pages (the eleven files from before the booth, and the beat list they were split into),
 // and the scripts that belong only to the booth's three pages (/booth, /track, /listen).
-const VOTE_SCRIPTS = ["api.js", "app.js", "comments.js", "dom.js", "gallery.js", "gate.js", "logic.js", "pick.js", "player.js", "reactions.js", "select-copy.js", "select.js"];
+const VOTE_SCRIPTS = ["api.js", "app.js", "beat-list.js", "comments.js", "dom.js", "gallery.js", "gate.js", "logic.js", "pick.js", "player.js", "reactions.js", "select-copy.js", "select.js"];
 const BOOTH_ONLY_SCRIPTS = ["booth-copy.js", "booth-rules.js", "booth.js", "listen-copy.js", "listen.js", "site.js", "track-copy.js", "track.js"];
 // … and the three scripts that belong only to the contest entry page (/entry).
 const ENTRY_SCRIPTS = ["entry-copy.js", "entry-rules.js", "entry.js"];
@@ -1240,7 +1241,7 @@ test("wiring: every file a page names exists; every element a page's scripts loo
     }
   }
   assert.equal(Object.keys(SHARED).length, (entries.length * (entries.length - 1)) / 2, "every pair is named");
-  assert.deepEqual([...new Set([...scriptsOf("app.js"), ...scriptsOf("select.js")])].filter((f) => !PARTY_SCRIPTS.includes(f)).sort(), VOTE_SCRIPTS, "the vote's two pages run exactly the eleven scripts they did, plus the festive look");
+  assert.deepEqual([...new Set([...scriptsOf("app.js"), ...scriptsOf("select.js")])].filter((f) => !PARTY_SCRIPTS.includes(f)).sort(), VOTE_SCRIPTS, "the vote's two pages run exactly these scripts, plus the festive look");
   assert.deepEqual(scriptsOf("app.js").filter((f) => PARTY_SCRIPTS.includes(f)), ["festive.js", "party-copy.js"], "the voting page takes only the festive look from the party");
   assert.deepEqual([...new Set([...scriptsOf("booth.js"), ...scriptsOf("track.js"), ...scriptsOf("listen.js")])].filter((f) => !VOTE_SCRIPTS.includes(f) && !PARTY_SCRIPTS.includes(f)).sort(), BOOTH_ONLY_SCRIPTS, "and these belong only to the booth's pages");
   assert.deepEqual(scriptsOf("entry.js").filter((f) => !VOTE_SCRIPTS.includes(f) && !BOOTH_ONLY_SCRIPTS.includes(f)).sort(), ENTRY_SCRIPTS, "the entry page's own scripts are exactly these three; the rest it shares are the booth's");

@@ -497,6 +497,8 @@ dialog::backdrop { background: var(--color-backdrop); }
 .found h2 { font: 400 var(--text-head)/1.17 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); }
 .found h2:focus { outline: none; }
 .found .list { width: 100%; text-align: left; }
+.found-beats { width: 100%; min-width: 0; text-align: left; } /* the NYE sign-up's beats (beat-list.js) */
+.found-beats .tracks { padding-inline: 0; }
 .found .btn { margin-top: var(--space-2); }
 /* The share (4 Oct 2026): the artwork, the public switch (thumb-sized), Share beside Download. */
 .art { width: min(100%, 240px); aspect-ratio: 1; object-fit: cover; background: var(--color-paper-2); border: 1px solid var(--color-rule); }

@@ -7,10 +7,12 @@
 // The phone keeps ONE thing, the person's key (localStorage tbz.party.guest), so a reload shows the
 // place again; never their details (the browser's own autofill fills the form).
 import { api } from "./api.js";
+import { createBeatList } from "./beat-list.js";
 import { $, h } from "./dom.js";
 import { festive } from "./festive.js";
 import { HOLIDAY } from "./party-copy.js";
 import { COPY as SHIPPED, NYE_COPY } from "./join-copy.js";
+import { COPY as BEATS } from "./select-copy.js";
 import { GUEST_KEY, GUEST_POLL_MS, isGuestKey, joinPayload, placeWords } from "./party-rules.js";
 
 const els = {
@@ -20,7 +22,7 @@ const els = {
   name: $("tbz-join-name"), phone: $("tbz-join-phone"), mail: $("tbz-join-email"), city: $("tbz-join-city"), instagram: $("tbz-join-instagram"), agree: $("tbz-join-agree"), termsLead: $("tbz-join-terms"),
   website: $("tbz-join-website"), error: $("tbz-join-error"), send: $("tbz-join-send"),
   done: $("tbz-join-done"), doneTitle: $("tbz-join-done-title"), hello: $("tbz-join-hello"), place: $("tbz-join-place"), next: $("tbz-join-next"),
-  beats: $("tbz-join-beats"), refresh: $("tbz-join-refresh"), again: $("tbz-join-again"), forget: $("tbz-join-forget"),
+  beats: $("tbz-join-beats"), beatPanel: $("tbz-join-beat-panel"), refresh: $("tbz-join-refresh"), again: $("tbz-join-again"), forget: $("tbz-join-forget"),
 };
 const fields = { name: els.name, phone: els.phone, email: els.mail, city: els.city, instagram: els.instagram, agree_terms: els.agree };
 const app = { key: null, view: null, timer: null, busy: false };
@@ -64,6 +66,10 @@ els.again.textContent = COPY.again;
 els.beats.textContent = COPY.beatsButton;
 if (!NYE && /^https:\/\//.test(SHIPPED.beatsUrl)) els.beats.href = SHIPPED.beatsUrl; else els.beats.remove();
 els.forget.textContent = COPY.forget;
+// NYE (Scooter, 30 Dec 2026: "can guests pick a beat right on our site? Beat A, B and C they can play on
+// the page, in place of the old Flow Music link"): the beats, under the place in line.
+const beats = NYE ? createBeatList({ title: BEATS.headline }) : null;
+els.beatPanel.hidden = !beats;
 
 // ── The one thing kept: the person's key
 const savedKey = () => { try { const k = localStorage.getItem(GUEST_KEY); return isGuestKey(k) ? k : null; } catch { return null; } };
@@ -76,6 +82,7 @@ function show(which) {
   els.intro.hidden = which !== "form";
   els.form.hidden = which !== "form";
   els.done.hidden = which !== "done";
+  if (which === "done") beats?.start(); else beats?.stop();
 }
 function sayError(text, field) {
   els.error.textContent = text || "";

@@ -69,6 +69,7 @@ Scripts a job may run on the model's request, as `npm run <name> -- <args>` in t
 - `sync-drive`  -  `node scripts/sync-drive.mjs`
 - `load-tracks`  -  `node scripts/load-tracks.mjs`
 - `load-photos`  -  `node scripts/load-photos.mjs`
+- `load-beats`  -  `node scripts/load-beats.mjs` (the beats on `/select` and the NYE sign-up: `--env <preview|production> [--folder <dir>] [--dry-run]`; see "The select page")
 - `export`  -  `node scripts/export.mjs`
 - `booth-log`  -  `node scripts/booth-log.mjs`
 - `promote-booth`  -  `node scripts/promote-booth.mjs`
@@ -153,6 +154,7 @@ Heart and order (14 Dec 2026): a signed-out tap on the heart opens the sign-in a
 ## The select page
 `https://voting.topbarz.com/select` is where people hear the beats and pick one: listen, choose, done. Top Barz points the Waitwhile redirect at it, so it is the page people land on after the booth. It looks like the voting page (the same stylesheet, the same player code) but its data is its own: a beat is never a track.
 
+- **Also on the NYE sign-up.** On the NYE night `/join` shows the same list under the place in line, headed "Pick your beat" (`public/js/beat-list.js` draws both; the pick is the same `tbz.pick`), and `/` has "Hear the beats" to `/select`, which on the NYE night only shows "Get in line for the booth" to `/join` (`functions/select.js` marks the page), so nobody who listens first is left without a way into the line. It replaced the old playlist button. `npm run first-run` checks both.
 - **Address.** `/select` (`public/select.html`). `/select/` and `/select.html` redirect to it. The voting page does not link to it.
 - **Beats are their own data.** Table `beats` (`migrations/0003_beats.sql`), audio in R2 under `beats/`, read by `GET /api/beats`. A beat is never in `/api/state`, the tally or `npm run export`, and cannot be liked or commented on; `tests/beats.test.mjs` fails if that changes.
 - **Load the real beats:** put the audio files in a folder named `Beats` in the Drive package, run `npm run sync-drive`, then `npm run load-beats -- --env preview` (look at them on staging) and `npm run load-beats -- --env production` (publish). Another folder: `--folder <dir>`. See what it would do first: `--dry-run`.
@@ -225,7 +227,7 @@ Scooter: "Can we turn the holiday party site into our NYE one for Dumbo House?" 
 
 | Address | On the NYE night |
 |---|---|
-| `/` | the NYE front page (`public/nye.html`): Get in line, Get your song. An old `/#<song>` link goes on to `/holiday-party#<song>` |
+| `/` | the NYE front page (`public/nye.html`): Get in line, Get your song, Hear the beats (`/select`). An old `/#<song>` link goes on to `/holiday-party#<song>` |
 | `/holiday-party` | the December 13 voting page with its songs, likes and comments, read only (voting closed 17 Dec) |
 | `/join`, `/team`, `/upload`, `/track`, `/listen` | the same sign-up, line, upload and pickup, with no contest |
 | `/nye-terms` | the NYE guest recording terms; each sign-up records `nye-2026-terms-1` |

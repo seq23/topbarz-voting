@@ -129,10 +129,11 @@ try {
   const privacy = await fetch(base + "/privacy");
   ok(privacy.status === 200 && (await privacy.text()).includes("Privacy note"), "GET /privacy serves the privacy note");
 
-  // The select page (/select) and its beats.
+  // The select page (/select) and its beats. (The NYE mark is checked with the NYE night, below.)
   const select = await fetch(base + "/select", { redirect: "manual" });
   const selectText = await select.text();
   ok(select.status === 200 && selectText.includes('id="tbz-beats-list"') && !selectText.includes('name="robots"'), "GET /select serves the select page, open to search (noindex came off with the real copy, 3 Oct 2026)");
+  ok(!selectText.includes("data-night="), "off the NYE night /select is not marked, so it shows no way into the NYE line");
   ok((select.headers.get("content-security-policy") ?? "").startsWith("default-src 'self'; script-src 'self'; style-src 'self'"), "/select is served with the same content security policy");
   for (const alias of ["/select/", "/select.html"]) {
     const hop = await fetch(base + alias, { redirect: "manual" });
@@ -617,6 +618,8 @@ try {
     const join = await read("/join");
     ok(join.text.includes('data-night="nye"'), "/join is marked as the NYE night, so its script shows the NYE words and terms");
     ok((await read("/nye-terms")).text.includes("You own your song"), "the NYE recording terms");
+    const beatsPage = await read("/select");
+    ok(beatsPage.status === 200 && beatsPage.text.includes('data-night="nye"') && beatsPage.text.includes('href="/join">Get in line for the booth</a>') && beatsPage.csp.includes("script-src 'self'"), "/select is marked as the NYE night and carries the way into the booth line");
     const hp = await read("/holiday-party");
     ok(hp.status === 200 && hp.text.includes("Vote for your favorite Christmas jingle | Top Barz") && hp.text.includes('<link rel="canonical" href="https://voting.topbarz.com/holiday-party">'), `/holiday-party is the December 13 page at its new address (${hp.status})`);
     ok(hp.text.includes('href="/privacy?holiday"') && !hp.text.includes("img/partners"), "it keeps its own privacy note and shows no partner logo");

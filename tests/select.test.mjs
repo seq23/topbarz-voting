@@ -125,12 +125,15 @@ class El {
 let opened = 0;
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
 // answers: one per request to /api/beats, each a beats array or an Error (the request fails).
-async function open(t, { store = memory(), answers }) {
-  const html = read("select.html");
+async function open(t, { store = memory(), answers, file = "select", night = null }) {
+  const html = read(`${file}.html`);
   const tab = { focused: null, scrolledTo: null, requests: [], audios: [], title: "" };
   const byId = {};
   const doc = {
     hidden: false, listeners: {},
+    documentElement: { dataset: night ? { night } : {}, classList: { add() {}, contains: () => false } },
+    body: { prepend() {} },
+    querySelector: () => null,
     get title() { return tab.title; }, set title(v) { tab.title = v; },
     addEventListener: (type, fn) => { (doc.listeners[type] ??= []).push(fn); },
     createElement: (tag) => Object.assign(new El(tag), { tab }),
@@ -138,8 +141,9 @@ async function open(t, { store = memory(), answers }) {
     getElementById(id) {
       if (byId[id]) return byId[id];
       const tag = new RegExp(`<([a-z0-9]+)\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
-      assert.ok(tag, `select.js looks up #${id}, which is not in select.html`);
+      assert.ok(tag, `${file}.js looks up #${id}, which is not in ${file}.html`);
       const el = Object.assign(new El(tag[1]), { tab, id });
+      if (file === "join") { el.parentElement = { after() {} }; el.reset = () => {}; el.after = () => {}; }
       el.hidden = /\shidden(\s|>)/.test(tag[0]);
       if (/\saria-busy="true"/.test(tag[0])) el.attrs.set("aria-busy", "true");
       return (byId[id] = el);
@@ -158,15 +162,21 @@ async function open(t, { store = memory(), answers }) {
   globalThis.document = doc;
   globalThis.window = win;
   globalThis.Audio = FakeAudio;
+  const party = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  globalThis.localStorage = store;
+  globalThis.location = { pathname: `/${file}`, search: "", hash: "" };
   globalThis.fetch = async (url, init = {}) => {
+    // The sign-up's own reads: the party is on, and this phone's place in line.
+    if (file === "join" && url === "/api/party") return party({ on: true, ...(night ? { night } : {}) });
+    if (file === "join" && url === "/api/party/me") return party({ you: { first_name: "Test" }, session: { status: "waiting", position: 3 } });
     tab.requests.push(`${init.method ?? "GET"} ${url}`);
     const next = answers.shift();
     assert.ok(next, `an unexpected request: ${url}`);
     if (next instanceof Error) throw next;
     return new Response(JSON.stringify({ beats: next }), { status: 200, headers: { "content-type": "application/json" } });
   };
-  t.after(() => { globalThis.fetch = real.fetch; delete globalThis.document; delete globalThis.window; delete globalThis.Audio; });
-  await import(`../public/js/select.js?tab=${++opened}`);
+  t.after(() => { globalThis.fetch = real.fetch; delete globalThis.document; delete globalThis.window; delete globalThis.Audio; delete globalThis.localStorage; delete globalThis.location; });
+  await import(`../public/js/${file}.js?tab=${++opened}`);
   await flush();
   const $ = (id) => doc.getElementById(`tbz-${id}`);
   const rows = () => $("beats-list").children;
@@ -186,6 +196,18 @@ async function open(t, { store = memory(), answers }) {
     show: async () => { for (const fn of doc.listeners.visibilitychange ?? []) fn({}); await flush(); },
   };
 }
+
+test("select page: on the NYE night a link into the booth line shows before and after a pick; any other night it stays hidden", async (t) => {
+  assert.match(read("select.html"), /<p id="tbz-get-in-line"[^>]*hidden><a [^>]*href="\/join">Get in line for the booth<\/a><\/p>/);
+  const nye = await open(t, { answers: [BEATS], night: "nye" });
+  assert.equal(nye.$("get-in-line").hidden, false, "before a pick");
+  nye.choose(2);
+  assert.equal(nye.$("get-in-line").hidden, false, "and after one");
+  const usual = await open(t, { answers: [BEATS] });
+  assert.equal(usual.$("get-in-line").hidden, true);
+  usual.choose(2);
+  assert.equal(usual.$("get-in-line").hidden, true);
+});
 
 test("select page: the beats load, each with a player and a Choose button; nothing is picked yet", async (t) => {
   const page = await open(t, { answers: [BEATS] });
@@ -245,7 +267,7 @@ test("select page: choosing shows the done state, it survives a refresh and a re
 
   // The pick never leaves the device: the only requests either page made were reads of the beats.
   for (const tab of [page.tab, back.tab]) assert.deepEqual(tab.requests, ["GET /api/beats"]);
-  const source = read("js/select.js") + read("js/pick.js");
+  const source = read("js/select.js") + read("js/beat-list.js") + read("js/pick.js");
   assert.ok(!/method:|body:|POST|\/api\/(?!beats\b)|cookie|email/i.test(source), "the page sends nothing: no write, no sign-up, no email");
   assert.equal([...source.matchAll(/api\("([^"]+)"/g)].map((m) => m[1]).join(), "/api/beats");
 });
@@ -372,11 +394,15 @@ test("select page: same look and the same policy as the voting page; noindex; no
   assert.deepEqual([...html.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script type="module" src="/js/select.js">'], "one script, its own file");
   assert.ok(!/<style\b|\sstyle="|\son[a-z]+="/.test(html), "nothing inline: the page's policy is default-src 'self'");
   assert.match(read("_headers"), /^\/\*\n(?:  .+\n)*  Content-Security-Policy: default-src 'self';/m, "and that policy covers every page, /select included");
-  // The player is the voting page's own, not a copy of it.
-  assert.match(read("js/select.js"), /import \{[^}]*\bcreateControls\b[^}]*\bcreatePlayer\b[^}]*\} from "\.\/player\.js";/);
+  // The player is the voting page's own, not a copy of it; the list is one module for /select and /join.
+  assert.match(read("js/beat-list.js"), /import \{[^}]*\bcreateControls\b[^}]*\bcreatePlayer\b[^}]*\} from "\.\/player\.js";/);
   assert.match(read("js/app.js"), /import \{[^}]*\bcreateControls\b[^}]*\bcreatePlayer\b[^}]*\} from "\.\/player\.js";/);
-  for (const file of ["js/select.js", "js/app.js"]) assert.ok(!/new Audio\(|class: "scrub|class: "play"/.test(read(file)), `${file} builds no player of its own`);
-  assert.match(read("js/select.js"), /artist: "Top Barz" \}\)/, "a phone's lock screen names the beat");
+  for (const file of ["js/select.js", "js/join.js"]) assert.match(read(file), /import \{ createBeatList \} from "\.\/beat-list\.js";/, `${file} draws the shared list`);
+  for (const file of ["js/select.js", "js/join.js", "js/beat-list.js", "js/app.js"]) assert.ok(!/new Audio\(|class: "scrub|class: "play"/.test(read(file)), `${file} builds no player of its own`);
+  assert.match(read("js/beat-list.js"), /artist: "Top Barz" \}\)/, "a phone's lock screen names the beat");
+  // The sign-up carries the select page's own picked panel and list, element for element.
+  const panel = (page) => /<section id="tbz-picked"[\s\S]*?<div id="tbz-beats-list"[^>]*><\/div>/.exec(read(page))[0].replace(/^\s+/gm, "");
+  assert.equal(panel("join.html"), panel("select.html"));
   // The voting page does not link to it, load it, or mention it.
   assert.ok(!/select|beat/i.test(index), "index.html does not know about /select");
   assert.ok(!/select/i.test(read("privacy.html")));
@@ -398,7 +424,7 @@ test("select page: the copy lives in one object, and nowhere else; it is Top Bar
     assert.ok(!JSON.stringify(COPY).toLowerCase().includes(text), `no "${text}" is left in the copy`);
   }
   const html = read("select.html");
-  const js = read("js/select.js") + read("js/pick.js");
+  const js = read("js/select.js") + read("js/beat-list.js") + read("js/pick.js");
   for (const key of ["headline", "listTitle", "choose", "chosen", "done", "change", "linksTitle"]) {
     assert.ok(!html.includes(COPY[key]) && !js.includes(`"${COPY[key]}"`), `"${COPY[key]}" is written once, in select-copy.js`);
   }
@@ -421,6 +447,45 @@ test("select page: its styles are tokens, thumb-sized, and hold at 320 px with a
   assert.match(rule(".track-main"), /min-width: 0;/);
   assert.match(rule(".credit"), /overflow-wrap: anywhere;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important; transition: none !important; scroll-behavior: auto !important; \}/);
-  assert.match(read("js/select.js"), /const scrollBehavior = \(\) => \(reducedMotion\(\) \? "auto" : "smooth"\);/, "and the page's own scrolling respects reduced motion");
+  assert.match(read("js/beat-list.js"), /const scrollBehavior = \(\) => \(reducedMotion\(\) \? "auto" : "smooth"\);/, "and the page's own scrolling respects reduced motion");
   assert.equal([...read("js/select.js").matchAll(/scrollIntoView\(\{ behavior: scrollBehavior\(\), block: "start" \}\)/g)].length, [...read("js/select.js").matchAll(/scrollIntoView\(/g)].length);
+});
+
+// ── The NYE sign-up's beats (Scooter, 30 Dec 2026) ───────────────────────────────────────────
+const SIGNED_UP = () => memory(new Map([["tbz.party.guest", "0123456789abcdef01234567"]]));
+const ABC = ["a", "b", "c"].map((x) => ({ slug: `beat-${x}`, name: `Beat ${x.toUpperCase()}`, audio_url: `/media/beats/beat-${x}-0123456789.mp3`, duration_ms: 60000, credit_label: null, credit_url: null }));
+
+test("NYE sign-up: under the place in line, Beat A, B and C play one at a time and one is picked; no Flow Music", async (t) => {
+  const store = SIGNED_UP();
+  const page = await open(t, { file: "join", night: "nye", store, answers: [ABC] });
+  assert.equal(page.$("join-done").hidden, false);
+  assert.equal(page.$("join-beat-panel").hidden, false);
+  assert.equal(page.$("beats-title").textContent, COPY.headline);
+  assert.deepEqual(page.rows().map((r) => r.find("track-label").textContent), ["Beat A", "Beat B", "Beat C"]);
+  page.play(1);
+  page.play(2);
+  assert.deepEqual(page.view().audio, ["idle", "playing", "idle"]);
+  page.choose(2);
+  assert.equal(page.view().done, "You picked Beat B");
+  assert.equal(store.map.get("tbz.pick"), "beat-b");
+  assert.equal(page.$("join-beats").parent, null, "the old Flow Music button is gone");
+  assert.equal(page.$("join-beats").getAttribute("href"), null);
+  // "Not you?" goes back to the form: nothing keeps playing behind it.
+  page.$("join-forget").fire("click");
+  assert.equal(page.$("join-done").hidden, true);
+  assert.deepEqual([page.view().audio, page.tab.audios[0].paused], [["idle", "idle", "idle"], true]);
+  assert.deepEqual(page.tab.requests, ["GET /api/beats"], "the pick is never sent");
+});
+
+test("off the NYE night the sign-up shows no beats and asks for none", async (t) => {
+  const page = await open(t, { file: "join", store: SIGNED_UP(), answers: [] });
+  assert.equal(page.$("join-done").hidden, false);
+  assert.equal(page.$("join-beat-panel").hidden, true);
+  assert.deepEqual(page.tab.requests, []);
+});
+
+test("the NYE front page offers the beats, and links no playlist", () => {
+  const html = read("nye.html");
+  assert.match(html, /<a class="btn btn-ghost" href="\/select">Hear the beats<\/a>/);
+  assert.ok(!/flow ?music/i.test(html));
 });

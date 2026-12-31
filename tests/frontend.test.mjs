@@ -1075,7 +1075,9 @@ test("copy: Top Barz, JUMP IN THE BOOTH, 11:59 PM PDT, for them and their friend
     for (const m of words.matchAll(/top[\s_-]*barz/gi)) assert.equal(m[0], "Top Barz", `${file}: "${m[0]}" should be "Top Barz"`);
     // The one exception: the event's own name as Scooter's final rules and terms write it, word for
     // word, inside those two papers ("Top Barz: Jump in The Booth" holiday party).
-    const own = /^holiday-(rules|terms)\.html$/.test(file) ? text.replaceAll("“Top Barz: Jump in The Booth”", "") : text;
+    // And Scooter's own "How it works" steps (31 Dec 2026), where it is a sentence, not the slogan.
+    const own = (/^holiday-(rules|terms)\.html$/.test(file) ? text.replaceAll("“Top Barz: Jump in The Booth”", "") : text)
+      .replaceAll("on the list to jump in the booth", "").replaceAll("your friends can jump in the booth", "");
     for (const m of own.matchAll(/jump\s+in\s+the\s+booth/gi)) assert.equal(m[0], "JUMP IN THE BOOTH", `${file}: the slogan is capitals`);
     // No address of a real person. The only ones are the form's placeholder and the winners' address Scooter named (9 Oct 2026).
     for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}/g)) assert.ok(["you@example.com", CONTACT_INBOX].includes(m[0]), `${file}: an email address is on the page: ${m[0]}`);

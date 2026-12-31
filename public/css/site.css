@@ -56,6 +56,7 @@
   --color-nye-gold-glow: hsl(44 92% 55% / 0.65);
   --color-nye-white: hsl(0 0% 100%);
   --color-nye-white-glow: hsl(0 0% 100% / 0.6);
+  --color-how-rule: hsl(0 0% 100% / 0.25);
   --color-nye-wire: hsl(44 35% 30%);
   --color-go: hsl(145 63% 45%);
   --color-stop: hsl(357 85% 62%);
@@ -782,3 +783,14 @@ html:has(.team-nav) { scroll-padding-top: 8rem; }
 .preview-bar ul { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); list-style: none; margin: 0; padding: 0; }
 .preview-bar a { color: var(--color-warm-ink); display: inline-block; padding: 6px 0; }
 .preview-bar a[aria-current="true"] { font-weight: 600; text-decoration-thickness: 3px; }
+
+/* How it works (Scooter's mock-ups, 31 Dec 2026): black, white text and white icons. */
+.how { margin: var(--space-6, 2.5rem) auto var(--space-3, 1rem); max-width: 44rem; padding-inline: var(--space-5, 1.25rem); text-align: left; }
+.how-title { color: var(--color-nye-white); text-align: center; font: 400 clamp(1.6rem, 6vw, 2.25rem)/1.2 var(--font-display); letter-spacing: var(--tracking-display); margin: 0 0 1rem; }
+.how-steps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-how-rule); }
+.how-steps li { display: grid; grid-template-columns: 2.5rem 4.5rem 1fr; align-items: center; gap: 1rem; padding: 1.5rem 0; border-bottom: 1px solid var(--color-how-rule); }
+.how-steps li:last-child { border-bottom: 0; }
+.how-num { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--color-nye-white); color: var(--color-paper); font-weight: 800; font-size: 1.25rem; }
+.how-icon { width: 4.5rem; height: 4.5rem; object-fit: contain; }
+.how-steps p { margin: 0; color: var(--color-nye-white); line-height: 1.45; }
+@media (max-width: 360px) { .how-steps li { grid-template-columns: 2rem 3.25rem 1fr; gap: .75rem; } .how-num { width: 2rem; height: 2rem; font-size: 1rem; } .how-icon { width: 3.25rem; height: 3.25rem; } }

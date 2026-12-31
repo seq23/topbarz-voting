@@ -24,4 +24,8 @@ els.linksList.replaceChildren(...links.map((l) => h("li", {},
   l.url ? h("a", { href: l.url, rel: "noopener", text: l.label }) : h("span", { text: l.label }))));
 els.links.hidden = links.length === 0;
 
+// NYE: the way into the booth line, before and after a pick (functions/select.js marks the page).
+// A guest already in line lands on their place there.
+$("tbz-get-in-line").hidden = document.documentElement.dataset.night !== "nye";
+
 createBeatList().start();

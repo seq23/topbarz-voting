@@ -435,6 +435,8 @@ dialog::backdrop { background: var(--color-backdrop); }
 .picked h2:focus { outline: none; }
 .picked .btn { margin-top: var(--space-2); }
 .picked-note { font-size: var(--text-sm); color: var(--color-ink-2); }
+.get-in-line { margin-top: var(--space-5); padding: 0 var(--space-5); text-align: center; }
+.get-in-line .btn { max-width: 360px; }
 .beat.is-picked { margin-inline: calc(-1 * var(--space-3)); padding-inline: var(--space-3); background: var(--color-accent-wash); border-bottom-color: var(--color-warm); box-shadow: 0 -1px 0 0 var(--color-warm); }
 .credit { margin-top: var(--space-1); font-size: var(--text-sm); color: var(--color-ink-2); overflow-wrap: anywhere; }
 .pick .ico { display: none; }

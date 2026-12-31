@@ -74,6 +74,8 @@ async function playNye() {
   // Music link"): on the sign-up, linked from /, and each one's audio answers.
   const front = (await page("/")).text, signup = (await page("/join")).text;
   if (!front.includes('href="/select"')) fail("/ does not offer Hear the beats");
+  const beatsPage = (await page("/select")).text;
+  if (!beatsPage.includes('data-night="nye"') || !beatsPage.includes('href="/join">Get in line for the booth</a>')) fail("/select offers no way into the booth line");
   if (!signup.includes('id="tbz-join-beat-panel"') || !signup.includes('id="tbz-beats-list"')) fail("/join carries no beats panel");
   if (/flowmusic\.app/i.test(front + signup)) fail("an NYE page still links the Flow Music playlist");
   const beats = (await req("/api/beats")).json?.beats ?? [];
@@ -82,7 +84,7 @@ async function playNye() {
     const r = await fetch(`${base}${b.audio_url}`, { headers: { range: "bytes=0-1" } });
     if (r.status !== 206 || !(r.headers.get("content-type") ?? "").startsWith("audio/")) fail(`${b.name} does not play (${r.status})`);
   }
-  ok(`${beats.map((b) => b.name).join(", ")}: on the sign-up page and linked from /, and each plays; no Flow Music link`);
+  ok(`${beats.map((b) => b.name).join(", ")}: on the sign-up page and linked from /, and each plays; /select leads on to the line; no Flow Music link`);
 
   const guest = { name: `Test Nye ${tag}`, phone: "555 010 2030", email: `first-run-nye-${tag}@example.com`, city: "Brooklyn", instagram: "" };
   const join = await req("/api/party/join", { method: "POST", body: { ...guest, website: "", agree_terms: true } });

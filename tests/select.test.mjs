@@ -197,6 +197,18 @@ async function open(t, { store = memory(), answers, file = "select", night = nul
   };
 }
 
+test("select page: on the NYE night a link into the booth line shows before and after a pick; any other night it stays hidden", async (t) => {
+  assert.match(read("select.html"), /<p id="tbz-get-in-line"[^>]*hidden><a [^>]*href="\/join">Get in line for the booth<\/a><\/p>/);
+  const nye = await open(t, { answers: [BEATS], night: "nye" });
+  assert.equal(nye.$("get-in-line").hidden, false, "before a pick");
+  nye.choose(2);
+  assert.equal(nye.$("get-in-line").hidden, false, "and after one");
+  const usual = await open(t, { answers: [BEATS] });
+  assert.equal(usual.$("get-in-line").hidden, true);
+  usual.choose(2);
+  assert.equal(usual.$("get-in-line").hidden, true);
+});
+
 test("select page: the beats load, each with a player and a Choose button; nothing is picked yet", async (t) => {
   const page = await open(t, { answers: [BEATS] });
   assert.deepEqual(page.rows().map((r) => r.find("track-label").textContent), BEATS.map((b) => b.name));

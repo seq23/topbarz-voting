@@ -502,7 +502,7 @@ dialog::backdrop { background: var(--color-backdrop); }
 .found h2:focus { outline: none; }
 .found .list { width: 100%; text-align: left; }
 .found-beats { width: 100%; min-width: 0; text-align: left; } /* the NYE sign-up's beats (beat-list.js) */
-.found-beats .tracks { padding-inline: 0; }
+.found-beats .tracks { width: 100%; padding-inline: 0; }
 /* /join on NYE: the photo grid, 2 across and 3 down, then the headline, the beats, and the line. */
 .found.found-beats { display: block; margin-top: var(--space-4); padding: 0 var(--space-3); }
 .booth-photos { max-width: var(--measure); margin: 0 auto; padding: var(--space-4) var(--space-3) 0; }

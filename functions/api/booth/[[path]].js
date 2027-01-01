@@ -229,7 +229,9 @@ async function opened(context, row, email) {
 // The claim's guard against guessing: every ask takes one of the lookup tries (5 a minute, 30 an hour per
 // connection) BEFORE the code is looked at, so asks racing each other cannot pass the limit and a blocked
 // connection learns nothing; a right code gives its try back, so friends on one Wi-Fi do not block each other.
-async function findClaim(context, code) {
+// The claim itself keeps the try (`freeOnlyIfOpen`) on a song that cannot be claimed: TBZ and 4-digit codes are
+// guessable, and it opens the song for an email already on it, so emails must not be tried without limit.
+async function findClaim(context, code, { freeOnlyIfOpen = false } = {}) {
   const { request, env } = context;
   const db = env.DB;
   const now = Date.now();
@@ -239,8 +241,9 @@ async function findClaim(context, code) {
   keys.forEach(([, l], i) => assertUnderLimit(counts[i], l, "tries"));
   const row = isCode(code) ? await db.prepare(CLAIM_LOOK_SQL).bind(code).first() : null;
   if (!row) throw new HttpError(404, "not_found", NOT_FOUND);
-  await db.batch(keys.map(([k, l]) => refundStatement(db, k, l, now)));
-  return { ...row, open: row.open === 1 && isClaimCode(row.code) };
+  const open = row.open === 1 && isClaimCode(row.code);
+  if (open || !freeOnlyIfOpen) await db.batch(keys.map(([k, l]) => refundStatement(db, k, l, now)));
+  return { ...row, open };
 }
 const claimOff = () => { throw new HttpError(404, "claim_off", "Enter your email to open your song."); };
 async function claimLookup(context) {
@@ -268,7 +271,7 @@ async function claim(context, code) {
   const key = email && keyOf(email);
   if (!key) throw new HttpError(400, "bad_email", "Enter an email address that works.");
   if (body.agree_terms !== true) throw new HttpError(400, "terms_required", "Tick the box to confirm you are 18 or older and agree to the guest recording terms.");
-  const song = await findClaim(context, code);
+  const song = await findClaim(context, code, { freeOnlyIfOpen: true });
   const db = env.DB;
   const now = Date.now();
   const people = async () => (await db.prepare(PEOPLE_SQL).bind(song.id).all()).results ?? [];

@@ -149,3 +149,15 @@ test("the team sees claimed songs and who claimed them; changing who is on one k
   assert.equal(await peopleOn(code), 1);
   assert.deepEqual(moved.body.song.repoints[0].after, ["Cy Claim"]);
 });
+
+// A TBZ or old 4-digit code is guessable, so trying emails against it through the claim route must run
+// into the same limit as /enter; a song that can be claimed still costs friends on one Wi-Fi nothing.
+test("guessing emails: asking to claim a song that cannot be claimed costs a try (5 a minute); claiming an open one does not", async () => {
+  const tbz = await upload({ ...env, CLAIM_FIRST: "off" });
+  const ip = "198.51.100.91";
+  for (let i = 0; i < 5; i++) assert.equal((await claim(tbz, "Mallory", `guess${i}@example.com`, { ip })).status, 409);
+  assert.equal((await claim(tbz, "Mallory", "guess5@example.com", { ip })).status, 429);
+  const open = await upload();
+  const wifi = freshIp();
+  for (let i = 0; i < 8; i++) assert.equal((await claim(open, `F${i}`, `f${i}@example.com`, { ip: wifi })).status, 200);
+});

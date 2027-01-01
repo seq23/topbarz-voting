@@ -252,7 +252,7 @@ export const NYE_COPY = {
   firstRun: "This is the team's page for New Year's Eve at Dumbo House. Tap Line to bring the next person into the booth; everything else is one tap from here.",
   songsIntro: "Every song the booth uploaded, with who is on it. Everyone on a song can change its artwork and share it. If a song landed on the wrong people, use Change who's on it.",
   songNobody: "Nobody is on this song yet. Use Change who's on it to put the people who recorded it on it.",
-  repointIntro: "Tick exactly the people who recorded it. They become the song's people: each of them can hear it, download it and share it. This change is kept with your email, the time and your note.",
+  repointIntro: "Tick the people from the line who recorded it. Each of them can hear it, download it and share it. Anyone who claimed it on /track stays on it and cannot be removed here. This change is kept with your email, the time and your note.",
   songUploaded: "Uploaded {time}.",
   exportIntro: "Spreadsheets (CSV), made the moment you tap. The line: everyone who has signed up, with name, phone, email, city and Instagram. The songs: each song's code, title, who is on it and a link to download its audio. The two December 13 files are that night's records, kept as they were. The files with emails or phone numbers stay with the team. Every song is also kept in the site's storage and copied to a private Google Drive folder every night through 7 Jan.",
   exportVotes: "Download the December 13 likes",

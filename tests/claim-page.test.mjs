@@ -56,7 +56,8 @@ test("a friend on the same phone claims under their own name, with an empty name
       return Response.json(res.body, { status: res.status });
     } finally { pending--; }
   });
-  t.after(dispose);
+  // Putting the song away stops the page's own refresh timer, so this file ends even when a step fails.
+  t.after(async () => { els.get("tbz-another").fire("click"); await dispose(); });
 
   const $ = (id) => els.get(id);
   const settle = async () => { for (let quiet = 0; quiet < 5;) { await new Promise((r) => setTimeout(r, 20)); quiet = pending ? 0 : quiet + 1; } };
@@ -89,8 +90,6 @@ test("a friend on the same phone claims under their own name, with an empty name
   assert.deepEqual(await people(), ["Ava First"], "nothing is claimed with an empty form");
   await claimAs("Bo Friend", "bo@example.com");
   assert.deepEqual(await people(), ["Ava First", "Bo Friend"]);
-  // Putting the song away stops the page's own refresh timer, so this file can end.
-  $("tbz-another").fire("click");
 });
 
 // The same review: the page now takes a name, an email and the terms tick, so it links the privacy note, and

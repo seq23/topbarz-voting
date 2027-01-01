@@ -26,7 +26,7 @@
 //                                         owner's emailed code (9 Dec 2026). A TBZ code is guessable, so while the party is on, and
 //                                         for a TBZ song always, every change and hearing a song not in the contest need the session
 //                                         POST /api/voters/verify gives for that code (Bearer; 401 verify_email without it). provenKey.
-//   Record first, claim later (31 Dec 2026; only while claimOn, else 404 claim_off). No emailed code:
+//   Record first, claim later (31 Dec 2026; off (claimOn), lookup answers "email" and claim 404 claim_off). No emailed code:
 //   POST /api/booth/claim/lookup                 { code, email? } → { state: "open" | "email" }: whether this song takes a claim
 //                                         ("email" too when that email is already on it: code + email opens it anyway); 404 a
 //                                         wrong code, counted against the lookup limits (a right one is not)
@@ -244,7 +244,8 @@ async function findClaim(context, code) {
 }
 const claimOff = () => { throw new HttpError(404, "claim_off", "Enter your email to open your song."); };
 async function claimLookup(context) {
-  if (!claimOn(context.env)) claimOff();
+  // Off, every song asks for the email, as before claiming (a 200: the page's first step is not an error).
+  if (!claimOn(context.env)) return json({ state: "email" });
   const body = await readJson(context.request);
   const row = await findClaim(context, codeFrom(body.code));
   // Someone coming back to their own song is not asked to claim it twice: code + an email on it already opens it.

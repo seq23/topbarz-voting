@@ -198,7 +198,7 @@ Scooter, 31 Dec 2026: "guests record first and give us their info when they clai
 - **Never claimable:** a TBZ song, an old 4-digit song, and any song with people from `/join` or put there by the team. A 12-digit song from before this change with nobody on it is claimable by its code.
 - **Mixed groups:** if anyone in the booth is in the line, the song is a line song; a friend who never signed up has to sign up at `/join` for the team to put them on it.
 - **What the team sees:** claimers' names on `/team`'s songs and on today's uploads; their names and emails in the songs CSV (`/team`, "Claimed on /track" column). They are not in the line or the sign-up directory. "Change who's on it" keeps everyone who claimed the song and changes only the others.
-- **API:** `POST /api/booth/claim/lookup { code, email? }` → `{ state: "open" | "email" }`; `POST /api/booth/tracks/<code>/claim { name, email, agree_terms: true }` → the song as `/enter` answers it. Errors: 404 `claim_off` | `not_found`, 400 `name_required` | `bad_email` | `terms_required`, 409 `not_claimable` | `song_full`, 429 after 5 wrong codes a minute or 30 an hour.
+- **API:** `POST /api/booth/claim/lookup { code, email? }` → `{ state: "open" | "email" }`; `POST /api/booth/tracks/<code>/claim { name, email, agree_terms: true }` → the song as `/enter` answers it. Off, lookup answers `email` and claim answers 404 `claim_off`. Errors: 404 `not_found`, 400 `name_required` | `bad_email` | `terms_required`, 409 `not_claimable` | `song_full`, 429 after 5 wrong codes a minute or 30 an hour.
 
 ### Test it on a preview
 

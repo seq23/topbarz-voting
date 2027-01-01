@@ -30,7 +30,7 @@ async function upload(e = env) {
   return (await res.json()).code;
 }
 
-test("a song uploaded with nobody on it gets 12 random digits; with the switch off it gets TBZ<n> and no claim route answers", async () => {
+test("a song uploaded with nobody on it gets 12 random digits; with the switch off it gets TBZ<n> and nothing can be claimed", async () => {
   const off = { ...env, CLAIM_FIRST: "off" };
   const a = await upload(), b = await upload();
   assert.match(a, /^\d{12}$/);
@@ -40,8 +40,8 @@ test("a song uploaded with nobody on it gets 12 random digits; with the switch o
   assert.match(old, /^TBZ\d+$/);
   for (const code of [a, old]) {
     const l = await lookup(code, { e: off });
-    assert.equal(l.status, 404);
-    assert.equal(l.body.error, "claim_off");
+    assert.equal(l.status, 200);
+    assert.deepEqual(l.body, { state: "email" }, "off, no song asks to be claimed");
     assert.equal((await claim(code, "Mallory", "mallory@example.com", { e: off })).body.error, "claim_off");
   }
   // Not the NYE night: the NYE terms are not the ones to record, so no claim.

@@ -308,7 +308,7 @@ async function findSong(code) {
     const { data } = await api("/api/booth/claim/lookup", { method: "POST", body: { code, ...(email ? { email } : {}) }, timeout: 10000 });
     if (data?.state === "open") state = "open";
   } catch (err) {
-    if (err?.code !== "claim_off") { clearTrack(); setStep("code"); say(whyNot(err)); return; }
+    clearTrack(); setStep("code"); say(whyNot(err)); return;
   } finally {
     app.looking = null;
     busy(false);

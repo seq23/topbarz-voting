@@ -65,6 +65,7 @@ const els = {
   share: $("tbz-share"),
   shareMsg: $("tbz-share-msg"),
   another: $("tbz-another"),
+  notYou: $("tbz-not-you"),
   // The holiday contest (17 Nov 2026)
   contest: $("tbz-contest"),
   contestTitle: $("tbz-contest-title"),
@@ -94,7 +95,7 @@ const els = {
   verifyMsg: $("tbz-verify-msg"),
 };
 
-const app = { looking: null, track: null, row: null, platform: detectPlatform(navigator), flipping: false, voting: false, entering: false, contestTimer: null, step: "code", stepCode: "" };
+const app = { looking: null, track: null, row: null, platform: detectPlatform(navigator), flipping: false, voting: false, entering: false, contestTimer: null, step: "code", stepCode: "", claimCode: "" };
 
 // ── The remembered email: the one thing kept on the device, so the box is filled in next time.
 const EMAIL_KEY = "tbz.booth.email";
@@ -139,6 +140,7 @@ els.publicLabel.textContent = COPY.publicLabel;
 els.publicGroup.textContent = COPY.publicNote;
 els.voteLabel.textContent = COPY.voteLabel;
 els.another.textContent = COPY.another;
+els.notYou.textContent = COPY.notYou;
 els.contestTitle.textContent = COPY.contestTitle;
 els.titleLabel.textContent = COPY.titleLabel;
 els.titleSave.textContent = COPY.titleSave;
@@ -194,6 +196,8 @@ function drawPeople() {
   // "You are in as …" only once that is true: a typed email on a party song is not in until its code (9 Dec 2026).
   const proven = t && (t.you.verified || !(t.locked || t.contest));
   els.you.textContent = proven ? COPY.you.replace("{email}", t.you.email) : "";
+  // A friend on the same phone: a claimable song offers the claim again under their own name.
+  els.notYou.hidden = !(t && app.claimCode === t.code);
   els.voteBtn.setAttribute("aria-checked", t?.you.vote_opt_in ? "true" : "false");
   els.voteNote.textContent = t ? voteWords(COPY, t) : "";
 }
@@ -307,6 +311,7 @@ async function findSong(code) {
     const email = cleanEmail(els.email.value);
     const { data } = await api("/api/booth/claim/lookup", { method: "POST", body: { code, ...(email ? { email } : {}) }, timeout: 10000 });
     if (data?.state === "open") state = "open";
+    app.claimCode = state === "open" || data?.claim === true ? code : "";
   } catch (err) {
     clearTrack(); setStep("code"); say(whyNot(err)); return;
   } finally {
@@ -336,6 +341,9 @@ async function claim(code) {
     if (!track) throw new Error(COPY.notFound);
     track.contest = cleanContest(data.contest);
     rememberEmail(track.you.email);
+    // The next person on this phone starts with an empty name: their tick is never recorded under this one.
+    els.name.value = "";
+    app.claimCode = code;
     setStep("code");
     showTrack(track);
   } catch (err) {
@@ -684,8 +692,19 @@ els.artFile.addEventListener("change", () => addArt(els.artFile.files?.[0]));
 els.another.addEventListener("click", () => {
   clearTrack();
   els.code.value = "";
+  els.name.value = "";
   setStep("code");
   els.code.focus();
+});
+els.notYou.addEventListener("click", () => {
+  const code = app.claimCode;
+  clearTrack();
+  els.code.value = code;
+  els.name.value = "";
+  els.email.value = "";
+  say("");
+  setStep("claim", code);
+  els.name.focus();
 });
 
 // On load: the remembered email fills its box; ?code= fills the code box and looks the song up.

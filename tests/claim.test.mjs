@@ -93,7 +93,7 @@ test("claim: terms ticked, then the claimer hears, downloads and shares with no 
   assert.equal((await enter(code, "stranger@example.com")).body.locked, true, "the code alone adds nobody");
   assert.equal(await peopleOn(code), 2);
   assert.deepEqual((await lookup(code)).body, { state: "open" }, "the lookup says nothing about who is on it");
-  assert.deepEqual((await API("claim/lookup", { code, email: "Bo@Example.com" })).body, { state: "email" }, "coming back, they are not asked to claim again");
+  assert.deepEqual((await API("claim/lookup", { code, email: "Bo@Example.com" })).body, { state: "email", claim: true }, "coming back, they are not asked to claim again, and the page can offer a friend the claim");
   assert.deepEqual((await API("claim/lookup", { code, email: "new@example.com" })).body, { state: "open" }, "a friend still gets the claim step");
 });
 

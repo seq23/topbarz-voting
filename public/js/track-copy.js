@@ -10,6 +10,7 @@ export const COPY = {
   // A song nobody signed up for: name, email and the NYE recording terms put this person on it.
   nameLabel: "Your name",
   claim: "Claim my song",
+  notYou: "Not you? Claim it with your own name",
   needName: "Enter your name.",
   looking: "Looking it up",
   found: "Your track",

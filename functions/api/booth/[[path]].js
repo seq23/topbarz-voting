@@ -252,7 +252,8 @@ async function claimLookup(context) {
   const key = keyOf(cleanEmail(body.email) || "");
   const back = row.open && key && ((await context.env.DB.prepare(PEOPLE_SQL).bind(row.id).all()).results ?? []).some((p) => keyOf(p.email) === key);
   maybePrune(context);
-  return json({ state: row.open && !back ? "open" : "email" });
+  // "claim": the song can take another person, so the opened song offers it to a friend on the same phone.
+  return json(back ? { state: "email", claim: true } : { state: row.open ? "open" : "email" });
 }
 // No emailed code here (Scooter: "No second emailed code at this step"): the random code is what proves they
 // were handed this song, and from then on code + this email opens it (provenKey). The same mailbox again is

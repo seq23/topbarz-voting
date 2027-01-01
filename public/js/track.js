@@ -1,6 +1,6 @@
-// The rapper's page (/track): the code WITH an email → the track, the vote's player, and
-// Download. The code box moves on to the email box on the twelfth digit (or sends, when the email
-// is already there); ?code=1234 fills the code on load. The track can be made public (a switch,
+// The rapper's page (/track): the code first ("Find my song"), then the email → the track, the vote's
+// player, and Download. A song nobody signed up for (31 Dec 2026) asks for name, email and the NYE
+// recording terms instead and puts the person on it. ?code=1234 fills the code on load and looks it up. The track can be made public (a switch,
 // off until someone attached flips it), shared (the listen link through the share sheet, a text,
 // or the clipboard) and given artwork (a 1024 px square JPEG made on the device). Everyone who
 // enters the code with their email is attached to the song and has their own switch for the
@@ -23,6 +23,7 @@ import { boothShareMessage, detectPlatform, listenLink, safeMediaUrl, smsHref, v
 import { CODE_INPUT_MAX, artworkFor, cleanEmail, cleanPeople, cleanTrack, codeFrom, codeFromSearch, isCode, safeArtUrl, shareRoute, squareCrop, voteWords } from "./booth-rules.js";
 import { createControls, createPlayer } from "./player.js";
 import { COPY, NYE_COPY } from "./track-copy.js";
+import { COPY as JOIN } from "./join-copy.js";
 import { festive } from "./festive.js";
 import { LINE_POLL_MS, accessLine, cleanContest, contestLine } from "./party-rules.js";
 
@@ -34,6 +35,10 @@ const els = {
   code: $("tbz-code"),
   emailLabel: $("tbz-email-label"),
   email: $("tbz-email"),
+  name: $("tbz-name"),
+  nameLabel: $("tbz-name-label"),
+  agree: $("tbz-agree"),
+  agreeLabel: $("tbz-agree-label"),
   go: $("tbz-go"),
   msg: $("tbz-code-msg"),
   wait: $("tbz-code-wait"),
@@ -89,7 +94,7 @@ const els = {
   verifyMsg: $("tbz-verify-msg"),
 };
 
-const app = { looking: null, track: null, row: null, platform: detectPlatform(navigator), flipping: false, voting: false, entering: false, contestTimer: null };
+const app = { looking: null, track: null, row: null, platform: detectPlatform(navigator), flipping: false, voting: false, entering: false, contestTimer: null, step: "code", stepCode: "" };
 
 // ── The remembered email: the one thing kept on the device, so the box is filled in next time.
 const EMAIL_KEY = "tbz.booth.email";
@@ -118,12 +123,15 @@ const isNye = (track) => track?.contest?.night === "nye";
 const wordsFor = (track) => (isNye(track) ? { ...COPY, ...NYE_COPY } : COPY);
 
 // ── The words (track-copy.js)
-document.title = `${COPY.headline} | Top Barz`;
+document.title = `${COPY.headline.replace(/\.$/, "")} | Top Barz`;
 els.headline.textContent = COPY.headline;
 els.intro.textContent = COPY.intro;
 els.label.textContent = COPY.codeLabel;
 els.emailLabel.textContent = COPY.emailLabel;
 els.go.textContent = COPY.go;
+els.nameLabel.textContent = COPY.nameLabel;
+// The terms box is /join's, word for word, with its link to the NYE terms (claiming is on that night only).
+els.agreeLabel.replaceChildren(JOIN.agreeBefore, h("a", { href: "/nye-terms", target: "_blank", rel: "noopener", text: JOIN.agreeLink }), JOIN.agreeAfter);
 els.foundTitle.textContent = COPY.found;
 els.download.textContent = COPY.download;
 els.share.textContent = COPY.share;
@@ -269,7 +277,82 @@ async function enter(code, rawEmail, { again = false } = {}) {
     els.go.disabled = false;
   }
 }
-const enterFromForm = () => enter(codeFrom(els.code.value), els.email.value);
+// ── The two steps. "code": only the code box. "email": a song with its people already. "claim": a song
+// nobody signed up for. The step belongs to one code: typing another goes back to the first step.
+function setStep(step, code = "") {
+  app.step = step;
+  app.stepCode = code;
+  els.name.closest(".field").hidden = step !== "claim";
+  els.email.closest(".field").hidden = step === "code";
+  els.agree.closest(".check").hidden = step !== "claim";
+  els.agree.checked = false;
+  els.go.textContent = step === "claim" ? COPY.claim : COPY.go;
+}
+const whyNot = (err) => (err?.code === "not_found" ? COPY.notFound : err?.status === 429 || err?.code === "rate_limited" ? COPY.tooMany : err?.code === "bad_email" ? COPY.badEmail : err?.code === "terms_required" ? JOIN.needAgree : err?.message || COPY.notFound);
+const busy = (on) => {
+  els.wait.textContent = COPY.looking;
+  els.wait.hidden = !on;
+  els.go.disabled = on;
+};
+
+// "Find my song": what does this code ask of us? A remembered email opens a song with people at once.
+async function findSong(code) {
+  if (!isCode(code)) { say(COPY.needCode); els.code.focus(); return; }
+  if (app.looking) return;
+  app.looking = code;
+  say("");
+  busy(true);
+  let state = "email";
+  try {
+    const email = cleanEmail(els.email.value);
+    const { data } = await api("/api/booth/claim/lookup", { method: "POST", body: { code, ...(email ? { email } : {}) }, timeout: 10000 });
+    if (data?.state === "open") state = "open";
+  } catch (err) {
+    if (err?.code !== "claim_off") { clearTrack(); setStep("code"); say(whyNot(err)); return; }
+  } finally {
+    app.looking = null;
+    busy(false);
+  }
+  if (codeFrom(els.code.value) !== code) return; // another code was typed meanwhile
+  if (app.track && (state === "open" || app.track.code !== code)) clearTrack();
+  if (state === "open") { setStep("claim", code); (els.name.value.trim() ? els.agree : els.name).focus(); return; }
+  setStep("email", code);
+  if (cleanEmail(els.email.value)) enter(code, els.email.value); else els.email.focus();
+}
+
+async function claim(code) {
+  const name = els.name.value.trim();
+  const email = cleanEmail(els.email.value);
+  if (!name) { say(COPY.needName); els.name.focus(); return; }
+  if (!email) { say(els.email.value.trim() ? COPY.badEmail : COPY.needEmail); els.email.focus(); return; }
+  if (!els.agree.checked) { say(JOIN.needAgree); els.agree.focus(); return; }
+  if (app.looking) return;
+  app.looking = code;
+  say("");
+  busy(true);
+  try {
+    const { data } = await api(`/api/booth/tracks/${code}/claim`, { method: "POST", body: { name, email, agree_terms: true }, timeout: 10000 });
+    const track = cleanTrack(data);
+    if (!track) throw new Error(COPY.notFound);
+    track.contest = cleanContest(data.contest);
+    rememberEmail(track.you.email);
+    setStep("code");
+    showTrack(track);
+  } catch (err) {
+    if (err?.code === "not_claimable" || err?.code === "claim_off") setStep("email", code);
+    say(whyNot(err));
+  } finally {
+    app.looking = null;
+    busy(false);
+  }
+}
+
+function submit() {
+  const code = codeFrom(els.code.value);
+  if (code && code === app.stepCode && app.step === "claim") return claim(code);
+  // Any other email is asked about again: a friend typing theirs on the same phone gets the claim step.
+  return findSong(code);
+}
 
 // ── The song owner's code: "Email me a code", then the 6 digits; a right code keeps the session and opens
 // the song again with it. Shown to anyone who has found a song with a code but not proven their email.
@@ -581,16 +664,12 @@ async function addArt(file) {
 els.code.addEventListener("input", () => {
   if (els.code.value.length > CODE_INPUT_MAX) els.code.value = els.code.value.slice(0, CODE_INPUT_MAX);
   say("");
+  if (app.step !== "code" && codeFrom(els.code.value) !== app.stepCode) setStep("code");
 });
-els.code.addEventListener("keydown", (ev) => {
-  if (ev.key !== "Enter") return;
-  ev.preventDefault();
-  if (cleanEmail(els.email.value) && isCode(codeFrom(els.code.value))) enterFromForm(); else els.email.focus();
-});
-els.email.addEventListener("input", () => say(""));
+for (const el of [els.name, els.email, els.agree]) el.addEventListener("input", () => say(""));
 els.form.addEventListener("submit", (ev) => {
   ev.preventDefault();
-  enterFromForm();
+  submit();
 });
 els.publicBtn.addEventListener("click", flipPublic);
 els.contestBox.addEventListener("change", flipContest);
@@ -605,14 +684,14 @@ els.artFile.addEventListener("change", () => addArt(els.artFile.files?.[0]));
 els.another.addEventListener("click", () => {
   clearTrack();
   els.code.value = "";
+  setStep("code");
   els.code.focus();
 });
 
-// On load: the remembered email fills its box; ?code= fills the code box and, with an email
-// remembered, enters at once, else the email box takes the keyboard.
+// On load: the remembered email fills its box; ?code= fills the code box and looks the song up.
 els.email.value = rememberedEmail();
 const fromAddress = codeFromSearch(location.search);
 if (fromAddress) {
   els.code.value = fromAddress;
-  if (els.email.value) enterFromForm(); else els.email.focus();
+  findSong(fromAddress);
 }

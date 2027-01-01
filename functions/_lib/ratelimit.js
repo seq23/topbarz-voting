@@ -10,6 +10,12 @@ export function limitStatement(db, key, { window }, now = Date.now()) {
     .bind(key, start);
 }
 
+// Gives back the try a right answer used, so only wrong guesses count while the limit still applies to all.
+export function refundStatement(db, key, { window }, now = Date.now()) {
+  const start = Math.floor(now / 1000 / window) * window;
+  return db.prepare("UPDATE rate_limits SET count = count - 1 WHERE key = ?1 AND window_start = ?2").bind(key, start);
+}
+
 export function assertUnderLimit(result, { max, window }, what) {
   const count = result?.results?.[0]?.count ?? 0;
   if (count > max) {

@@ -62,8 +62,11 @@
       "must": true,
       "steps": [
         { "go": "/track" },
-        { "fill": { "Your code": "2733", "Your email": "walk-artist@example.com" } },
-        { "tap": "button=Go" },
+        { "see": "Your song is waiting." },
+        { "fill": { "Your code": "2733" } },
+        { "tap": "button=Find my song" },
+        { "fill": { "Your email": "walk-artist@example.com" } },
+        { "tap": "button=Find my song" },
         { "see": "Your track" }
       ]
     }

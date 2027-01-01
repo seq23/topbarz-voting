@@ -507,7 +507,7 @@ async function repoint(context, code, m) {
   await db.batch([
     db.prepare(DETACH_ALL_SQL).bind(track.id),
     ...people.map((p, i) => db.prepare(ATTACH_PERSON_SQL).bind(track.id, p.email, now + i, p.id)),
-    db.prepare(REPOINT_LOG_SQL).bind(track.id, m.id, now, JSON.stringify(before.map((p) => ({ guest_id: p.guest_id ?? null, name: p.name ?? "someone not signed up" }))), JSON.stringify(people.map((p) => ({ guest_id: p.id, name: p.name }))), note),
+    db.prepare(REPOINT_LOG_SQL).bind(track.id, m.id, now, JSON.stringify(before.map((p) => ({ guest_id: p.guest_id ?? null, name: p.name ?? "someone not signed up" }))), JSON.stringify([...people.map((p) => ({ guest_id: p.id, name: p.name })), ...before.filter((p) => p.claim_terms_at).map((p) => ({ guest_id: null, name: p.name }))]), note),
   ]);
   await syncEntry(env, await readSong(db, code), now);
   return json({ song: await songOf(db, code, { code }) });

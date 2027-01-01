@@ -29,8 +29,7 @@
         { "go": "/track-qr" },
         { "go": "/track" },
         { "see": "JUMP IN THE BOOTH" },
-        { "see": "Your code" },
-        { "see": "Your email" }
+        { "see": "Your code" }
       ]
     }
   ]

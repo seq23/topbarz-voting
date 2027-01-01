@@ -496,6 +496,7 @@ dialog::backdrop { background: var(--color-backdrop); }
 .code-form .field { width: min(100%, 300px); text-align: center; }
 #tbz-code { font-size: clamp(1.25rem, 6.4vw, 1.7rem); letter-spacing: 0.1em; padding-inline: 8px; }
 .code-form .btn { min-width: 160px; }
+.code-form .check { width: min(100%, 300px); align-items: flex-start; }
 .found { max-width: var(--column); margin: var(--space-8) auto 0; padding: var(--space-6) var(--space-3) var(--space-16); display: grid; gap: var(--space-4); justify-items: center; text-align: center; scroll-margin-top: var(--space-3); }
 .found h2 { font: 400 var(--text-head)/1.17 var(--font-display); letter-spacing: var(--tracking-display); color: var(--color-warm); }
 .found h2:focus { outline: none; }

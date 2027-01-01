@@ -48,9 +48,11 @@ export const songCountsSql = (env, endsAtMs) => `SELECT b.code,
   (SELECT COALESCE(SUM(CASE e.action WHEN 'like' THEN 1 ELSE -1 END), 0) FROM like_events e WHERE e.track_id = b.vote_track_id AND ${countedLikesClause(env, "e", endsAtMs)}) AS likes,
   (SELECT COUNT(*) FROM comments c WHERE c.track_id = b.vote_track_id AND c.hidden = 0) AS comments
   FROM booth_tracks b WHERE b.vote_track_id IS NOT NULL`;
-export const SONGS_HEADER = ["Code", "Title", "Who is on it", "People", "In the vote", "Likes", "Comments", "Last entered or withdrawn", "Uploaded (UTC)", "File", "Audio download"];
+export const SONGS_HEADER = ["Code", "Title", "Who is on it", "People", "In the vote", "Likes", "Comments", "Last entered or withdrawn", "Uploaded (UTC)", "File", "Audio download", "Claimed on /track (name, email)"];
 const voteWords = (s) => (s.entered ? "yes" : s.pulled ? "no (taken out by the team)" : s.ticked ? "no (entered, not eligible)" : s.changed ? "no (withdrawn)" : "no (never entered)");
-export function songRows(songs, counts, origin = "") {
+// Who claimed a song on /track, with the email they gave: the team's CSV is where that is read.
+export const CLAIMS_SQL = `SELECT t.code, p.claim_name, p.email FROM booth_people p JOIN booth_tracks t ON t.id = p.track_id WHERE p.claim_terms_at IS NOT NULL ORDER BY p.attached_at, p.id`;
+export function songRows(songs, counts, origin = "", claims = []) {
   return songs.map((s) => {
     const c = counts.get(s.code) ?? { likes: 0, comments: 0 };
     const names = (s.members ?? []).map((m) => m.name ?? "someone not signed up");
@@ -58,6 +60,7 @@ export function songRows(songs, counts, origin = "") {
       s.code, s.label, names.join(", "), names.length, voteWords(s), Math.max(0, Number(c.likes) || 0), Number(c.comments) || 0,
       s.changed ? `${s.changed.action} by ${s.changed.by} at ${s.changed.at}` : "", s.uploaded_at ?? "", s.file_name ?? "",
       s.download_url ? `${origin}${s.download_url}` : "",
+      claims.filter((p) => p.code === s.code).map((p) => `${p.claim_name} <${p.email}>`).join("; "),
     ];
   });
 }
@@ -119,9 +122,9 @@ export async function votesCsv(env, now = Date.now()) {
 }
 export async function songsCsv(env, now = Date.now(), origin = "") {
   const endsAt = await partyEnd(env, now);
-  const [songs, counts] = await Promise.all([teamSongs(env.DB), env.DB.prepare(songCountsSql(env, endsAt)).all()]);
+  const [songs, counts, claims] = await Promise.all([teamSongs(env.DB), env.DB.prepare(songCountsSql(env, endsAt)).all(), env.DB.prepare(CLAIMS_SQL).all()]);
   const byCode = new Map((counts.results ?? []).map((r) => [r.code, r]));
-  return csvResponse(toCsv(SONGS_HEADER, songRows(songs, byCode, origin)), `topbarz-songs-${stamp(now)}.csv`);
+  return csvResponse(toCsv(SONGS_HEADER, songRows(songs, byCode, origin, claims.results ?? [])), `topbarz-songs-${stamp(now)}.csv`);
 }
 export async function votersCsv(env, now = Date.now()) {
   const rows = (await env.DB.prepare(votersSql(env, await partyEnd(env, now))).all()).results ?? [];

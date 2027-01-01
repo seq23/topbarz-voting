@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
-<title>Hear your track | Top Barz</title>
-<meta name="description" content="Enter the code your engineer gave you, with your email, to hear and download your track from the Top Barz booth.">
+<title>Your song is waiting | Top Barz</title>
+<meta name="description" content="Enter the unique code your host gave you to claim your recording from the Top Barz booth.">
 <link rel="icon" type="image/png" href="/img/favicon.png">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <link rel="preload" href="/fonts/dela-gothic-one-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,6 +21,7 @@
 <link rel="modulepreload" href="/js/festive.js">
 <link rel="modulepreload" href="/js/party-copy.js">
 <link rel="modulepreload" href="/js/party-rules.js">
+<link rel="modulepreload" href="/js/join-copy.js">
 <script type="module" src="/js/track.js"></script>
 </head>
 <body class="page-track">
@@ -40,12 +41,17 @@
   <form id="tbz-code-form" class="code-form" novalidate>
     <div class="field field-code">
       <label for="tbz-code" id="tbz-code-label"></label>
-      <input id="tbz-code" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="16" placeholder="TBZ1" enterkeyhint="next" aria-describedby="tbz-code-msg">
+      <input id="tbz-code" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="16" enterkeyhint="go" aria-describedby="tbz-code-msg">
     </div>
-    <div class="field field-email">
+    <div class="field field-email" hidden>
+      <label for="tbz-name" id="tbz-name-label"></label>
+      <input id="tbz-name" type="text" autocomplete="name" maxlength="60" enterkeyhint="next" aria-describedby="tbz-code-msg">
+    </div>
+    <div class="field field-email" hidden>
       <label for="tbz-email" id="tbz-email-label"></label>
       <input id="tbz-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="254" enterkeyhint="go" aria-describedby="tbz-code-msg">
     </div>
+    <div class="check" hidden><input type="checkbox" id="tbz-agree" aria-describedby="tbz-code-msg"><label for="tbz-agree" id="tbz-agree-label"></label></div>
     <button type="submit" id="tbz-go" class="btn"></button>
     <p id="tbz-code-msg" class="field-error" role="alert" hidden></p>
     <p id="tbz-code-wait" class="list-note" role="status" hidden></p>

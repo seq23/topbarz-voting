@@ -202,8 +202,8 @@ export const LOG_SQL = `SELECT t.id, t.code, t.file_name, t.title, t.size, t.upl
 // The people on the log's songs, by their one record (the upload or the team's re-point put them on):
 // "Today's uploads" names everyone on each song (Sequoia, 9 Dec 2026: "should show code, the track, the
 // name of the participants in that booth session"). The log is the signed-in team's only.
-export const LOG_NAMES_SQL = `SELECT p.track_id, g.name FROM booth_people p JOIN party_guests g ON g.id = p.guest_id
-  WHERE p.track_id IN (SELECT id FROM booth_tracks ORDER BY uploaded_at DESC, id DESC LIMIT ${BOOTH_LOG_ROWS}) ORDER BY p.attached_at, p.id`;
+export const LOG_NAMES_SQL = `SELECT p.track_id, COALESCE(p.claim_name, g.name) AS name FROM booth_people p LEFT JOIN party_guests g ON g.id = p.guest_id
+  WHERE COALESCE(p.claim_name, g.name) IS NOT NULL AND p.track_id IN (SELECT id FROM booth_tracks ORDER BY uploaded_at DESC, id DESC LIMIT ${BOOTH_LOG_ROWS}) ORDER BY p.attached_at, p.id`;
 export const OPEN_SQL = "UPDATE booth_tracks SET opened = opened + 1, last_opened_at = ?2 WHERE code = ?1 RETURNING id, code, file_name, media_key, size, uploaded_at, public, share_id, art_key";
 // The people: entering a code attaches the email to that track (the same email again is the same
 // person: UNIQUE (track_id, email)); the people of one track are read by its id; one person's own
@@ -214,6 +214,15 @@ export const PEOPLE_SQL = "SELECT email, vote_opt_in FROM booth_people WHERE tra
 export const VOTE_SQL = "UPDATE booth_people SET vote_opt_in = ?3, opted_at = ?4 WHERE track_id = ?1 AND email = ?2 RETURNING vote_opt_in";
 export const ACCESS_SQL = "SELECT t.id AS track_id, t.code, t.file_name, t.host_email, p.id AS person_id FROM booth_tracks t LEFT JOIN booth_people p ON p.track_id = t.id AND p.email = ?2 WHERE code = ?1";
 export const DROP_SQL = "DELETE FROM booth_tracks WHERE id = ?1";
+// Claiming (Scooter, 31 Dec 2026). Only a song whose code is the 12 random digits (never TBZ<n> or an old 4-digit
+// code, both guessable) and on which everyone, if anyone, arrived by claiming: a song with people from /join or
+// from the team keeps the flow it had. The insert says both rules again, so two claims racing cannot pass them.
+export const CLAIM_MAX_PEOPLE = 10;
+export const isClaimCode = (code) => typeof code === "string" && /^\d{12}$/.test(code);
+const NOBODY_UNCLAIMED = "NOT EXISTS (SELECT 1 FROM booth_people WHERE track_id = ?1 AND claim_terms_at IS NULL)";
+export const CLAIM_LOOK_SQL = `SELECT b.id, b.code, ${NOBODY_UNCLAIMED.replace("?1", "b.id")} AS open FROM booth_tracks b WHERE code = ?1`;
+export const CLAIM_SQL = `INSERT OR IGNORE INTO booth_people (track_id, email, attached_at, claim_name, claim_terms_at, claim_terms_version)
+  SELECT ?1, ?2, ?3, ?4, ?3, ?5 WHERE (SELECT COUNT(*) FROM booth_people WHERE track_id = ?1) < ${CLAIM_MAX_PEOPLE} AND ${NOBODY_UNCLAIMED}`;
 // The share: the switch (a track from before the share existed gets its id now), the artwork,
 // and the listen page's read, by share id only (never the code), which never counts an open.
 export const PUBLIC_SQL = "UPDATE booth_tracks SET public = ?2, share_id = COALESCE(share_id, ?3) WHERE code = ?1 RETURNING public, share_id";

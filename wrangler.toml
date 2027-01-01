@@ -18,6 +18,9 @@ HOLIDAY_EVENT = "on"
 # contest or prize, its own recording terms, and the December 13 voting page at /holiday-party. It needs
 # HOLIDAY_EVENT on. Remove this line to go back to the December 13 site. RUNBOOK.md, "NYE at Dumbo House".
 PARTY_EVENT = "nye"
+# Record first, claim later (NYE, Scooter 31 Dec 2026): a song uploaded with nobody on it gets 12 random digits
+# and is claimed on /track. "off" goes back to TBZ numbers for every upload. RUNBOOK.md, "Claim a song".
+CLAIM_FIRST = "on"
 # The switchable parts (functions/_lib/parts.js): search, reactions, voter-prize, analytics, top-voted. Each can be on
 # without the others. "voter-prize" stays out of this line until its open details are settled
 # (VOTER_PRIZE.review in functions/_lib/voter-prize.js): tests/parts.test.mjs fails otherwise.
@@ -45,6 +48,7 @@ ALLOW_END_OVERRIDE = "1"
 EMAIL_VERIFICATION = "on"
 HOLIDAY_EVENT = "on"
 PARTY_EVENT = "nye"
+CLAIM_FIRST = "on"
 # Every part; ?preview=<part> on the preview site shows one alone.
 PARTS_ON = "search reactions voter-prize analytics top-voted"
 

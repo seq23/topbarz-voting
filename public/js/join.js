@@ -17,7 +17,7 @@ import { GUEST_KEY, GUEST_POLL_MS, isGuestKey, joinPayload, placeWords } from ".
 
 const els = {
   loading: $("tbz-join-loading"), off: $("tbz-join-off"), offTitle: $("tbz-join-off-title"), offNote: $("tbz-join-off-note"),
-  intro: $("tbz-join-intro"), headline: $("tbz-join-headline"), lede: $("tbz-join-lede"),
+  night: $("tbz-join-night"), intro: $("tbz-join-intro"), headline: $("tbz-join-headline"), lede: $("tbz-join-lede"),
   form: $("tbz-join-form"), slotTitle: $("tbz-join-slot-title"),
   name: $("tbz-join-name"), phone: $("tbz-join-phone"), mail: $("tbz-join-email"), city: $("tbz-join-city"), instagram: $("tbz-join-instagram"), agree: $("tbz-join-agree"), termsLead: $("tbz-join-terms"),
   website: $("tbz-join-website"), error: $("tbz-join-error"), send: $("tbz-join-send"),
@@ -69,7 +69,10 @@ els.forget.textContent = COPY.forget;
 // NYE (Scooter, 30 Dec 2026: "can guests pick a beat right on our site? Beat A, B and C they can play on
 // the page, in place of the old Flow Music link"): the beats, under the place in line.
 const beats = NYE ? createBeatList({ title: BEATS.headline }) : null;
-els.beatPanel.hidden = !beats;
+if (NYE) {
+  $("tbz-join-night-headline").textContent = COPY.pageHeadline;
+  $("tbz-join-credit").textContent = COPY.photoCredit;
+}
 
 // ── The one thing kept: the person's key
 const savedKey = () => { try { const k = localStorage.getItem(GUEST_KEY); return isGuestKey(k) ? k : null; } catch { return null; } };
@@ -82,7 +85,12 @@ function show(which) {
   els.intro.hidden = which !== "form";
   els.form.hidden = which !== "form";
   els.done.hidden = which !== "done";
-  if (which === "done") beats?.start(); else beats?.stop();
+  els.night.hidden = !NYE || which !== "form";
+  els.forget.hidden = which !== "done";
+  // The beats are there before and after signing up: nobody has to join the line to hear them.
+  const withBeats = Boolean(beats) && (which === "form" || which === "done");
+  els.beatPanel.hidden = !withBeats;
+  if (withBeats) beats.start(); else beats?.stop();
 }
 function sayError(text, field) {
   els.error.textContent = text || "";

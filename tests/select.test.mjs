@@ -455,7 +455,7 @@ test("select page: its styles are tokens, thumb-sized, and hold at 320 px with a
 const SIGNED_UP = () => memory(new Map([["tbz.party.guest", "0123456789abcdef01234567"]]));
 const ABC = ["a", "b", "c"].map((x) => ({ slug: `beat-${x}`, name: `Beat ${x.toUpperCase()}`, audio_url: `/media/beats/beat-${x}-0123456789.mp3`, duration_ms: 60000, credit_label: null, credit_url: null }));
 
-test("NYE sign-up: under the place in line, Beat A, B and C play one at a time and one is picked; no Flow Music", async (t) => {
+test("NYE sign-up, signed up: under the place in line, Beat A, B and C play one at a time and one is picked; no Flow Music", async (t) => {
   const store = SIGNED_UP();
   const page = await open(t, { file: "join", night: "nye", store, answers: [ABC] });
   assert.equal(page.$("join-done").hidden, false);
@@ -470,11 +470,23 @@ test("NYE sign-up: under the place in line, Beat A, B and C play one at a time a
   assert.equal(store.map.get("tbz.pick"), "beat-b");
   assert.equal(page.$("join-beats").parent, null, "the old Flow Music button is gone");
   assert.equal(page.$("join-beats").getAttribute("href"), null);
-  // "Not you?" goes back to the form: nothing keeps playing behind it.
+  // "Not you?" goes back to the form, and the beats are on that page too (1 Jan 2027): the list stays,
+  // what was playing goes on in plain sight, and the beats are not asked for again.
   page.$("join-forget").fire("click");
   assert.equal(page.$("join-done").hidden, true);
-  assert.deepEqual([page.view().audio, page.tab.audios[0].paused], [["idle", "idle", "idle"], true]);
+  assert.equal(page.$("join-beat-panel").hidden, false);
+  assert.deepEqual(page.view().audio, ["idle", "playing", "idle"]);
   assert.deepEqual(page.tab.requests, ["GET /api/beats"], "the pick is never sent");
+});
+
+test("NYE sign-up: the beats play before anyone signs up (Scooter, 1 Jan 2027)", async (t) => {
+  const page = await open(t, { file: "join", night: "nye", answers: [ABC] });
+  assert.equal(page.$("join-done").hidden, true);
+  assert.equal(page.$("join-night").hidden, false, "the photos and headline");
+  assert.equal(page.$("join-beat-panel").hidden, false);
+  assert.deepEqual(page.rows().map((r) => r.find("track-label").textContent), ["Beat A", "Beat B", "Beat C"]);
+  page.play(1);
+  assert.deepEqual(page.view().audio, ["playing", "idle", "idle"]);
 });
 
 test("off the NYE night the sign-up shows no beats and asks for none", async (t) => {

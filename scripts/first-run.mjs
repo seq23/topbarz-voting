@@ -78,6 +78,14 @@ async function playNye() {
   const beatsPage = (await page("/select")).text;
   if (!beatsPage.includes('data-night="nye"') || !beatsPage.includes('href="/join">Get in line for the booth</a>')) fail("/select offers no way into the booth line");
   if (!signup.includes('id="tbz-join-beat-panel"') || !signup.includes('id="tbz-beats-list"')) fail("/join carries no beats panel");
+  // Scooter, 1 Jan 2027: photos, then the beats, then the line's form; no How it works.
+  const order = ['class="booth-grid"', 'id="tbz-join-beat-panel"', 'id="tbz-join-form"'].map((m) => signup.indexOf(m));
+  if (order.some((i) => i < 0) || order[0] > order[1] || order[1] > order[2]) fail("/join is not photos, beats, then the form");
+  if (signup.includes('class="how-title"')) fail("/join still shows How it works");
+  for (let i = 1; i <= 6; i++) {
+    const r = await fetch(`${base}/img/booth/${i}.webp`);
+    if (r.status !== 200 || !(r.headers.get("content-type") ?? "").startsWith("image/")) fail(`booth photo ${i} does not load (${r.status})`);
+  }
   if (/flowmusic\.app/i.test(front + signup)) fail("an NYE page still links the Flow Music playlist");
   const beats = (await req("/api/beats")).json?.beats ?? [];
   for (const letter of ["A", "B", "C"]) if (!beats.some((b) => b.name.startsWith(`Beat ${letter}`))) fail(`/api/beats has no Beat ${letter}`);

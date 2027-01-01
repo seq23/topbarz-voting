@@ -42,33 +42,21 @@
     <p id="tbz-join-off-note"></p>
   </section>
 
-  <section id="tbz-join-intro" class="intro" hidden>
-    <h2 id="tbz-join-headline" class="page-title"></h2>
-    <p id="tbz-join-lede" class="lede"></p>
-    <section class="how" aria-labelledby="tbz-join-how-title">
-      <h2 id="tbz-join-how-title" class="how-title">How it works</h2>
-      <ol class="how-steps">
-        <li><span class="how-num" aria-hidden="true">1</span><img class="how-icon" src="/img/how-1.png" width="217" height="317" alt="" loading="lazy"><p>Put your name on the list to jump in the booth. Once you’re on the list, you can listen to the beats.</p></li>
-        <li><span class="how-num" aria-hidden="true">2</span><img class="how-icon" src="/img/how-2.png" width="278" height="307" alt="" loading="lazy"><p>You and your friends can jump in the booth. You’ll get three attempts to record a 60 second track. (3 min total in the booth)</p></li>
-        <li><span class="how-num" aria-hidden="true">3</span><img class="how-icon" src="/img/how-3.png" width="347" height="330" alt="" loading="lazy"><p>Professional engineers are sitting outside the booth to help you, and they will mix and master your track.</p></li>
-        <li><span class="how-num" aria-hidden="true">4</span><img class="how-icon" src="/img/how-4.png" width="239" height="299" alt="" loading="lazy"><p>When you receive your track, you can download it, upload album artwork and share it.</p></li>
-      </ol>
-    </section>
+  <!-- NYE (Scooter, 1 Jan 2027): photos, then the headline, then the beats, then the line's form. -->
+  <section id="tbz-join-night" hidden>
+    <figure class="booth-photos">
+      <ul class="booth-grid">
+        <li><img src="/img/booth/1.webp" width="800" height="800" alt="A woman laughing at the mic inside the booth"></li>
+        <li><img src="/img/booth/2.webp" width="800" height="800" alt="Two women at the mic in the booth, headphones on"></li>
+        <li><img src="/img/booth/3.webp" width="800" height="800" alt="A woman performing in the booth while a friend films" loading="lazy"></li>
+        <li><img src="/img/booth/4.webp" width="800" height="800" alt="A guest smiling as she films the booth with friends" loading="lazy"></li>
+        <li><img src="/img/booth/5.webp" width="800" height="800" alt="Friends laughing together by the booth" loading="lazy"></li>
+        <li><img src="/img/booth/6.webp" width="800" height="800" alt="Guests gathered around the Top Barz booth" loading="lazy"></li>
+      </ul>
+      <figcaption id="tbz-join-credit"></figcaption>
+    </figure>
+    <h2 id="tbz-join-night-headline" class="page-title night-headline"></h2>
   </section>
-
-  <form id="tbz-join-form" class="booth" hidden novalidate>
-    <h3 id="tbz-join-slot-title" class="done-title" tabindex="-1"></h3>
-    <div class="field"><label for="tbz-join-name" id="tbz-join-name-label"></label><input id="tbz-join-name" type="text" autocomplete="name" maxlength="80" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
-    <div class="field"><label for="tbz-join-phone" id="tbz-join-phone-label"></label><input id="tbz-join-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
-    <div class="field"><label for="tbz-join-email" id="tbz-join-email-label"></label><input id="tbz-join-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="254" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
-    <div class="field"><label for="tbz-join-city" id="tbz-join-city-label"></label><input id="tbz-join-city" type="text" autocomplete="address-level2" maxlength="80" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
-    <div class="field"><label for="tbz-join-instagram" id="tbz-join-instagram-label"></label><input id="tbz-join-instagram" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60" aria-describedby="tbz-join-error"></div>
-    <p id="tbz-join-terms" class="terms-lead"></p>
-    <div class="check"><input type="checkbox" id="tbz-join-agree" required aria-describedby="tbz-join-error"><label for="tbz-join-agree" id="tbz-join-agree-label"></label></div>
-    <div class="hp" aria-hidden="true"><label for="tbz-join-website">Website</label><input id="tbz-join-website" type="text" name="website" tabindex="-1" autocomplete="off"></div>
-    <p id="tbz-join-error" class="field-error" role="alert" hidden></p>
-    <button type="submit" id="tbz-join-send" class="btn btn-gate"></button>
-  </form>
 
   <section id="tbz-join-done" class="found" aria-labelledby="tbz-join-done-title" hidden>
     <h2 id="tbz-join-done-title" tabindex="-1"></h2>
@@ -78,8 +66,9 @@
     <p id="tbz-join-next" class="switch-note"></p>
     <p id="tbz-join-refresh" class="list-note" role="status" hidden></p>
     <button type="button" id="tbz-join-again" class="btn" hidden></button>
-    <!-- NYE only (public/js/join.js): the beats, heard and picked here; the same list as /select. -->
-    <div id="tbz-join-beat-panel" class="found-beats" hidden>
+  </section>
+  <!-- NYE only (public/js/join.js): the beats, heard and picked here; the same list as /select. -->
+  <div id="tbz-join-beat-panel" class="found found-beats" hidden>
     <section id="tbz-picked" class="picked" aria-labelledby="tbz-picked-title" hidden>
       <svg class="ico picked-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
       <h2 id="tbz-picked-title" tabindex="-1"></h2>
@@ -103,9 +92,28 @@
       </div>
       <div id="tbz-beats-list" class="list" aria-busy="true"></div>
     </section>
-    </div>
-    <button type="button" id="tbz-join-forget" class="link-btn"></button>
+  </div>
+  <button type="button" id="tbz-join-forget" class="link-btn forget-btn" hidden></button>
+
+  <section id="tbz-join-intro" class="intro" hidden>
+    <h2 id="tbz-join-headline" class="page-title"></h2>
+    <p id="tbz-join-lede" class="lede"></p>
   </section>
+
+  <form id="tbz-join-form" class="booth" hidden novalidate>
+    <h3 id="tbz-join-slot-title" class="done-title" tabindex="-1"></h3>
+    <div class="field"><label for="tbz-join-name" id="tbz-join-name-label"></label><input id="tbz-join-name" type="text" autocomplete="name" maxlength="80" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
+    <div class="field"><label for="tbz-join-phone" id="tbz-join-phone-label"></label><input id="tbz-join-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
+    <div class="field"><label for="tbz-join-email" id="tbz-join-email-label"></label><input id="tbz-join-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="254" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
+    <div class="field"><label for="tbz-join-city" id="tbz-join-city-label"></label><input id="tbz-join-city" type="text" autocomplete="address-level2" maxlength="80" enterkeyhint="next" aria-describedby="tbz-join-error"></div>
+    <div class="field"><label for="tbz-join-instagram" id="tbz-join-instagram-label"></label><input id="tbz-join-instagram" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60" aria-describedby="tbz-join-error"></div>
+    <p id="tbz-join-terms" class="terms-lead"></p>
+    <div class="check"><input type="checkbox" id="tbz-join-agree" required aria-describedby="tbz-join-error"><label for="tbz-join-agree" id="tbz-join-agree-label"></label></div>
+    <div class="hp" aria-hidden="true"><label for="tbz-join-website">Website</label><input id="tbz-join-website" type="text" name="website" tabindex="-1" autocomplete="off"></div>
+    <p id="tbz-join-error" class="field-error" role="alert" hidden></p>
+    <button type="submit" id="tbz-join-send" class="btn btn-gate"></button>
+  </form>
+
   <noscript><p class="list-note">This page needs JavaScript to sign you up. Turn it on and reload.</p></noscript>
 </main>
 

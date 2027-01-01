@@ -194,11 +194,11 @@ At the CultureCon booth an engineer records a rapper and hands the finished file
 Scooter, 31 Dec 2026: "guests record first and give us their info when they claim the song, not before." NYE only, switched by `CLAIM_FIRST` in `wrangler.toml` (both environments).
 
 - **Upload** is unchanged. A file uploaded with **nobody on it** (no one from `/join` at the upload station) gets a **random 12-digit code**, not a TBZ number, so it cannot be claimed by guessing. A file that lands on people from `/join` gets its TBZ code and works as before.
-- **`/track`**: the guest types the code and taps **Find my song**. A song nobody signed up for asks for name, email and the NYE recording terms tick; **Claim my song** puts them on it. No emailed code: code + that email opens it from then on. Friends claim the same code the same way, up to 10 on a song. The same email again changes nothing.
+- **`/track`**: the guest types the code and taps **Find my song**. A song nobody signed up for asks for name, email and the NYE recording terms tick; **Claim my song** puts them on it. No emailed code: code + that email opens it from then on. Friends claim the same code the same way, up to 10 on a song. The same email again changes nothing. **On the same phone**, the song that opens has **Not you? Claim it with your own name**: it empties the name, email and tick for the next person. `/track` links the privacy note, and the NYE note says what a claim keeps.
 - **Never claimable:** a TBZ song, an old 4-digit song, and any song with people from `/join` or put there by the team. A 12-digit song from before this change with nobody on it is claimable by its code.
 - **Mixed groups:** if anyone in the booth is in the line, the song is a line song; a friend who never signed up has to sign up at `/join` for the team to put them on it.
 - **What the team sees:** claimers' names on `/team`'s songs and on today's uploads; their names and emails in the songs CSV (`/team`, "Claimed on /track" column). They are not in the line or the sign-up directory. "Change who's on it" keeps everyone who claimed the song and changes only the others.
-- **API:** `POST /api/booth/claim/lookup { code, email? }` → `{ state: "open" | "email" }`; `POST /api/booth/tracks/<code>/claim { name, email, agree_terms: true }` → the song as `/enter` answers it. Off, lookup answers `email` and claim answers 404 `claim_off`. Errors: 404 `not_found`, 400 `name_required` | `bad_email` | `terms_required`, 409 `not_claimable` | `song_full`, 429 after 5 wrong codes a minute or 30 an hour.
+- **API:** `POST /api/booth/claim/lookup { code, email? }` → `{ state: "open" | "email" }` (plus `claim: true` when the email is already on a song that can still take another person); `POST /api/booth/tracks/<code>/claim { name, email, agree_terms: true }` → the song as `/enter` answers it. Off, lookup answers `email` and claim answers 404 `claim_off`. Errors: 404 `not_found`, 400 `name_required` | `bad_email` | `terms_required`, 409 `not_claimable` | `song_full`, 429 after 5 wrong codes a minute or 30 an hour.
 
 ### Test it on a preview
 
@@ -207,7 +207,7 @@ Use the preview address from the PR, never the live site.
 1. `/upload`, signed in as the team: drop a file whose name starts with "Test". If the page shows names waiting at the upload station, that file goes to them instead: move them out on `/team` first. With nobody waiting you get a 12-digit code.
 2. `/track`: type the code, **Find my song**, add a name and email, tick the box, **Claim my song**. Play, download, share.
 3. Wrong code: `123412341234` says "No track with that code yet. Ask your engineer." After five wrong codes in a minute it says to wait.
-4. Claim twice: the same email opens the song again with no second copy. A friend with another name and email claims the same code and both are on it.
+4. Claim twice: tap **Enter another code**, type the same code, **Find my song**: your song opens again, with no second copy. Then tap **Not you? Claim it with your own name**, add another name and email, tick the box, **Claim my song**: both are on it.
 5. Leave the box unticked: it does not continue.
 
 ### Roll back

@@ -10,6 +10,9 @@ import { cleanPhone, cleanText } from "./entries.js";
 // THE switch: "on" in preview, "off" in production until Scooter says go live (wrangler.toml).
 // Off, the party's pages say "Nothing on right now" and its routes answer 404 party_off.
 export const holidayOn = (env) => env?.HOLIDAY_EVENT === "on";
+// "Record first, claim later" (Scooter, 31 Dec 2026): NYE only (the claim records the NYE recording terms),
+// switched by CLAIM_FIRST in wrangler.toml. Off, uploads draw TBZ numbers and the claim routes answer claim_off.
+export const claimOn = (env) => holidayOn(env) && env?.PARTY_EVENT === "nye" && env?.CLAIM_FIRST === "on";
 
 // While the party is on, the vote is the party's own songs only: those a booth song put in itself
 // (syncEntry gives them source_name "booth:<id>"). The CultureCon tracks stay in the database,

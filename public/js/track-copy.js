@@ -1,18 +1,24 @@
 // Every word of copy on the rapper's page (/track), in ONE place: edit this object and nothing else.
 //   The page's elements are empty in track.html and filled from here.
 export const COPY = {
-  headline: "Hear your track",
-  intro: "Enter the code your engineer gives you (like TBZ1), and your email.",
+  // Scooter's words (31 Dec 2026): the headline, the line under it and the button.
+  headline: "Your song is waiting.",
+  intro: "Enter the unique code your host gave you to claim your recording.",
   codeLabel: "Your code",
   emailLabel: "Your email",
-  go: "Go",
+  go: "Find my song",
+  // A song nobody signed up for: name, email and the NYE recording terms put this person on it.
+  nameLabel: "Your name",
+  claim: "Claim my song",
+  notYou: "Not you? Claim it with your own name",
+  needName: "Enter your name.",
   looking: "Looking it up",
   found: "Your track",
   download: "Download",
   another: "Enter another code",
   notFound: "No track with that code yet. Ask your engineer.",
   tooMany: "Too many tries. Give it a minute.",
-  needCode: "Type your code, like TBZ1 (an older song's code is 12 or 4 digits).",
+  needCode: "Type the code your host gave you.",
   needEmail: "Enter your email.",
   badEmail: "That email does not look right. Check it and try again.",
   notAttached: "Enter the code with your email first.",

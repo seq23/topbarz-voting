@@ -1,4 +1,4 @@
-// Scooter's "How it works" block (31 Dec 2026): on the sign-up page and the beats page, his four steps and icons.
+// Scooter's "How it works" block (31 Dec 2026): on the beats page, his four steps and icons.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -10,7 +10,14 @@ const steps = [
   'upload album artwork and share it',
 ];
 
-for (const page of ['public/join.html', 'public/select.html']) {
+// Scooter, 1 Jan 2027: How it works comes off the sign-up page; it stays on the beats page.
+test('public/join.html no longer shows How it works', () => {
+  const html = readFileSync('public/join.html', 'utf8');
+  assert.doesNotMatch(html, /how-title|how-steps|\/img\/how-\d/);
+  for (const s of steps) assert.ok(!html.includes(s), `still there: ${s}`);
+});
+
+for (const page of ['public/select.html']) {
   test(`${page} shows How it works with all four steps and icons`, () => {
     const html = readFileSync(page, 'utf8');
     assert.match(html, /class="how-title">How it works</);

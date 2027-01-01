@@ -60,9 +60,14 @@ export const NYE_PRIVACY = {
     <li>Your details stay in this site's own database. They are not sold.</li>
     <li>In the booth, Top Barz may film, photograph and record your session, and use that and your recording in its marketing, as the <a href="/nye-terms">guest recording terms</a> say.</li>
   </ul>
+  <h2>When you claim a song after recording</h2>
+  <ul>
+    <li>If nobody is on your song yet, you give your name and email with its code and tick the same box: you are 18 or older and agree to the <a href="/nye-terms">guest recording terms</a>. We keep your name, your email, when you ticked it and which terms were on the page. No code is emailed at this step.</li>
+    <li>We use them to put your song with you. The Top Barz team can see them. Next to a song, people see first names only; your email is never shown to anyone else on the site. Your details are not sold.</li>
+  </ul>
   <h2>Your song</h2>
   <ul>
-    <li>The people on a song can hear and download it after entering the 6-digit code we email them. Any of them can switch on Share, which gives it a link that anyone who has it can open. Typing a song's code never puts anyone on the song.</li>
+    <li>The people on a song open it with its code and their email. Any of them can switch on Share, which gives it a link that anyone who has it can open. Typing a song's code alone never puts anyone on the song.</li>
   </ul>
   <h2>Other services</h2>
   <ul id="tbz-privacy-services">

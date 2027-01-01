@@ -1157,7 +1157,7 @@ const SHARED = {
   "select.js+team.js": ["api.js", "dom.js", "logic.js"],
   "booth.js+join.js": ["dom.js"],
   "booth.js+team.js": ["dom.js"],
-  "join.js+track.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "party-rules.js", "player.js"],
+  "join.js+track.js": ["api.js", "dom.js", "festive.js", "join-copy.js", "logic.js", "party-copy.js", "party-rules.js", "player.js"],
   "team.js+track.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "party-rules.js"],
   "join.js+listen.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js", "player.js"],
   "listen.js+team.js": ["api.js", "dom.js", "festive.js", "logic.js", "party-copy.js"],

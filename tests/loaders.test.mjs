@@ -188,8 +188,16 @@ test("voter data, secrets and loader work files cannot be committed; the only me
   const tracked = execFileSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" }).split("\n");
   assert.ok(tracked.length > 20, "git lists the repo's files");
   const media = /\.(csv|tsv|xlsx?|mp3|wav|m4a|aac|ogg|flac|mp4|mov|jpe?g|png|gif|webp|avif|heic|tiff?|bmp)$/i;
-  assert.deepEqual(tracked.filter((f) => media.test(f) || f.startsWith("exports/")).sort(), Object.keys(BRAND_IMAGES), "no voter file, track or photo is tracked: only the brand images, by name");
+  // The six /join booth photos are the one set of photographs in the repo, picked by Scooter for the page
+  // (1 Jan 2027). Named one by one, and carrying no camera data (place, serial number, time).
+  const BOOTH_PHOTOS = [1, 2, 3, 4, 5, 6].map((i) => `public/img/booth/${i}.webp`);
+  assert.deepEqual(tracked.filter((f) => media.test(f) || f.startsWith("exports/")).sort(), [...Object.keys(BRAND_IMAGES), ...BOOTH_PHOTOS].sort(), "no voter file, track or photo is tracked: only the brand images and the six booth photos, by name");
   const sharp = (await import("sharp")).default;
+  for (const file of BOOTH_PHOTOS) {
+    const info = await sharp(path.join(ROOT, file)).metadata();
+    assert.deepEqual([info.format, info.width, info.height, info.exif, info.xmp], ["webp", 800, 800, undefined, undefined], `${file} is a web-sized square with no camera data`);
+    assert.ok(fs.statSync(path.join(ROOT, file)).size < 80_000, `${file} is small`);
+  }
   for (const [file, [width, height]] of Object.entries(BRAND_IMAGES)) {
     const info = await sharp(path.join(ROOT, file)).metadata();
     assert.deepEqual([info.format, info.width, info.height], ["png", width, height], `${file} is the brand image at its fixed size, not something else under its name`);

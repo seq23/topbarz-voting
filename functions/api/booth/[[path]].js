@@ -26,6 +26,12 @@
 //                                         owner's emailed code (9 Dec 2026). A TBZ code is guessable, so while the party is on, and
 //                                         for a TBZ song always, every change and hearing a song not in the contest need the session
 //                                         POST /api/voters/verify gives for that code (Bearer; 401 verify_email without it). provenKey.
+//   Record first, claim later (31 Dec 2026; off (claimOn), lookup answers "email" and claim 404 claim_off). No emailed code:
+//   POST /api/booth/claim/lookup                 { code, email? } → { state: "open" | "email" }: whether this song takes a claim
+//                                         ("email" too when that email is already on it: code + email opens it anyway); 404 a
+//                                         wrong code, counted against the lookup limits (a right one is not)
+//   POST /api/booth/tracks/<code>/claim          { name, email, agree_terms: true } → the song as /enter answers it, with this person
+//                                         on it. 12 random digits only, nobody from /join on it, 10 people at most.
 //   GET  /api/booth/listen/<share_id>     the listen page's read → { file_name, audio_url, art_url }; 404 private | not_found (the same status for both)
 // Open routes (no passphrase, no token), kept safe by what they accept: audio only (the extension
 // AND the declared type), a required content-length of 1 byte to 100 MB, 60 uploads an hour per
@@ -38,17 +44,18 @@
 // An email is never in a URL, never in the log, and never answered to anyone but its owner.
 // Booth tracks are their own data (booth_tracks, booth_people, R2 booth/): never in the vote (tests/booth.test.mjs).
 import {
-  ACCESS_SQL, ART_SQL, ATTACH_SQL, BOOTH_DAY_KEY, DROP_SQL, LISTEN_SQL, LOG_NAMES_SQL, LOG_SQL, OPEN_SQL, PARTY_CODE_PREFIX, PEOPLE_SQL, PUBLIC_SQL, VOTE_SQL, allIn, artKey, artMagic, artSize, artType, artUrl, audioExtension, audioType, cleanEmail, cleanFileName, codeFrom, countPeople, fileBody, isCode, isShareId, reserveCode, shareId, toTrack, uploadSize,
+  ACCESS_SQL, ART_SQL, ATTACH_SQL, BOOTH_DAY_KEY, CLAIM_LOOK_SQL, CLAIM_MAX_PEOPLE, CLAIM_SQL, DROP_SQL, LISTEN_SQL, LOG_NAMES_SQL, LOG_SQL, OPEN_SQL, PARTY_CODE_PREFIX, PEOPLE_SQL, PUBLIC_SQL, VOTE_SQL, allIn, artKey, artMagic, artSize, artType, artUrl, audioExtension, audioType, cleanEmail, cleanFileName, codeFrom, countPeople, fileBody, isClaimCode, isCode, isShareId, reserveCode, shareId, toTrack, uploadSize,
 } from "../../_lib/booth.js";
 import { ATTACH_PERSON_SQL, CHANGE_SQL, DEMO_SONG, ENTER_SQL, MARK_PERSON_SQL, SESSION_DONE_SQL, TAG_TAKE_SQL, TITLE_SQL, UNMARK_ALL_SQL, UPLOAD_EVENT_SQL, WITHDRAW_SQL, cleanTitle, contestClosed, contestView, entryOf, holidayOn, isDemoSinger, isHost, readSong, syncEntry } from "../../_lib/contest.js";
 import { LIMITS, VERIFICATION, verificationStatus } from "../../_lib/config.js";
 import { bearer, verifyVoterToken } from "../../_lib/token.js";
 import { parseEmail } from "../../_lib/validate.js";
 import { newCode, releaseSendSlot, sendMail, songCodeEmail, storeCode, takeSendSlot } from "../../_lib/verify.js";
-import { CLAIM_TAKE_SQL, GUEST_NAME_CITY_SQL, IN_BOOTH_NOW_SQL, NEXT_TAKE_SQL, RECORDING_NOW_SQL, RULES_VERSION, STATION_TAKES_SQL, TAKE_PEOPLE_SQL, firstOf, groupLabel, guestFlags, nyeOn, takeKey } from "../../_lib/party.js";
+import { CLAIM_TAKE_SQL, GUEST_NAME_CITY_SQL, IN_BOOTH_NOW_SQL, NEXT_TAKE_SQL, RECORDING_NOW_SQL, PARTY_NAME_MAX, RULES_VERSION, STATION_TAKES_SQL, TAKE_PEOPLE_SQL, claimOn, firstOf, groupLabel, guestFlags, nyeOn, takeKey, termsVersionFor } from "../../_lib/party.js";
 import { HttpError, fail, ipHash, json, readJson, route } from "../../_lib/http.js";
-import { assertUnderLimit, limitStatement, maybePrune } from "../../_lib/ratelimit.js";
+import { assertUnderLimit, limitStatement, maybePrune, refundStatement } from "../../_lib/ratelimit.js";
 import { requireMember } from "../../_lib/team.js";
+import { cleanText } from "../../_lib/entries.js";
 
 const segments = (params) => (Array.isArray(params?.path) ? params.path : [params?.path]).filter((s) => typeof s === "string" && s !== "");
 
@@ -85,6 +92,7 @@ async function upload(context) {
   // or "none" for a song with nobody on it); if the station changed since, the upload is refused
   // before the file is taken, so a song never lands on people the engineer did not see.
   let take = null;
+  let nobody = false;
   if (holidayOn(env)) {
     const next = await db.prepare(NEXT_TAKE_SQL).first();
     const size = next ? ((await db.prepare(TAKE_PEOPLE_SQL).bind(next.id).all()).results ?? []).length : 0;
@@ -93,8 +101,10 @@ async function upload(context) {
     // confirmed the names stops the upload too.
     if ((next ? takeKey(next.id, size) : "none") !== seen) throw new HttpError(409, "take_changed", "The upload station changed since this page last looked. Check whose song it is, then drop the file again.");
     take = next;
+    nobody = size === 0;
   }
-  const reserved = await reserveCode(db, { fileName, contentType, size, ext, uploadedAt: now, party: holidayOn(env) });
+  // A song nobody is on is there to be claimed on /track, so its code is the 12 random digits, not TBZ<n>.
+  const reserved = await reserveCode(db, { fileName, contentType, size, ext, uploadedAt: now, party: holidayOn(env) && !(claimOn(env) && nobody) });
   if (!reserved) throw new HttpError(503, "no_code_free", "No code is free right now. Try again in a moment.");
   try {
     const { body, done } = fileBody(request, size);
@@ -184,7 +194,21 @@ async function enter(context, code) {
   // a TBZ code can be guessed (TBZ1, TBZ2 …), so the code and a typed email only find it. Who is asking
   // comes from a verified session (provenKey, whoOnSong); without one the song plays and downloads here only
   // once it is in the contest (it is public on the voting page then), and every change is refused.
-  if (needsSession(env, row.code)) {
+  if (needsSession(env, row.code)) return opened(context, row, email);
+  const [, people] = await db.batch([
+    db.prepare(ATTACH_SQL).bind(row.id, email, now),
+    db.prepare(PEOPLE_SQL).bind(row.id),
+  ]);
+  maybePrune(context);
+  return json({ ...toTrack(row), ...youAnd(people.results ?? [], email) });
+}
+
+// A song that needs a proven asker, as the typed email may see it (enter, and a claim once it is on).
+async function opened(context, row, email) {
+    const { env } = context;
+    const db = env.DB;
+    const now = Date.now();
+    const code = row.code;
     const song = await readSong(db, code);
     const production = env.APP_ENV === "production";
     const key = await provenKey(context, song.track, email);
@@ -199,13 +223,70 @@ async function enter(context, code) {
     maybePrune(context);
     const you = youAnd(song.people, me);
     return json({ ...track, locked: !hears, ...you, you: { ...you.you, email: me ?? email, verified: Boolean(key) }, contest });
-  }
-  const [, people] = await db.batch([
-    db.prepare(ATTACH_SQL).bind(row.id, email, now),
-    db.prepare(PEOPLE_SQL).bind(row.id),
-  ]);
+}
+
+// ── Record first, claim later ──────────────────────────────────────────────────────────────────
+// The claim's guard against guessing: every ask takes one of the lookup tries (5 a minute, 30 an hour per
+// connection) BEFORE the code is looked at, so asks racing each other cannot pass the limit and a blocked
+// connection learns nothing; a right code gives its try back, so friends on one Wi-Fi do not block each other.
+// The claim itself keeps the try (`freeOnlyIfOpen`) on a song that cannot be claimed: TBZ and 4-digit codes are
+// guessable, and it opens the song for an email already on it, so emails must not be tried without limit.
+async function findClaim(context, code, { freeOnlyIfOpen = false } = {}) {
+  const { request, env } = context;
+  const db = env.DB;
+  const now = Date.now();
+  const ip = await ipHash(request, env);
+  const keys = [[`booth:look:ip:${ip}:m`, LIMITS.boothLookupPerMinute], [`booth:look:ip:${ip}:h`, LIMITS.boothLookupPerHour]];
+  const counts = await db.batch(keys.map(([k, l]) => limitStatement(db, k, l, now)));
+  keys.forEach(([, l], i) => assertUnderLimit(counts[i], l, "tries"));
+  const row = isCode(code) ? await db.prepare(CLAIM_LOOK_SQL).bind(code).first() : null;
+  if (!row) throw new HttpError(404, "not_found", NOT_FOUND);
+  const open = row.open === 1 && isClaimCode(row.code);
+  if (open || !freeOnlyIfOpen) await db.batch(keys.map(([k, l]) => refundStatement(db, k, l, now)));
+  return { ...row, open };
+}
+const claimOff = () => { throw new HttpError(404, "claim_off", "Enter your email to open your song."); };
+async function claimLookup(context) {
+  // Off, every song asks for the email, as before claiming (a 200: the page's first step is not an error).
+  if (!claimOn(context.env)) return json({ state: "email" });
+  const body = await readJson(context.request);
+  const row = await findClaim(context, codeFrom(body.code));
+  // Someone coming back to their own song is not asked to claim it twice: code + an email on it already opens it.
+  const key = keyOf(cleanEmail(body.email) || "");
+  const back = row.open && key && ((await context.env.DB.prepare(PEOPLE_SQL).bind(row.id).all()).results ?? []).some((p) => keyOf(p.email) === key);
   maybePrune(context);
-  return json({ ...toTrack(row), ...youAnd(people.results ?? [], email) });
+  // "claim": the song can take another person, so the opened song offers it to a friend sharing the device.
+  return json(back ? { state: "email", claim: true } : { state: row.open ? "open" : "email" });
+}
+// No emailed code here (Scooter: "No second emailed code at this step"): the random code is what proves they
+// were handed this song, and from then on code + this email opens it (provenKey). The same mailbox again is
+// the same person: nothing is added or renamed.
+async function claim(context, code) {
+  const { request, env } = context;
+  if (!claimOn(env)) claimOff();
+  const body = await readJson(request);
+  const name = cleanText(body.name, PARTY_NAME_MAX);
+  if (!name) throw new HttpError(400, "name_required", "Enter your name.");
+  const email = cleanEmail(body.email);
+  const key = email && keyOf(email);
+  if (!key) throw new HttpError(400, "bad_email", "Enter an email address that works.");
+  if (body.agree_terms !== true) throw new HttpError(400, "terms_required", "Tick the box to confirm you are 18 or older and agree to the guest recording terms.");
+  const song = await findClaim(context, code, { freeOnlyIfOpen: true });
+  const db = env.DB;
+  const now = Date.now();
+  const people = async () => (await db.prepare(PEOPLE_SQL).bind(song.id).all()).results ?? [];
+  const mine = (rows) => rows.find((p) => keyOf(p.email) === key)?.email;
+  let on = mine(await people());
+  if (!on) {
+    if (!song.open) throw new HttpError(409, "not_claimable", "This song already has its people. Enter your email to open it.");
+    await db.prepare(CLAIM_SQL).bind(song.id, email, now, name, termsVersionFor(env)).run();
+    on = mine(await people());
+    if (!on) throw new HttpError(409, "song_full", `This song already has ${CLAIM_MAX_PEOPLE} people on it. Ask your engineer.`);
+  }
+  const row = (await db.prepare(OPEN_SQL).bind(code, now).all()).results?.[0];
+  if (!row) throw new HttpError(404, "not_found", NOT_FOUND);
+  maybePrune(context);
+  return opened(context, row, on);
 }
 
 // ── The holiday contest ────────────────────────────────────────────────────────────────────────
@@ -511,9 +592,11 @@ export const onRequest = route({
   async POST(context) {
     const parts = segments(context.params);
     if (parts.length === 1 && parts[0] === "tracks") return upload(context);
+    if (parts.length === 2 && parts[0] === "claim" && parts[1] === "lookup") return claimLookup(context);
     // "tbz1", "TBZ1" and "1" are the same song (codeFrom); anything else stays as typed and misses.
     if (parts.length === 3 && parts[0] === "tracks") parts[1] = codeFrom(parts[1]) || parts[1];
     if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "enter") return enter(context, parts[1]);
+    if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "claim") return claim(context, parts[1]);
     if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "vote") return vote(context, parts[1]);
     if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "public") return setPublic(context, parts[1]);
     if (parts.length === 3 && parts[0] === "tracks" && parts[2] === "art") return setArt(context, parts[1]);

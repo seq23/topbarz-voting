@@ -941,14 +941,14 @@ test("the team's downloads (Scooter, 20 Nov 2026: \"a CSV export on the team pag
   assert.equal(songs.status, 200, songs.text);
   assert.match(songs.headers.get("content-disposition"), /filename="topbarz-songs-/);
   const srows = songs.text.replace(/^﻿/, "").trim().split("\r\n");
-  assert.equal(srows[0], '"Code","Title","Who is on it","People","In the vote","Likes","Comments","Last entered or withdrawn","Uploaded (UTC)","File","Audio download"');
+  assert.equal(srows[0], '"Code","Title","Who is on it","People","In the vote","Likes","Comments","Last entered or withdrawn","Uploaded (UTC)","File","Audio download","Claimed on /track (name, email)"');
   const pia = srows.find((r) => r.startsWith(`"${up.body.code}",`));
   assert.ok(pia.startsWith(`"${up.body.code}","Pia's Carol","Pia Quotes","1","yes","2","1",`), `the same counts as the page: ${pia}`);
   assert.ok(pia.includes('"Pia Solo.mp3"'));
   await B(up.body.code, "contest", { email: "pia.quotes@gmail.com", enter: false });
   const out = (await get("team/export/songs.csv", { token })).text.split("\r\n").find((r) => r.startsWith(`"${up.body.code}",`));
   assert.match(out, /^"TBZ[1-9]\d*","Pia's Carol","Pia Quotes","1","no \(withdrawn\)","2","1","withdrawn by Pia at /, "withdrawn: no longer in the vote, its votes kept");
-  assert.match(out, /,"Pia Solo\.mp3","https:\/\/voting\.test\/media\/booth\/[0-9a-f]{32}\.mp3\?dl=1"$/, "each song carries its audio download link");
+  assert.match(out, /,"Pia Solo\.mp3","https:\/\/voting\.test\/media\/booth\/[0-9a-f]{32}\.mp3\?dl=1",""$/, "each song carries its audio download link, and nobody claimed this one");
 });
 
 test("the held file (Scooter, 20 Nov 2026: \"the file waits until the right recording pops up, the engineer confirms the names, and only then it attaches\"): the page asks again only for a recording the engineer has not refused; only Yes uploads", async () => {

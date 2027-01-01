@@ -76,7 +76,7 @@ export const CHANGE_SQL = "INSERT INTO booth_contest_changes (track_id, email, g
 export const LAST_CHANGE_SQL = "SELECT email, entered, at FROM booth_contest_changes WHERE track_id = ?1 ORDER BY at DESC, id DESC LIMIT 1";
 // A person's name: from their one record when the upload or the team put them on by it
 // (guest_id), else (rows from before 18 Nov 2026) the sign-up of that same address.
-export const NAME_OF = "COALESCE((SELECT g.name FROM party_guests g WHERE g.id = p.guest_id), CASE WHEN p.guest_id IS NULL THEN (SELECT g.name FROM party_guests g WHERE g.email = p.email) END)";
+export const NAME_OF = "COALESCE(p.claim_name, (SELECT g.name FROM party_guests g WHERE g.id = p.guest_id), CASE WHEN p.guest_id IS NULL THEN (SELECT g.name FROM party_guests g WHERE g.email = p.email) END)";
 // The team's songs: every song that is or could be in the contest (in the vote now or pulled, from a
 // take or a group, or with anyone on it who signed up), entered or not, and every song uploaded in
 // the last two days with nobody on it, so a song needing its people is in front of the team.
@@ -89,6 +89,7 @@ export const TEAM_SONGS_SQL = `SELECT b.id, b.code, b.title, b.file_name, b.medi
   FROM booth_tracks b LEFT JOIN tracks t ON t.id = b.vote_track_id
   WHERE b.vote_track_id IS NOT NULL OR b.party_session_id IS NOT NULL OR b.party_take_id IS NOT NULL
      OR EXISTS (SELECT 1 FROM booth_people p JOIN party_guests g ON g.id = p.guest_id OR (p.guest_id IS NULL AND g.email = p.email) WHERE p.track_id = b.id)
+     OR EXISTS (SELECT 1 FROM booth_people p WHERE p.track_id = b.id AND p.claim_terms_at IS NOT NULL)
      OR (b.uploaded_at > (CAST(strftime('%s', 'now') AS INTEGER) - 172800) * 1000 AND NOT EXISTS (SELECT 1 FROM booth_people p WHERE p.track_id = b.id))
   ORDER BY b.uploaded_at DESC, b.id DESC LIMIT 200`;
 // One song's people for the team: their record and name. Never the email here (the team reads
@@ -103,7 +104,7 @@ export const REPOINTS_SQL = "SELECT r.at, r.before_json, r.after_json, r.note, m
 export const PULL_SQL = "UPDATE booth_tracks SET pulled_at = ?2, pulled_by = ?3 WHERE code = ?1 AND vote_track_id IS NOT NULL RETURNING code";
 // The people of a song with what the contest needs: their record, their name and their box. Their
 // emails stay here: only `you` is ever matched against one, and none is answered.
-export const CONTEST_PEOPLE_SQL = `SELECT p.email, p.guest_id, p.contest_opt_in, p.attached_at, ${NAME_OF} AS name FROM booth_people p WHERE p.track_id = ?1 ORDER BY p.attached_at, p.id`;
+export const CONTEST_PEOPLE_SQL = `SELECT p.email, p.guest_id, p.contest_opt_in, p.attached_at, p.claim_terms_at, ${NAME_OF} AS name FROM booth_people p WHERE p.track_id = ?1 ORDER BY p.attached_at, p.id`;
 export const TITLE_SQL = "UPDATE booth_tracks SET title = ?2 WHERE id = ?1";
 // The upload, from a take: the song's people by their one record, the take claimed, each person done.
 export const ATTACH_PERSON_SQL = "INSERT OR IGNORE INTO booth_people (track_id, email, attached_at, guest_id) VALUES (?1, ?2, ?3, ?4)";
@@ -111,8 +112,9 @@ export const TAG_TAKE_SQL = "UPDATE booth_tracks SET party_take_id = ?2 WHERE id
 export const SESSION_DONE_SQL = "UPDATE party_sessions SET done_at = ?2 WHERE id = ?1 AND done_at IS NULL";
 // The upload as a line event (member_id 0: the booth page, not a team member).
 export const UPLOAD_EVENT_SQL = "INSERT INTO party_status_events (session_id, from_status, to_status, member_id, at) VALUES (?1, 'upload', 'done', 0, ?2)";
-// The team's re-point: the song's people become exactly the records picked.
-export const DETACH_ALL_SQL = "DELETE FROM booth_people WHERE track_id = ?1";
+// The team's re-point: the song's people become the records picked. Anyone who claimed the song on /track stays:
+// they have no sign-up record to be picked by, so removing "everyone not picked" would lose them.
+export const DETACH_ALL_SQL = "DELETE FROM booth_people WHERE track_id = ?1 AND claim_terms_at IS NULL";
 export const GUESTS_BY_ID_SQL = "SELECT id, name, email FROM party_guests WHERE id = ?1";
 export const REPOINT_LOG_SQL = "INSERT INTO booth_repoints (track_id, member_id, at, before_json, after_json, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
 // Everyone who has signed up, for the team's re-point picker (team only).

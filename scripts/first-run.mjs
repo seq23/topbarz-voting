@@ -3,7 +3,8 @@
 // Scooter's consolidated revision list of 18 Nov 2026). Exits non-zero on the first failure and
 // prints one line starting FIRST_RUN OK when every step passed.
 //   node scripts/first-run.mjs --url https://<branch>.topbarz-voting.pages.dev   (or FIRST_RUN_URL)
-// On the NYE night (/api/party says night "nye") it plays the NYE session instead: playNye below.
+// On the NYE night (/api/party says night "nye") it plays the NYE session instead: playNye below (with the
+// team token it also uploads a test file nobody signed up for and claims it on /track, twice and with a friend).
 // Steps (the December 13 site): every changed page loads with no placeholder text or error;
 // the party is on, the end (17 Dec, 11:59 PM PT, unless the team moved it on /team), the prize line and the updates box are as Scooter set them; two people sign up, each on their own (no codes, no group
 // setup), and a reload still shows the first; the same email cannot sign up again while in line
@@ -77,6 +78,14 @@ async function playNye() {
   const beatsPage = (await page("/select")).text;
   if (!beatsPage.includes('data-night="nye"') || !beatsPage.includes('href="/join">Get in line for the booth</a>')) fail("/select offers no way into the booth line");
   if (!signup.includes('id="tbz-join-beat-panel"') || !signup.includes('id="tbz-beats-list"')) fail("/join carries no beats panel");
+  // Scooter, 1 Jan 2027: photos, then the beats, then the line's form; no How it works.
+  const order = ['class="booth-grid"', 'id="tbz-join-beat-panel"', 'id="tbz-join-form"'].map((m) => signup.indexOf(m));
+  if (order.some((i) => i < 0) || order[0] > order[1] || order[1] > order[2]) fail("/join is not photos, beats, then the form");
+  if (signup.includes('class="how-title"')) fail("/join still shows How it works");
+  for (let i = 1; i <= 6; i++) {
+    const r = await fetch(`${base}/img/booth/${i}.webp`);
+    if (r.status !== 200 || !(r.headers.get("content-type") ?? "").startsWith("image/")) fail(`booth photo ${i} does not load (${r.status})`);
+  }
   if (/flowmusic\.app/i.test(front + signup)) fail("an NYE page still links the Flow Music playlist");
   const beats = (await req("/api/beats")).json?.beats ?? [];
   for (const letter of ["A", "B", "C"]) if (!beats.some((b) => b.name.startsWith(`Beat ${letter}`))) fail(`/api/beats has no Beat ${letter}`);
@@ -120,6 +129,35 @@ async function playNye() {
       if (up.status !== 200 || up.json?.tagged !== true) fail(`the upload: ${up.status} ${up.text.slice(0, 120)}`);
       if ((await mine())?.status !== "done") fail("the upload did not mark the guest done");
       ok(`signed in as the team: into the booth, out, and the engineer's upload landed on them as ${up.json.code}; they read Done after a reload`);
+    }
+  }
+  // Record first, claim later (31 Dec 2026): a wrong code finds nothing; with the team's token, a test file
+  // nobody signed up for is uploaded, looked up, claimed, claimed again and claimed by a friend.
+  const lookup = (c) => req("/api/booth/claim/lookup", { method: "POST", body: { code: c } });
+  const wrong = await lookup("123412341234");
+  if (wrong.status !== 404 || wrong.json?.error !== "not_found") fail(`a wrong code on the claim step answered ${wrong.status} ${wrong.text.slice(0, 120)} (is CLAIM_FIRST on?)`);
+  ok("a wrong code on /track finds no song");
+  if (token) {
+    const idle = (await req("/api/booth/sessions")).json;
+    if (idle?.next) ok(`a recording is waiting at the upload station (${idle.next.names}), so the claim step waits for a free booth`);
+    else {
+      const bytes = new Uint8Array(2048).map((_, i) => (i < 3 ? [0x49, 0x44, 0x33][i] : i % 251));
+      const up = await req("/api/booth/tracks", { method: "POST", headers: { "x-file-name": encodeURIComponent(`Test - claim ${tag}.mp3`), "content-type": "audio/mpeg", "content-length": String(bytes.byteLength), "x-party-take": "none", authorization: `Bearer ${token}` }, raw: bytes });
+      const song = up.json?.code;
+      if (!/^\d{12}$/.test(song ?? "")) fail(`a file with nobody on it should get 12 digits: ${up.status} ${up.text.slice(0, 120)}`);
+      if ((await lookup(song)).json?.state !== "open") fail("the new song does not ask to be claimed");
+      const claim = (name, email, agree_terms = true) => req(`/api/booth/tracks/${song}/claim`, { method: "POST", body: { name, email, agree_terms } });
+      const a = `first-run-claim-a-${tag}@example.com`, b = `first-run-claim-b-${tag}@example.com`;
+      if ((await claim("Test Claimer", a, false)).json?.error !== "terms_required") fail("a claim without the terms tick was not refused");
+      const first = await claim("Test Claimer", a);
+      if (first.status !== 200 || first.json?.locked !== false || !first.json?.download_url) fail(`the claim: ${first.status} ${first.text.slice(0, 160)}`);
+      if ((await fetch(`${base}${first.json.download_url}`)).status !== 200) fail("the claimed song does not download");
+      const again = await claim("Test Claimer", a);
+      const friend = await claim("Testfriend Claimer", b);
+      if (again.json?.people !== 1 || friend.json?.people !== 2) fail(`claiming twice and a friend: ${again.json?.people} then ${friend.json?.people} people, wanted 1 then 2`);
+      const back = await req(`/api/booth/tracks/${song}/enter`, { method: "POST", body: { email: a } });
+      if (back.json?.locked !== false || back.json?.people !== 2) fail(`after a reload the claimed song reads ${back.text.slice(0, 160)}`);
+      ok(`uploaded a test file with nobody on it (${song}), claimed it, claimed it again with no duplicate, a friend claimed it too, and it is still there after a reload`);
     }
   }
   const opened = await req(`/api/booth/tracks/${code}/enter`, { method: "POST", body: { email } });

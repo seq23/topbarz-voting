@@ -56,6 +56,9 @@ export const COPY = {
 // NYE at Dumbo House (30 Dec 2026): these replace their namesakes above. The beats button is not shown
 // (its playlist is a partner's), and the sign-up links the NYE recording terms (/nye-terms).
 export const NYE_COPY = {
+  // The top of the page (Scooter, 1 Jan 2027): the photo credit and the headline over the beats.
+  pageHeadline: "Make a diss track to 2026",
+  photoCredit: "Photos: Olufemi Yessoufou",
   intro: "Top Barz at Dumbo House, New Year's Eve. Sign up here and we text you when it is your turn. Came with friends? Each of you signs up on your own phone: the team puts you in the booth together.",
   termsLink: "Top Barz NYE Guest Recording Terms",
   placeDone: "Your song is uploaded. Ask your engineer for its code to hear it and download it.",
